@@ -1,5 +1,5 @@
-C Merge\strunk\sinto\ssmall-fixes.
-D 2026-11-22T15:34:38.347
+C Merge\s48aa175c12\sinto\ssmall-fixes,\sso\sthat\sthe\sbranch\shas\sone\sleaf.
+D 2026-11-22T17:51:59.429
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -991,8 +991,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 256a070d8cab5e49222ca5948114603874a10c99a510b13485155bb47e1345ad e38cf10d1267ab8411397a4bbb976e723ca401d670c2e851c922f94f23364b0f
+P c432a911d15249b7e7f329a19592939c1e29abddc8b4f12556b071cfc28893a2 48aa175c12ad2166a71dbdc60583a8ce947bd8139cf341c055736217f0d66579
 R 69a47489afb87f5d8658ac0b864bbd7d
 U dmestas
-Z 23bd305043b13867d1b83c6bbd81c66b
+Z 90321945b53c85d598365fe103fb0ce9
 # Remove this line to create a well-formed Fossil manifest.
