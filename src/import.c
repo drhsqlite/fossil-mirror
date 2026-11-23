@@ -871,6 +871,7 @@ typedef struct {
   char *pRawProps;
   KeyVal *aProps;
   int nProps;
+  int deletesExec;            /* A property delta deletes svn:executable */
   Blob content;
   int contentFlag;
 } SvnRecord;
@@ -968,6 +969,7 @@ static void svn_read_props(FILE *pIn, SvnRecord *rec){
   rec->pRawProps = 0;
   rec->aProps = 0;
   rec->nProps = 0;
+  rec->deletesExec = 0;
   zLen = svn_find_header(*rec, "Prop-content-length");
   if( zLen ){
     nRawProps = svn_number(zLen, 0);
@@ -994,6 +996,9 @@ static void svn_read_props(FILE *pIn, SvnRecord *rec){
         eol = strchr(zLine, '\n');
         if( eol==0 || eol>=zEnd || propLen>zEnd-eol ){
           fossil_fatal("svn-dump data format broken");
+        }
+        if( propLen==14 && strncmp(eol+1, "svn:executable", 14)==0 ){
+          rec->deletesExec = 1;
         }
         zLine = eol+1+propLen+1;
       }else{
@@ -1668,6 +1673,10 @@ static void svn_dump_import(FILE *pIn){
                                  " WHERE checkinID=%d AND filename=%Q"
                                  "   AND perm<>''",
                               srcRid, zSrcFile);
+              if( zPerm && rec.deletesExec && strcmp(zPerm, "x")==0 ){
+                fossil_free(zPerm);
+                zPerm = 0;
+              }
             }
           }
           if( deltaFlag ){
