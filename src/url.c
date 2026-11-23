@@ -286,6 +286,8 @@ void url_parse_local(
         i++;
       }
       if( fossil_strcmp(zName,"fossil")==0 ){
+        if( zExe && zExe[0] )
+          fossil_fatal("more than one fossil= query parameter");
         fossil_free(pUrlData->fossil);
         pUrlData->fossil = fossil_strdup(zValue);
         dehttpize(pUrlData->fossil);
