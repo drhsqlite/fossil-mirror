@@ -1,5 +1,5 @@
-C Merge\s48aa175c12\sinto\ssmall-fixes,\sso\sthat\sthe\sbranch\shas\sone\sleaf.
-D 2026-11-22T17:51:59.429
+C On\s/timeline\swith\sd=,\sstop\sthe\slist\sat\san\sft=\sname\sthat\sis\snot\sa\stag\sonly\swhen\sit\snames\sa\scheck-in\sdated\safter\sthe\sd=\scheck-in,\sand\sotherwise\signore\sit\sas\strunk\sdoes,\sso\san\sunknown\sor\sambiguous\sname\sno\slonger\sgives\san\serror\spage.\sThis\snarrows\s[e94701edb2].
+D 2026-11-23T00:11:24.460
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -588,7 +588,7 @@ F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 522738702bc652d45e34809fe0051d82fda0f43bdf20e4b84bf8397dadcd469e
 F src/th_tcl.c a3d1d8f2e5e645a54a2f70c60f01c3d04a706ecad60468b3949540ba0c78242c
-F src/timeline.c 8338a6e36eab088e4145fc1de05f572cbc046bd7f18a9aeb368165c19bd7610f
+F src/timeline.c b3aa874612682b1fce15e63de5058e26ce8fd0569285e3bce30b674496c933fb
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
 F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
@@ -991,8 +991,10 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c432a911d15249b7e7f329a19592939c1e29abddc8b4f12556b071cfc28893a2 48aa175c12ad2166a71dbdc60583a8ce947bd8139cf341c055736217f0d66579
-R 69a47489afb87f5d8658ac0b864bbd7d
+P 0d6bc5dac992ae4b3b4f73f9eb4d6432ca4183060beb6cae75e32b37fb80c1c8
+R cfbf704d9458002bac7f046088e621e3
+T *branch * small-fixes
+T *sym-small-fixes *
 U dmestas
-Z 90321945b53c85d598365fe103fb0ce9
+Z 1128ee933bf09ba7b07bd1648ea25d99
 # Remove this line to create a well-formed Fossil manifest.
