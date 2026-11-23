@@ -88,7 +88,9 @@ static void http_build_login_card(Blob * const pPayload, Blob * const pLogin){
   }else if( g.cgiOutput ){
     /* Password failure while doing a sync from the web interface */
     cgi_printf("*** incorrect or missing password for user %h\n", zLogin);
-    zPw = 0;
+    blob_reset(&pw);
+    blob_reset(&nonce);
+    return;
   }else{
     /* Password failure while doing a sync from the command-line interface */
     url_prompt_for_password();
@@ -439,13 +441,15 @@ void ssh_add_path_argument(Blob *pCmd){
 */
 char *http_last_trace_reply(void){
   Blob x;
-  int n;
   char *zFilename;
   if( g.fHttpTrace==0 ) return 0;
   zFilename = mprintf("http-reply-%d.txt", traceCnt);
-  n = blob_read_from_file(&x, zFilename, ExtFILE);
+  if( file_size(zFilename, ExtFILE)<=0 ){
+    fossil_free(zFilename);
+    return 0;
+  }
+  blob_read_from_file(&x, zFilename, ExtFILE);
   fossil_free(zFilename);
-  if( n<=0 ) return 0;
   return blob_str(&x);
 }
 
@@ -723,6 +727,7 @@ int http_exchange(
                 fossil_strnicmp(zLine, "location:", 9)==0 ){
       int i, j;
       int wasHttps;
+      int wasProxy;
       int priorUrlFlags;
 
       if ( --maxRedirect == 0){
@@ -752,6 +757,7 @@ int http_exchange(
         goto write_err;
       }
       wasHttps = g.url.isHttps;
+      wasProxy = g.url.useProxy;
       priorUrlFlags = g.url.flags;
       url_parse(&zLine[i], 0);
       if( wasHttps && !g.url.isHttps ){
@@ -775,6 +781,7 @@ int http_exchange(
         g.url.flags |= URL_REMEMBER;
         url_remember();
       }
+      if( wasProxy ) url_enable_proxy(0);
       return http_exchange(pSend, pReply, mHttpFlags,
                            maxRedirect, zAltMimetype);
     }else if( fossil_strnicmp(zLine, "content-type: ", 14)==0 ){
@@ -936,6 +943,7 @@ int http_exchange(
       fossil_print("Reply received: %d of %d bytes\n", iRecvLen, iLength);
     }
     if( iRecvLen != iLength ){
+      blob_resize(pReply, iRecvLen);
       if( mHttpFlags & HTTP_QUIET ) goto write_err;
       fossil_warning("response truncated: got %d bytes of %d",
                      iRecvLen, iLength);
@@ -962,12 +970,13 @@ int http_exchange(
     char *z;
     int i, j;
     z = blob_str(pReply);
-    for(i=j=0; z[i]; i++, j++){
+    for(i=j=0; z[i]; i++){
       if( z[i]=='<' ){
         while( z[i] && z[i]!='>' ) i++;
         if( z[i]==0 ) break;
+      }else{
+        z[j++] = z[i];
       }
-      z[j] = z[i];
     }
     z[j] = 0;
     if( mHttpFlags & HTTP_QUIET ){

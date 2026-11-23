@@ -749,8 +749,8 @@ void rebuild_database(void){
 
   db_begin_transaction();
   db_unprotect(PROTECT_ALL);
+  if( !compressOnlyFlag || runReindex ) search_drop_index();
   if( !compressOnlyFlag ){
-    search_drop_index();
     ttyOutput = 1;
     errCnt = rebuild_db(1, doClustering);
     reconstruct_private_table();
@@ -1410,6 +1410,7 @@ void reconstruct_cmd(void) {
     char *zFnDotPrivate = mprintf("%s/.private", g.argv[3]);
     private_import(zFnDotPrivate);
     free(zFnDotPrivate);
+    fix_private_blob_dependencies(0);
   }
 
   /* Skip the verify_before_commit() step on a reconstruct.  Most artifacts
@@ -1480,7 +1481,7 @@ void deconstruct_cmd(void){
   }
   /* get and check argument destination directory */
   zDestDir = g.argv[g.argc-1];
-  if( !*zDestDir  || !file_isdir(zDestDir, ExtFILE)) {
+  if( !*zDestDir  || file_isdir(zDestDir, ExtFILE)!=1) {
     fossil_fatal("DESTINATION(%s) is not a directory!",zDestDir);
   }
 #ifndef _WIN32

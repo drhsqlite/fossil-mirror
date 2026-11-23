@@ -429,6 +429,7 @@ int th1_artifact_from_ci_and_filename(
     return 0;
   }
   cirid = th1_name_to_typed_rid(interp, zCI, "*");
+  if( cirid<0 ) return 0;
   blob_zero(&err);
   pManifest = manifest_get(cirid, CFTYPE_MANIFEST, &err);
   if( pManifest==0 ){
@@ -521,6 +522,14 @@ static int redirectCmd(
   int withMethod = 0;
   if( argc!=2 && argc!=3 ){
     return Th_WrongNumArgs(interp, "redirect URL ?withMethod?");
+  }
+  if( g.httpOut==0
+   || (g.zBaseURL==0 && fossil_strncmp(argv[1],"http:",5)!=0
+                     && fossil_strncmp(argv[1],"https:",6)!=0)
+  ){
+    Th_ErrorMessage(interp, "redirect is only allowed in a web request",
+                    0, 0);
+    return TH_ERROR;
   }
   if( argc==3 ){
     if( Th_ToInt(interp, argv[2], argl[2], &withMethod) ){
@@ -1126,7 +1135,10 @@ static int comboboxCmd(
     int i;
 
     if( Th_ToInt(interp, argv[3], argl[3], &height) ) return TH_ERROR;
-    Th_SplitList(interp, argv[2], TH1_LEN(argl[2]), &azElem, &aszElem, &nElem);
+    if( Th_SplitList(interp, argv[2], TH1_LEN(argl[2]),
+                     &azElem, &aszElem, &nElem) ){
+      return TH_ERROR;
+    }
     blob_init(&name, (char*)argv[1], TH1_LEN(argl[1]));
     zValue = Th_Fetch(blob_str(&name), &nValue);
     nValue = TH1_LEN(nValue);
@@ -1645,7 +1657,15 @@ static int builtinRequestJsCmd(
   if( argc!=2 ){
     return Th_WrongNumArgs(interp, "builtin_request_js NAME");
   }
-  builtin_request_js(argv[1]);
+  switch( builtin_try_request_js(argv[1]) ){
+    case 1:
+      Th_ErrorMessage(interp, "unknown javascript file:",
+                      argv[1], TH1_LEN(argl[1]));
+      return TH_ERROR;
+    case 2:
+      Th_ErrorMessage(interp, "too many javascript files requested", 0, 0);
+      return TH_ERROR;
+  }
   return TH_OK;
 }
 
@@ -1674,7 +1694,7 @@ static int artifactCmd(
     }else{
       rid = th1_name_to_typed_rid(interp, argv[1], "*");
     }
-    if( rid!=0 && content_get(rid, &content) ){
+    if( rid>0 && content_get(rid, &content) ){
       Th_SetResult(interp, blob_str(&content), blob_size(&content));
       blob_reset(&content);
       return TH_OK;
@@ -1725,7 +1745,9 @@ static int unversionedContentCmd(
   }
   if( Th_IsRepositoryOpen() ){
     Blob content;
-    if( unversioned_content(argv[2], &content)!=0 ){
+    if( db_table_exists("repository", "unversioned")
+     && unversioned_content(argv[2], &content)!=0
+    ){
       Th_SetResult(interp, blob_str(&content), blob_size(&content));
       blob_reset(&content);
       return TH_OK;
@@ -1758,12 +1780,14 @@ static int unversionedListCmd(
     Stmt q;
     char *zList = 0;
     int nList = 0;
-    db_prepare(&q, "SELECT name FROM unversioned WHERE hash IS NOT NULL"
-                   " ORDER BY name");
-    while( db_step(&q)==SQLITE_ROW ){
-      Th_ListAppend(interp, &zList, &nList, db_column_text(&q,0), -1);
+    if( db_table_exists("repository", "unversioned") ){
+      db_prepare(&q, "SELECT name FROM unversioned WHERE hash IS NOT NULL"
+                     " ORDER BY name");
+      while( db_step(&q)==SQLITE_ROW ){
+        Th_ListAppend(interp, &zList, &nList, db_column_text(&q,0), -1);
+      }
+      db_finalize(&q);
     }
-    db_finalize(&q);
     Th_SetResult(interp, zList, nList);
     Th_Free(interp, zList);
     return TH_OK;
@@ -1884,9 +1908,9 @@ static int randhexCmd(
 ){
   int n;
   unsigned char aRand[50];
-  unsigned char zOut[100];
+  unsigned char zOut[sizeof(aRand)*2+1];
   if( argc!=1 && argc!=2 ){
-    return Th_WrongNumArgs(interp, "repository ?BOOLEAN?");
+    return Th_WrongNumArgs(interp, "randhex ?N?");
   }
   if( argc==2 ){
     if( Th_ToInt(interp, argv[1], argl[1], &n) ){
@@ -1972,7 +1996,7 @@ static int queryCmd(
     zErr = 0;
     report_restrict_sql(&zErr);
     g.dbIgnoreErrors++;
-    rc = sqlite3_prepare_v2(g.db, argv[1], TH1_LEN(argl[1]), &pStmt, &zTail);
+    rc = sqlite3_prepare_v2(g.db, zSql, nSql, &pStmt, &zTail);
     g.dbIgnoreErrors--;
     report_unrestrict_sql();
     if( rc!=0 || zErr!=0 ){
@@ -1984,7 +2008,10 @@ static int queryCmd(
     n = (int)(zTail - zSql);
     zSql += n;
     nSql -= n;
-    if( pStmt==0 ) continue;
+    if( pStmt==0 ){
+      if( n==0 ) break;
+      continue;
+    }
     nVar = sqlite3_bind_parameter_count(pStmt);
     for(i=1; i<=nVar; i++){
       const char *zVar = sqlite3_bind_parameter_name(pStmt, i);
@@ -2050,7 +2077,7 @@ static int settingCmd(
   if( fossil_strcmp(argv[nArg], "-strict")==0 ){
     strict = 1; nArg++;
   }
-  if( fossil_strcmp(argv[nArg], "--")==0 ) nArg++;
+  if( nArg<argc && fossil_strcmp(argv[nArg], "--")==0 ) nArg++;
   if( nArg+1!=argc ){
     return Th_WrongNumArgs(interp, SETTING_WRONGNUMARGS);
   }
@@ -2189,19 +2216,23 @@ static int httpCmd(
   if( argc<2 || argc>5 ){
     return Th_WrongNumArgs(interp, HTTP_WRONGNUMARGS);
   }
-  if( fossil_strnicmp(argv[nArg], "-asynchronous", TH1_LEN(argl[nArg]))==0 ){
+  if( TH1_LEN(argl[nArg])>0
+   && fossil_strnicmp(argv[nArg], "-asynchronous", TH1_LEN(argl[nArg]))==0
+  ){
     fAsynchronous = 1; nArg++;
   }
-  if( fossil_strcmp(argv[nArg], "--")==0 ) nArg++;
+  if( nArg<argc && fossil_strcmp(argv[nArg], "--")==0 ) nArg++;
   if( nArg+1!=argc && nArg+2!=argc ){
-    return Th_WrongNumArgs(interp, REGEXP_WRONGNUMARGS);
+    return Th_WrongNumArgs(interp, HTTP_WRONGNUMARGS);
   }
-  memset(&urlData, '\0', sizeof(urlData));
-  url_parse_local(argv[nArg], 0, &urlData);
-  if( urlData.isSsh || urlData.isFile ){
+  if( fossil_strnicmp(argv[nArg], "http://", 7)!=0
+   && fossil_strnicmp(argv[nArg], "https://", 8)!=0
+  ){
     Th_ErrorMessage(interp, "url must be http:// or https://", 0, 0);
     return TH_ERROR;
   }
+  memset(&urlData, '\0', sizeof(urlData));
+  url_parse_local(argv[nArg], 0, &urlData);
   zRegexp = db_get("th1-uri-regexp", 0);
   if( zRegexp && zRegexp[0] ){
     const char *zErr = fossil_re_compile(&pRe, zRegexp, 0);
@@ -2973,7 +3004,7 @@ int Th_RenderToBlob(const char *z, Blob * pOut, u32 mFlags){
   if( rc==TH_ERROR ){
     zResult = (char*)Th_GetResult(g.interp, &n);
     sendError(pOut,zResult, n, 1);
-  }else{
+  }else if( rc==TH_OK ){
     sendText(pOut,z, i, 0);
   }
   Th_SetOutputBlob(origOut);
