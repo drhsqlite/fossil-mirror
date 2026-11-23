@@ -1,5 +1,5 @@
-C In\simport\s--svn,\sdo\snot\sgive\sa\scopied\sfile\sthe\sexecutable\spermission\sof\sits\ssource\swhen\sthe\scopy's\sproperty\sdelta\sdeletes\ssvn:executable,\sas\s--deltas\sand\ssvnrdump\sdumps\srecord\sit.\sA\srevision\swhose\sonly\schange\sis\ssuch\sa\scopy\snow\sgets\sa\scheck-in,\sas\swith\sa\sfull\sdump.
-D 2026-11-23T00:11:25.265
+C Don't\sdiscard\sthe\scurrent\sremote\sif\sthere\sis\sa\sproblem\sin\sparsing\sthe\snew\nremote.\s\sFor\sexample,\sif\sthe\sport\sis\sgreater\sthan\s65535.
+D 2026-11-23T19:08:21.329
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -579,7 +579,7 @@ F src/style.forum.css c113bdf0dfdbc643321d14c795bcfb804ae3fe40b66c2153527b328a3a
 F src/style.pikchrshow.css 46046a8efd847b778e44e5f31ea05bfbe70a80592f33c0f8ef9a2673e5c0d3bb
 F src/style.uvlist.css 7b6a497b7e816461e6aa47210fa03c7ab8b618a93d8bc005d029636f12099fbe
 F src/style.wikiedit.css 83243f9873a70e0e1b940b57789aad76b84dc222300b1203a9ffb0f88d807587
-F src/sync.c 5057e2f69c479d4570b8b96e2bf0e69a56bf9d13ebdf6f8060419880d85178b3
+F src/sync.c 29975061e4b7ad86d4cc4a706f44a81b694d17307df85bccc78241dea4253cb2
 F src/tag.c 8d2ffee2251b7c4e62fe18c11a6636456a4001470a1098f57177fbdf4d0de42b
 F src/tar.c 1e09f93dff11c0e0bd339504df4c37ba1a209b1523f5f1779e6b5d73b5a2c583
 F src/terminal.c 1f497ac2f122d3fc856aac9386c064c10e10bf148467986ef73c7562f9379872
@@ -991,8 +991,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f0abcad3b95ecdff12106cdb275e13f35cc9a76b8fbdd29785fe8d1549e4688c
-R fbbdf545080d0603ee61e4b56aac92ad
-U dmestas
-Z 106be7ad70d7241c29bc114fe198091e
+P d3c5c08fd841fde968ee7acbf1c31644e789339e9c6706da32fc0e64cee3d838
+R b5675ce9af2207c33b1f4a5501cb99b4
+U andybradford
+Z 87d84b405185fcb530f0559f3c2e76e6
 # Remove this line to create a well-formed Fossil manifest.
