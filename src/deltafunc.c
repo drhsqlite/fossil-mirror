@@ -42,6 +42,7 @@ static void deltaCreateFunc(
   aOrig = (const char*)sqlite3_value_blob(argv[0]);
   nNew = sqlite3_value_bytes(argv[1]);
   aNew = (const char*)sqlite3_value_blob(argv[1]);
+  if( aNew==0 && nNew==0 ) aNew = "";
   aOut = sqlite3_malloc64(nNew+70);
   if( aOut==0 ){
     sqlite3_result_error_nomem(context);
@@ -75,6 +76,7 @@ static void deltaApplyFunc(
   if( sqlite3_value_type(argv[1])==SQLITE_NULL ) return;
   nOrig = sqlite3_value_bytes(argv[0]);
   aOrig = (const char*)sqlite3_value_blob(argv[0]);
+  if( aOrig==0 && nOrig==0 ) aOrig = "";
   nDelta = sqlite3_value_bytes(argv[1]);
   aDelta = (const char*)sqlite3_value_blob(argv[1]);
 

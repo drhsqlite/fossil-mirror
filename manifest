@@ -1,5 +1,5 @@
-C In\shttp_exchange(),\scheck\sa\sredirect\starget\sin\sa\slocal\sURL\sbefore\sit\sreplaces\sg.url.\sA\srefused\sredirect\snow\sleaves\sg.url\sunchanged,\sso\sa\slater\spass\sof\ssync\s--all\sand\sthe\sremote\snamed\sby\ssync\s-v\suse\sthe\soriginal\sURL,\sand\sthe\sconnection\sis\sclosed\sby\sits\sown\skind.
-D 2026-11-24T19:41:42.010
+C In\sthe\sdelta_create()\sand\sdelta_apply()\sSQL\sfunctions,\spass\san\sempty\sstring\sin\splace\sof\sthe\snull\spointer\sthat\sSQLite\sgives\sfor\sa\szero-length\starget\sof\sdelta_create()\sor\ssource\sof\sdelta_apply(),\sso\sthat\smemcpy()\sis\snot\sgiven\sa\snull\spointer\sfor\sit.
+D 2026-11-24T22:46:02.549
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -425,7 +425,7 @@ F src/db.c 658b06925b81af5e93fde65e0e6bacab8f2910a6658217b0e3719f30e131cd14
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c c8151283afea2bf05967ad370e89f2077cacce8b8744a68e186c57eeaf0b30b5
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
-F src/deltafunc.c 40d7608a6fd274e8f6392f2b648ef0edf20f69f2ce80abcac9a57e28be21465f
+F src/deltafunc.c c56cde0516c73aa2a8398066a6d38b24f5fb821b5f688f7bffa59d321732e6df
 F src/descendants.c 4bb7fb447369984f041da4a5ec05c201383bde3a59d18c537293d520712a1b09
 F src/diff.c c2e3ca94f4981f9674ef9ffcf00bbee473f0dbab04e16df1487197826b481e17
 F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
@@ -991,8 +991,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 9b13c41f07e313be2e38bb92d6618c82455c49be879d0c39d4498c2a903c7bdf
-R fa12369831695f0a58dd1939632a19fd
+P 71f60497bb35b29ca66b248ce22aa0c57bdef0e18eaac5cf24824284327428ea
+R 76d1c187e540cf7bd13ca60a43ba5408
 U dmestas
-Z 1bc02f80fbe8a2c095231201a2e522b0
+Z f4791866f436535c5bea2333041438fb
 # Remove this line to create a well-formed Fossil manifest.
