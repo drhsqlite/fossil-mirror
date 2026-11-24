@@ -729,6 +729,7 @@ int http_exchange(
       int wasHttps;
       int wasProxy;
       int priorUrlFlags;
+      UrlData target;
 
       if ( --maxRedirect == 0){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
@@ -759,20 +760,23 @@ int http_exchange(
       wasHttps = g.url.isHttps;
       wasProxy = g.url.useProxy;
       priorUrlFlags = g.url.flags;
-      url_parse(&zLine[i], 0);
-      if( wasHttps && !g.url.isHttps ){
+      url_parse_local(&zLine[i], 0, &target);
+      if( wasHttps && !target.isHttps ){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
           fossil_warning("cannot redirect from HTTPS to HTTP");
         }
+        url_unparse(&target);
         goto write_err;
       }
-      if( g.url.isSsh || g.url.isFile ){
+      if( target.isSsh || target.isFile ){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
           fossil_warning("cannot redirect to %s", &zLine[i]);
         }
+        url_unparse(&target);
         goto write_err;
       }
       transport_close(&g.url);
+      g.url = target;
       transport_global_shutdown(&g.url);
       fSeenHttpAuth = 0;
       if( g.zHttpAuth ) free(g.zHttpAuth);
