@@ -1,5 +1,5 @@
-C I\scannot\sthink\sof\sany\slegitimate\sreason\swhy\sFossil\sshould\saccept\smultiple\nfossil=\squery\sparameters\sfor\sthe\sSSH\stransport\sprotocol,\sso\sdon't\sallow\sit.
-D 2026-11-23T19:16:00.675
+C In\scgi_handle_ssh_http_request(),\skeep\sa\scopy,\snever\sfreed,\sof\sthe\sContent-Length\sof\slater\srequests\son\sone\sssh\sconnection,\snot\sa\spointer\sinto\sthe\sline\sbuffer.\sThe\sbody\sreader,\s/test_env\sand\s/ext\ssee\sthe\svalue\ssent;\sa\slater\srequest\swith\snone\suses\san\searlier\slength,\sso\ssuch\sa\sGET\smay\sget\sa\s400.
+D 2026-11-24T11:31:53.321
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -406,7 +406,7 @@ F src/bundle.c 3e335aeab5387e4e83ed0ac9f49940eee160775a0a3c8e3a47eecea0b8aed5f5
 F src/cache.c e7c49243b8b30cc82358f3a81e9c3652de500481c16f7691d6d6c4528ecc5300
 F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5ca3251
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
-F src/cgi.c fe7223f8f017e652759085a4566c8b8a32a4a9d046d6e4245e7606b6411ed554
+F src/cgi.c 64c4117ace06d6d23d25845fe2e83a4fc69d2c2d2bcfe71fd7c2021fc0907a37
 F src/chat.c 1336f81882986f1613066f9ce171882f836a8a334531f937d3d8624441d9e822
 F src/checkin.c 76f3d80988700f7aff0d0a85ac894cf8d6bf3b32c519e14d303823006bc3ba53
 F src/checkout.c b4403d7fa11a813fd248c9ffbea29f5cda04264a5393d4ccfd723811a3cafce4
@@ -991,8 +991,10 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 1c87d418d93440e199403f368ef73c6353a3f82e8f093c4d2a28b851f8586587
-R 5bd15663dd7f8982a2aa8f324adb3c0b
-U andybradford
-Z a2b47a5ab73f6108f168f860dfc3abf2
+P 92e35776e333846e99a21aa3eb1caff93aad219c88ad1d5616976532e50f0b6b
+R bea1114cdfaa5b0a1a8ad0bac2029440
+T *branch * small-fixes
+T *sym-small-fixes *
+U dmestas
+Z cd03301f4c205617aa5de2342171cfae
 # Remove this line to create a well-formed Fossil manifest.
