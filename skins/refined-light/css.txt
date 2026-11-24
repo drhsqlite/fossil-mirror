@@ -1026,3 +1026,12 @@ body.chat #chat-buttons-wrapper { gap: 4px; }
 /* Light-mode bubbles keep the sender's own color, on which the page link
    blue measured 4.0:1. Links in messages use the darker on-tint blue. */
 body.chat .message-widget-content a, body.chat .message-widget-content a:visited { color: var(--link-on-tint) !important; }
+
+/* Chat bubbles take the sender's color, on which the --border gray of an
+   <hr> nearly vanished (1.05:1 on a green bubble). Draw it in the message's
+   text color at half strength; browsers give <hr> its own gray color, so
+   inherit first. */
+body.chat .message-widget-content hr {
+  color: inherit;
+  border-top-color: color-mix(in srgb, currentColor 50%, transparent);
+}
