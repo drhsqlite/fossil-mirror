@@ -1639,8 +1639,7 @@ void page_xfer(void){
         if( iVers>=3 ){
           cgi_set_content_type("application/x-fossil-uncompressed");
         }
-        blob_is_int(&xfer.aToken[2], &seqno);
-        if( seqno<=0 ){
+        if( !blob_is_int(&xfer.aToken[2], &seqno) || seqno<=0 ){
           xfer_fatal_error("invalid clone sequence number");
           db_rollback_transaction();
           return;
@@ -2887,8 +2886,7 @@ int client_sync(
       ** have been sent.
       */
       if( blob_eq(&xfer.aToken[0], "clone_seqno") && xfer.nToken==2 ){
-        blob_is_int(&xfer.aToken[1], &cloneSeqno);
-        if( cloneSeqno<0 ){
+        if( !blob_is_int(&xfer.aToken[1], &cloneSeqno) ){
           xfer_fatal_error("invalid clone_seqno");
           return ++nErr;
         }

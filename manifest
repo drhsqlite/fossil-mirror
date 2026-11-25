@@ -1,5 +1,5 @@
-C In\sthe\sRefined\sskins,\sdraw\shorizontal\srules\sin\schat\smessages\sin\sthe\smessage's\stext\scolor\sso\sthey\sshow\son\scolored\sbubbles.
-D 2026-11-24T20:42:40.970
+C Improve\sthe\scheck\sfor\san\sinvalid\sclone\ssequence\snumber\son\ssync\straffic.\s[forum:6b7a20af09|Bug\sreport\s2026-11-25T19:51:05Z].
+D 2026-11-25T20:51:15.736
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -608,7 +608,7 @@ F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
 F src/wikiformat.c 2674a0ff557fc634966f1aa1affaaf492ab6ec3b513082d47ec40c5ed8c6ba13
 F src/winfile.c 9b1ef0cc84959c86839f2de9e52df875c0e77652794aea5487112ebdfb208788
 F src/winhttp.c 093582715f8a7b142b04b651b28473c585fc1e07f4570e33f64b122cf3e9457d
-F src/xfer.c 2d72a680d13f8046371de601aa2f7ec57840ea45a30f858ba765bf709c054e72
+F src/xfer.c 95f6fb927f9a44e23894fc34987d1f121cf60bb013a7e465f25cbcb0fb9c9151
 F src/xfersetup.c 91456753ed7097ee17b6e4052e091f13893e6c0f26c804bc41c967e864605b6b
 F src/xsystem.c c8c87776fa160083216bd35c69292a6c3b58870e4c9f6ff1859426b99ea1c106
 F src/zip.c fc5b5c2714c937ecaae4fc2e915cd01f0bde284e543e203b921641ca33c9154d
@@ -991,8 +991,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 75d41911e005650db8e6b1e666559380f2c28f30c3cb38a5e5d1dfa2ea3a7f23
-R 377e75ceb4da5f54ec63f3e3b91d2460
-U dmestas
-Z 6a6ea5819f9d6d464ab2dbbba1512f73
+P 4081bf2e3c81e6d81d596ecb59d1f5ede380b0816dc27c8d4dcfc7150d065f52
+R d04e3625e07c13b216952cb305c00c96
+U stephan
+Z 70331eb3b1789a57fe659926e9cd1fe4
 # Remove this line to create a well-formed Fossil manifest.
