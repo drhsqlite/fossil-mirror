@@ -1,5 +1,5 @@
-C Include\s&lt;input&gt;\sin\sthe\slist\sof\sallowed\sHTML\selements\sfor\ssafe\sHTML,\njust\snot\s&lt;forum&gt;.\s\sThe\s&lt;input\stype="checkbox"&gt;\sis\sused\sfor\nchecklists.
-D 2026-11-27T10:00:56.475
+C Add\sthe\sBUTTON\selement\stype\sto\sthe\ssafe-html\sset,\sas\sthey're\sa\ssubset\sof\sINPUT\stags\sadded\sin\s[cf3fa24427].
+D 2026-11-27T11:43:13.841
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -605,7 +605,7 @@ F src/verify.c 9c9f35fa93d27f4ef7fda7f353cf6fd7f3fba04c5ca49dce49d7b454a7ebb2b3
 F src/vfile.c 7f97bd95c1ac84dd53a8271e3db16b45159bd600b1ed1a7b5470e10efd24579d
 F src/wiki.c 2c44384953c9c1b4a1fde706ced2f97c7106a1a4e4e9baf39cc93eca8c489a65
 F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
-F src/wikiformat.c 058dd80bb4dd11a7fb95b6c9e8e326d2a909fd0fed66a6d87f42ea1bad7861b1
+F src/wikiformat.c 76f429b4080652785372adf42fbe26846f29c8b5073d8e8bb5e0abb9e920e459
 F src/winfile.c 9b1ef0cc84959c86839f2de9e52df875c0e77652794aea5487112ebdfb208788
 F src/winhttp.c 093582715f8a7b142b04b651b28473c585fc1e07f4570e33f64b122cf3e9457d
 F src/xfer.c 95f6fb927f9a44e23894fc34987d1f121cf60bb013a7e465f25cbcb0fb9c9151
@@ -991,8 +991,9 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P a74bafcdcc39ea978d1d2673a357cf242a6df55667536cba18a2e6dda2bef094
-R 272d32c59f6ed96f895ab93847b27117
-U drh
-Z 9dc001278ca01f128cd8b81aeca180f0
+P cf3fa24427f0ec7bc9b9a0d7f2087e7c6eeb7e9e1438c0f35e4f9fa89e994c76 7abb7f991080bb8b5db4d0def9c6f2b9f8ae3f806e223fdae92ae7680ceaa07a
+R c2a70703c55f5e1fc64bcd28c83a37ed
+T +closed 7abb7f991080bb8b5db4d0def9c6f2b9f8ae3f806e223fdae92ae7680ceaa07a Closed\sby\sintegrate-merge.
+U stephan
+Z d7f631a52f7308452772ff07e91c1d2b
 # Remove this line to create a well-formed Fossil manifest.
