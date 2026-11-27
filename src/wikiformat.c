@@ -265,6 +265,7 @@ enum markup_t {
   MARKUP_HR,
   MARKUP_I,
   MARKUP_IMG,
+  MARKUP_INPUT,
   MARKUP_INS,
   MARKUP_KBD,
   MARKUP_LABEL,
@@ -405,6 +406,8 @@ static const struct AllowedMarkup {
  { "img",           MARKUP_IMG,          MUTYPE_SINGLE,
                     AMSK_ALIGN|AMSK_ALT|AMSK_BORDER|AMSK_HEIGHT|
                     AMSK_HSPACE|AMSK_SRC|AMSK_VSPACE|AMSK_WIDTH|AMSK_STYLE },
+ { "input",         MARKUP_INPUT,        MUTYPE_SINGLE,
+                    AMSK_ID|AMSK_NAME|AMSK_SIZE|AMSK_TYPE|AMSK_VALUE },
  { "ins",           MARKUP_INS,          MUTYPE_FONT,          AMSK_STYLE },
  { "kbd",           MARKUP_KBD,          MUTYPE_FONT,          AMSK_STYLE },
  { "label",         MARKUP_LABEL,        MUTYPE_FONT,
