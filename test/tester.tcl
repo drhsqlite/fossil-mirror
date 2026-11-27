@@ -51,6 +51,15 @@ if {![file isfile $fossilexe]} {
   exit 1
 }
 
+# fossil must not use a proxy from the environment of the test run.  A
+# test of a proxy variable sets it and unsets it again.
+#
+foreach var {http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy
+             ALL_PROXY} {
+  unset -nocomplain ::env($var)
+}
+unset var
+
 set dirty_ckout 1
 if {!$outside_fossil_repo} {
   set savedPwd [pwd]

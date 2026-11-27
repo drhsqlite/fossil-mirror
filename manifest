@@ -1,5 +1,5 @@
-C Note\sin\sREADME.md\sthat\s/tools/cvs2fossil/\scannot\swork\sbecause\sit\scalls\sfossil\scommands\nthat\sno\slonger\sexist.
-D 2026-11-27T18:25:38.277
+C Unset\sall\slikely\ssystem\sproxy\svariables\sbefore\sany\stests\srun.\sDistribution\sCI\spipelines\noften\sset\sa\sproxy,\sand\sthat\supsets\smany\stests.
+D 2026-11-27T22:16:30.946
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -643,7 +643,7 @@ F test/glob.test 3b2fbff1bd6cc3693251cd4357b482f982620985e57fac614a0134628a2e720
 F test/graph-test-1.wiki 005464d7086c690588eee46e29f551145178c0eed085f5063f647b0d1231197e
 F test/graph-test-2.md 4dc6143ec96d321846ee7814d762c71d01d76336069074307241bf02ee93546f
 F test/http-relay.py 8d1d701bcb1eeeff7cc984b650458cc6d6990d8115ad8c2f28de581f64517b10
-F test/http.test 0cd7da240288743d308af8e2bb386351ae0b16cd943631d57f7ab7fba5a50a1e
+F test/http.test 5eeafd01d65561bb47db9a75db67f88aee4924c75d733335dfc60ace6ef070a1
 F test/import.test 62e9ee0ee31d33a2d7546ceebf1bb6bb4d53f148d5b28b4e263291e3bbf2e0c8
 F test/integrity.test f7487d28a0d322635f29add1120383e289c084d853e08c6b380521a57f05675e
 F test/json.test e1bb5a8152ef48d8220b8245c88c0d6fe9b89ce2af4a3d221651086bcd3f631d
@@ -696,7 +696,7 @@ F test/subdir/one/two/three/four/five/six/readme.txt 99ae38744ac72af06c059e59cb5
 F test/symlinks.test 37ead5db7d686ff6a06ef5446959c1efdf07e4d85d53570a2d2cd780d428574d
 F test/sync.test fef4ff908c90ecb0d26cc99d3f21b555e9b76847ef215041816dd12630546a3a
 F test/test-page++.wiki 0f8b7780a1e441e32feef0e2ae15c75a355e52a1
-F test/tester.tcl c6974ff6cc59da10b9d71bcfb6b92c2d946f298851e9a5ac649381d8df3284bd
+F test/tester.tcl 747c46b9b85fcebc8c72541c713fda2cdf49e8a85c1081107a70402a6cfb1cb7
 F test/th1-docs-input.txt a08c24abac1d1592a1116f8396a53f03a47f25d3
 F test/th1-docs.test 087251411ae0080696897397f37929c2c8fa425a9b7cba32eb16025adca92241
 F test/th1-hooks-input.txt a08c24abac1d1592a1116f8396a53f03a47f25d3
@@ -720,7 +720,7 @@ F test/unversioned.test e799e6fe36a350f62fa43091ee0aca177b6dcbf93ac7a32dfeb5e56c
 F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
 F test/update-test-2.sh a976664f21390761543dcd93b290bd9beed96667
 F test/update.test 28fa8747fc64752e9a1280d28344f71f387c6394e230ca20adeeaa0c28d0bec3
-F test/url.test e3f2e5e4b21cf3827559b73945627b7ea1cccf900f7a4e1e2b0aca2d26966eea
+F test/url.test fbedf4099bd22da51b4f09ae1b313756bb71c543512296460b9e6c407d94b7ea
 F test/utf.test 5ad3e0b5ec006872ede5f7371e07802741deed9c069aaec46a7bb23c5b433f1a
 F test/utf16be.txt 53a0f53370156db87378709ca00deeb560681ec1
 F test/utf16le.txt ffa2c69c1239ec3ea46ef5abc04210171ed88719
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c0f13475f99b7528705bc196bda96b1aed856289b9235ae13c39e7a6ee5bd509
-R e6f77151b43e47012eefb6d394ac6045
+P 62fd811949268d74556f9b3819118083f9019000bf352ba5227a01889b425e53
+R ec9fbe3735f79e7bd5db018c70945b40
 U danshearer
-Z 4fb256b59ff3162daed264d474d90754
+Z 851d0b1bc8d255ce82e681d1ff72478b
 # Remove this line to create a well-formed Fossil manifest.

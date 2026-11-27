@@ -27,15 +27,6 @@ if {![loopback_available]} {
   test_skip "the tests need a TCP connection over the loopback interface"
 }
 
-# fossil must not use a proxy from the environment of the test run.
-foreach urlVar {http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy
-                ALL_PROXY} {
-  if {[info exists env($urlVar)]} {
-    set urlSavedEnv($urlVar) $env($urlVar)
-    unset env($urlVar)
-  }
-}
-
 test_setup
 set urlRepo [file join [pwd] .rep.fossil]
 set urlDir [pwd]
@@ -1732,5 +1723,4 @@ if {!$is_windows && [lindex [auto_execok ssh] 0] ne $urlSshStub} {
 
 ###############################################################################
 
-array set env [array get urlSavedEnv]
 test_cleanup
