@@ -62,4 +62,5 @@ Various handy Fossil-related utilities.
   and broken wiki links.
 * `co-rsync.tcl` copies the uncommitted changes in a check-out to another
   machine over SSH.
-* `cvs2fossil/` is a CVS importer (from 2007).
+* `cvs2fossil/` is a non-working CVS importer from 2007. It calls Fossil
+  commands that no longer exist.
