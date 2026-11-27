@@ -118,6 +118,17 @@ if {$i >= 0} {
   set argv [lreplace $argv $i [expr {$i + 1}]]
 }
 
+# The options above have been removed from argv, and each remaining
+# element of argv is the name of a test file.
+foreach arg $argv {
+  if {[string match -* $arg]} {
+    puts stderr "unknown or repeated option: $arg"
+    puts stderr "options are: -keep -halt -prot -verbose -quiet -strict\
+                 -trials N -assurance smoke|ci|stress"
+    exit 1
+  }
+}
+
 if {[llength $argv]==0} {
   foreach f [lsort [glob $testfiledir/*.test]] {
     set base [file root [file tail $f]]
