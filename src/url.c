@@ -159,7 +159,6 @@ void url_parse_local(
     int iStart;
     char *zLogin;
     char *zExe;
-    char cQuerySep = '?';
     const char *zLb;     /* "[" before an IPv6 address in a URL, else "" */
     const char *zRb;     /* "]" after an IPv6 address in a URL, else "" */
 
@@ -237,6 +236,7 @@ void url_parse_local(
       i++;
       while( (c = zUrl[i])!=0 && fossil_isdigit(c) ){
         pUrlData->port = pUrlData->port*10 + c - '0';
+        if( pUrlData->port>65535 ) fossil_fatal("port number too large in url");
         i++;
       }
       if( c!=0 && c!='/' && c!='?' && c!='#' ){
@@ -286,12 +286,13 @@ void url_parse_local(
         i++;
       }
       if( fossil_strcmp(zName,"fossil")==0 ){
+        if( zExe && zExe[0] )
+          fossil_fatal("more than one fossil= query parameter");
         fossil_free(pUrlData->fossil);
         pUrlData->fossil = fossil_strdup(zValue);
         dehttpize(pUrlData->fossil);
         fossil_free(zExe);
-        zExe = mprintf("%cfossil=%T", cQuerySep, pUrlData->fossil);
-        cQuerySep = '&';
+        zExe = mprintf("?fossil=%T", pUrlData->fossil);
         urlFlags |= URL_SSH_EXE;
       }
     }
@@ -310,7 +311,7 @@ void url_parse_local(
         pUrlData->port, pUrlData->path, zExe
       );
     }
-    if( pUrlData->isSsh && pUrlData->path[1] ){
+    if( pUrlData->isSsh && pUrlData->path[0] && pUrlData->path[1] ){
       char *zOld = pUrlData->path;
       pUrlData->path = fossil_strdup(zOld+1);
       fossil_free(zOld);
@@ -400,6 +401,10 @@ char *url_full(const UrlData *p){
   if( p->dfltPort!=p->port ){
     blob_appendf(&x, ":%d", p->port);
   }
+  if( p->isSsh && p->path[0] && fossil_strcmp(p->path, "/")!=0 ){
+    /* The path of an ssh: URL is held without its first "/". */
+    blob_append_char(&x, '/');
+  }
   blob_appendf(&x, "%T", p->path);
   (void)blob_str(&x);
   return x.aData;
@@ -419,6 +424,10 @@ char *url_nouser(const UrlData *p){
   url_append_host(&x, p->name);
   if( p->dfltPort!=p->port ){
     blob_appendf(&x, ":%d", p->port);
+  }
+  if( p->isSsh && p->path[0] && fossil_strcmp(p->path, "/")!=0 ){
+    /* The path of an ssh: URL is held without its first "/". */
+    blob_append_char(&x, '/');
   }
   blob_appendf(&x, "%T", p->path);
   (void)blob_str(&x);
@@ -647,6 +656,10 @@ void url_enable_proxy(const char *zMsg){
     g.url.user = 0;
     g.url.passwd = "";
     url_parse(zProxy, 0);
+    if( g.url.isFile || g.url.isSsh ){
+      fossil_fatal("the proxy must be an http: or https: URL: %s",
+                   g.url.canonical);
+    }
     if( zMsg ) fossil_print("%s%s\n", zMsg, g.url.canonical);
     g.url.path = zOriginalUrl;
     g.url.hostname = zOriginalHost;

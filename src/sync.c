@@ -878,11 +878,13 @@ remote_delete_default:
    || sqlite3_strlike("file:%",zArg,0)==0
    || db_exists("SELECT 1 FROM config WHERE name='sync-url:%q'",zArg)
   ){
+    db_begin_transaction();
     db_unset("last-sync-url", 0);
     db_unset("last-sync-pw", 0);
     url_parse(g.argv[2], URL_REMEMBER|URL_PROMPT_PW|
                          URL_USE_CONFIG|URL_ASK_REMEMBER_PW);
     url_remember();
+    db_commit_transaction();
     return;
   }
   fossil_fatal("unknown command \"%s\" - should be a URL or one of: "

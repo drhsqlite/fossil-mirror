@@ -80,7 +80,7 @@ int fossil_isdate(const char *z){
 ** of the input string only, without reference to the artifact table.
 */
 char *fossil_expand_datetime(const char *zIn,int bVerifyNotAHash,int bRoundUp){
-  static char zEDate[24];
+  static char zEDate[25];
   static const char aPunct[] = { 0, 0, '-', '-', ' ', ':', ':' };
   int n = (int)strlen(zIn);
   int i, j;
@@ -703,9 +703,10 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
   if( strncmp(zTag, "rid:", 4)==0 ){
     zTag += 4;
     for(i=0; fossil_isdigit(zTag[i]); i++){}
-    if( zTag[i]==0 ){
+    if( i>0 && zTag[i]==0 ){
       if( strcmp(zType,"*")==0 ){
-        rid = atoi(zTag);
+        rid = db_int(0, "SELECT rid FROM blob WHERE rid=%s",
+                     zTag /*safe-for-%s*/);
       }else{
         rid = db_int(0,
           "SELECT event.objid"
@@ -1002,6 +1003,8 @@ void ambiguous_page(void){
   const char *zSrc = PD("src","info");
   char *z;
 
+  login_check_credentials();
+  if( !g.perm.Read ){ login_needed(g.anon.Read); return; }
   if( zName==0 || zName[0]==0 || zSrc==0 || zSrc[0]==0 ){
     fossil_redirect_home();
   }
@@ -1021,46 +1024,50 @@ void ambiguous_page(void){
     @ </p></li>
   }
   db_finalize(&q);
-  db_prepare(&q,
-    "   SELECT tkt_rid, tkt_uuid, title"
-    "     FROM ticket, ticketchng"
-    "    WHERE ticket.tkt_id = ticketchng.tkt_id"
-    "      AND tkt_uuid GLOB '%q*'"
-    " GROUP BY tkt_uuid"
-    " ORDER BY tkt_ctime DESC", z);
-  while( db_step(&q)==SQLITE_ROW ){
-    int rid = db_column_int(&q, 0);
-    const char *zUuid = db_column_text(&q, 1);
-    const char *zTitle = db_column_text(&q, 2);
-    @ <li><p><a href="%R/%T(zSrc)/%!S(zUuid)">
-    @ %s(zUuid)</a> -
-    @ <ul></ul>
-    @ Ticket
-    hyperlink_to_version(zUuid);
-    @ - %h(zTitle).
-    @ <ul><li>
-    object_description(rid, 0, 0, 0);
-    @ </li></ul>
-    @ </p></li>
+  if( g.perm.RdTkt ){
+    db_prepare(&q,
+      "   SELECT tkt_rid, tkt_uuid, title"
+      "     FROM ticket, ticketchng"
+      "    WHERE ticket.tkt_id = ticketchng.tkt_id"
+      "      AND tkt_uuid GLOB '%q*'"
+      " GROUP BY tkt_uuid"
+      " ORDER BY tkt_ctime DESC", z);
+    while( db_step(&q)==SQLITE_ROW ){
+      int rid = db_column_int(&q, 0);
+      const char *zUuid = db_column_text(&q, 1);
+      const char *zTitle = db_column_text(&q, 2);
+      @ <li><p><a href="%R/%T(zSrc)/%!S(zUuid)">
+      @ %s(zUuid)</a> -
+      @ <ul></ul>
+      @ Ticket
+      hyperlink_to_version(zUuid);
+      @ - %h(zTitle).
+      @ <ul><li>
+      object_description(rid, 0, 0, 0);
+      @ </li></ul>
+      @ </p></li>
+    }
+    db_finalize(&q);
   }
-  db_finalize(&q);
-  db_prepare(&q,
-    "SELECT rid, uuid FROM"
-    "  (SELECT tagxref.rid AS rid, substr(tagname, 7) AS uuid"
-    "     FROM tagxref, tag WHERE tagxref.tagid = tag.tagid"
-    "      AND tagname GLOB 'event-%q*') GROUP BY uuid", z);
-  while( db_step(&q)==SQLITE_ROW ){
-    int rid = db_column_int(&q, 0);
-    const char* zUuid = db_column_text(&q, 1);
-    @ <li><p><a href="%R/%T(zSrc)/%!S(zUuid)">
-    @ %s(zUuid)</a> -
-    @ <ul><li>
-    object_description(rid, 0, 0, 0);
-    @ </li></ul>
-    @ </p></li>
+  if( g.perm.RdWiki ){
+    db_prepare(&q,
+      "SELECT rid, uuid FROM"
+      "  (SELECT tagxref.rid AS rid, substr(tagname, 7) AS uuid"
+      "     FROM tagxref, tag WHERE tagxref.tagid = tag.tagid"
+      "      AND tagname GLOB 'event-%q*') GROUP BY uuid", z);
+    while( db_step(&q)==SQLITE_ROW ){
+      int rid = db_column_int(&q, 0);
+      const char* zUuid = db_column_text(&q, 1);
+      @ <li><p><a href="%R/%T(zSrc)/%!S(zUuid)">
+      @ %s(zUuid)</a> -
+      @ <ul><li>
+      object_description(rid, 0, 0, 0);
+      @ </li></ul>
+      @ </p></li>
+    }
+    db_finalize(&q);
   }
   @ </ol>
-  db_finalize(&q);
   style_finish_page();
 }
 
@@ -1241,7 +1248,7 @@ void whatis_rid(int rid, int flags, sqlite3_str *pOut){
   while( db_step(&q)==SQLITE_ROW ){
     const char *zTag = (const char*)db_column_text(&q,0);
     if( pOut ){
-      const char *zSep = cnt==0 ? ",tags:[" : ",";
+      const char *zSep = cnt==0 ? ",\"tags\":[" : ",";
       sqlite3_str_appendf(pOut, "%s%J", zSep, zTag);
     }else{
       const char *zPrefix = cnt ? ", " : "tags:       ";
@@ -1496,10 +1503,12 @@ void whatis_artifact(
         zC
       );
       while( db_step(&q)==SQLITE_ROW ){
-        if( pOut ){
-          sqlite3_str_append(pOut, ",", 1);
-        }else{
-          fossil_print("%12s---- meaning #%d ----\n", " ", cnt);
+        if( cnt++ ){
+          if( pOut ){
+            sqlite3_str_append(pOut, ",", 1);
+          }else{
+            fossil_print("%12s---- meaning #%d ----\n", " ", cnt);
+          }
         }
         whatis_rid(db_column_int(&q, 0), mFlags, pOut);
       }
@@ -2038,6 +2047,7 @@ void bloblist_page(void){
   login_check_credentials();
   if( !g.perm.Read ){ login_needed(g.anon.Read); return; }
   cgi_check_for_malice();
+  if( n<1 ) n = 1;
   style_header("List Of Artifacts");
   style_submenu_element("250 Largest", "bigbloblist");
   if( bRecent==0 || n!=250 ){
@@ -2091,10 +2101,10 @@ void bloblist_page(void){
     zRange = mprintf("IN unclustered");
   }else if( bRecent ){
     @ <h2>%d(n) Most Recent Artifacts</h2>
-    zRange = mprintf(">=(SELECT rid FROM blob"
-                     " ORDER BY rid DESC LIMIT 1 OFFSET %d)",n);
+    zRange = mprintf("IN (SELECT rid FROM blob"
+                     " ORDER BY rid DESC LIMIT %d)",n);
   }else{
-    zRange = mprintf("BETWEEN %d AND %d", s, s+n-1);
+    zRange = mprintf("BETWEEN %d AND %lld", s, (i64)s+n-1);
   }
   describe_artifacts(zRange);
   fossil_free(zRange);

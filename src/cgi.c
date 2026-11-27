@@ -80,6 +80,7 @@
 # include <sys/time.h>
 # include <sys/wait.h>
 # include <sys/select.h>
+# include <sys/stat.h>
 # include <errno.h>
 #endif
 #ifdef __EMX__
@@ -492,10 +493,22 @@ void cgi_reply(void){
     if( rangeEnd>0
      && iReplyStatus==200
      && fossil_strcmp(P("REQUEST_METHOD"),"GET")==0
+     && fossil_strcmp(zReplyMimeType,"application/x-fossil")!=0
     ){
-      iReplyStatus = 206;
-      zReplyStatus = "Partial Content";
+      int nContent = blob_size(&cgiContent[0]) + blob_size(&cgiContent[1]);
+      if( rangeStart>=nContent ){
+        iReplyStatus = 416;
+        zReplyStatus = "Range Not Satisfiable";
+        rangeEnd = nContent;
+        blob_reset(&cgiContent[0]);
+        blob_reset(&cgiContent[1]);
+      }else{
+        iReplyStatus = 206;
+        zReplyStatus = "Partial Content";
+        if( rangeEnd>nContent ) rangeEnd = nContent;
+      }
     }
+    if( iReplyStatus!=206 ) rangeStart = 0;
     blob_appendf(&hdr, "HTTP/1.0 %d %s\r\n", iReplyStatus, zReplyStatus);
     blob_appendf(&hdr, "Date: %s\r\n", cgi_rfc822_datestamp(time(0)));
     blob_appendf(&hdr, "Connection: close\r\n");
@@ -555,7 +568,7 @@ void cgi_reply(void){
       blob_compress(&cgiContent[0], &cgiContent[0]);
     }
 
-    if( is_gzippable() && iReplyStatus!=206 ){
+    if( is_gzippable() && iReplyStatus!=206 && iReplyStatus!=416 ){
       int i;
       gzip_begin(0);
       for( i=0; i<2; i++ ){
@@ -572,6 +585,8 @@ void cgi_reply(void){
       blob_appendf(&hdr, "Content-Range: bytes %d-%d/%d\r\n",
               rangeStart, rangeEnd-1, total_size);
       total_size = rangeEnd - rangeStart;
+    }else if( iReplyStatus==416 ){
+      blob_appendf(&hdr, "Content-Range: bytes */%d\r\n", rangeEnd);
     }
     blob_appendf(&hdr, "Content-Length: %d\r\n", total_size);
   }else{
@@ -624,7 +639,14 @@ NORETURN void cgi_redirect_with_status(
   const char *zStat
 ){
   char *zLocation;
+  char *zCopy = 0;
+  int i;
   CGIDEBUG(("redirect to %s\n", zURL));
+  for(i=0; zURL[i] && (unsigned char)zURL[i]>=' '; i++){}
+  if( zURL[i] ){
+    zCopy = mprintf("%.*s", i, zURL);
+    zURL = zCopy;
+  }
   if( fossil_strncmp(zURL,"http:",5)==0
       || fossil_strncmp(zURL,"https:",6)==0 ){
     zLocation = mprintf("Location: %s\r\n", zURL);
@@ -636,6 +658,7 @@ NORETURN void cgi_redirect_with_status(
   }else{
     zLocation = mprintf("Location: %s/%s\r\n", g.zBaseURL, zURL);
   }
+  fossil_free(zCopy);
   cgi_append_header(zLocation);
   cgi_reset_content();
   cgi_printf("<html>\n<p>Redirect to %h</p>\n</html>\n", zLocation);
@@ -1137,7 +1160,7 @@ static int tokenize_line(char *z, int mxArg, char **azArg){
     }else{
       if( i<mxArg-1 ){ azArg[i++] = z; }
       while( *z && !fossil_isspace(*z) && *z!=';' && *z!='"' ){ z++; }
-      if( *z && *z!='"' ){
+      if( *z && (*z!='"' || z[1]==0) ){
         *z = 0;
         z++;
       }
@@ -1265,6 +1288,7 @@ void cgi_parse_POST_JSON( Blob * pIn ){
   }else{ /* generic error message */
       json_err( FSL_JSON_E_INVALID_REQUEST, NULL, 1 );
   }
+  if( g.isHTTP ) cgi_reply();
   fossil_exit( g.isHTTP ? 0 : 1);
 }
 #endif /* FOSSIL_ENABLE_JSON */
@@ -1275,6 +1299,7 @@ void cgi_parse_POST_JSON( Blob * pIn ){
 */
 void cgi_trace(const char *z){
   static FILE *pLog = 0;
+  static char zFile[50];
   if( g.fHttpTrace==0 ) return;
   if( z==0 ){
     if( pLog ) fclose(pLog);
@@ -1282,15 +1307,17 @@ void cgi_trace(const char *z){
     return;
   }
   if( pLog==0 ){
-    char zFile[50];
+    const char *zMode = zFile[0] ? "ab" : "wb";
+    if( zFile[0]==0 ){
 #if defined(_WIN32)
-    unsigned r;
-    sqlite3_randomness(sizeof(r), &r);
-    sqlite3_snprintf(sizeof(zFile), zFile, "httplog-%08x.txt", r);
+      unsigned r;
+      sqlite3_randomness(sizeof(r), &r);
+      sqlite3_snprintf(sizeof(zFile), zFile, "httplog-%08x.txt", r);
 #else
-    sqlite3_snprintf(sizeof(zFile), zFile, "httplog-%05d.txt", getpid());
+      sqlite3_snprintf(sizeof(zFile), zFile, "httplog-%05d.txt", getpid());
 #endif
-    pLog = fossil_fopen(zFile, "wb");
+    }
+    pLog = fossil_fopen(zFile, zMode);
     if( pLog ){
       fprintf(stderr, "# open log on %s\n", zFile);
     }else{
@@ -1839,7 +1866,7 @@ int cgi_all(const char *z, ...){
   char *z2;
   if( cgi_parameter(z,0)==0 ) return 0;
   va_start(ap, z);
-  while( (z2 = va_arg(ap, char*))==0 ){
+  while( (z2 = va_arg(ap, char*))!=0 ){
     if( cgi_parameter(z2,0)==0 ) return 0;
   }
   va_end(ap);
@@ -2269,11 +2296,17 @@ void cgi_handle_http_request(const char *zIpAddr){
         cgi_replace_parameter("REMOTE_ADDR", g.zIpAddr);
       }
     }else if( fossil_strcmp(zFieldName,"range:")==0 ){
-      int x1 = 0;
-      int x2 = 0;
-      if( sscanf(zVal,"bytes=%d-%d",&x1,&x2)==2 && x1>=0 && x1<=x2 ){
-        rangeStart = x1;
-        rangeEnd = x2+1;
+      sqlite3_int64 x1, x2;
+      char *zEnd;
+      if( strncmp(zVal,"bytes=",6)==0 && fossil_isdigit(zVal[6]) ){
+        x1 = strtoll(&zVal[6], &zEnd, 10);
+        if( zEnd[0]=='-' && fossil_isdigit(zEnd[1]) ){
+          x2 = strtoll(&zEnd[1], 0, 10);
+          if( x1<=x2 && x2<0x7fffffff ){
+            rangeStart = (int)x1;
+            rangeEnd = (int)x2 + 1;
+          }
+        }
       }
     }
   }
@@ -2620,6 +2653,8 @@ int cgi_http_server(
   struct sockaddr_un uxaddr;   /* The address for unix-domain sockets */
   int opt = 1;                 /* setsockopt flag */
   int rc;                      /* Result code from system calls */
+  mode_t mSock = 0660;         /* Permissions for a unix-domain socket */
+  mode_t mOld;                 /* Saved umask */
   int iPort = mnPort;          /* Port to try to use */
   const char *zRequestType;    /* Type of requests to listen for */
 
@@ -2663,13 +2698,19 @@ int cgi_http_server(
 
     /* Set the access permission for the new socket.  Default to 0660.
     ** But use an alternative specified by --socket-mode if available.
-    ** Do this before bind() to avoid a race condition. */
+    ** Set it through the umask that bind() uses to avoid a race
+    ** condition. */
     if( g.zSockMode ){
-      file_set_mode(g.zSockName, listen4, g.zSockMode, 0);
-    }else{
-      file_set_mode(g.zSockName, listen4, "0660", 1);
+      char *zEnd = 0;
+      mSock = (mode_t)strtol(g.zSockMode, &zEnd, 0);
+      if( zEnd[0] ){
+        fossil_fatal("cannot change permissions on %s to \"%s\"",
+                     g.zSockName, g.zSockMode);
+      }
     }
+    mOld = umask(~mSock & 0777);
     rc = bind(listen4, (struct sockaddr*)&uxaddr, sizeof(uxaddr));
+    umask(mOld);
     /* Set the owner of the socket if requested by --socket-owner.  This
     ** must wait until after bind(), after the filesystem object has been
     ** created.  See https://lkml.org/lkml/2004/11/1/84 and

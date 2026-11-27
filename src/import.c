@@ -571,6 +571,7 @@ static void git_fast_import(FILE *pIn){
     }else
     if( strncmp(zLine, "commit ", 7)==0 ){
       const char *zRefName;
+      int nRef;
       gg.xFinish();
       gg.xFinish = finish_commit;
       trim_newline(&zLine[7]);
@@ -594,9 +595,11 @@ static void git_fast_import(FILE *pIn){
       ** None of the above is explained in the git-fast-export
       ** documentation.  We had to figure it out via trial and error.
       */
-      for(i=5; i<(int)strlen(zRefName) && zRefName[i]!='/'; i++){}
-      gg.tagCommit = strncmp(&zRefName[5], "tags", 4)==0; /* pattern B */
-      if( zRefName[i+1]!=0 ) zRefName += i+1;
+      nRef = (int)strlen(zRefName);
+      for(i=5; i<nRef && zRefName[i]!='/'; i++){}
+      gg.tagCommit = nRef>=9
+                  && strncmp(&zRefName[5], "tags", 4)==0; /* pattern B */
+      if( i<nRef && zRefName[i+1]!=0 ) zRefName += i+1;
       if( fossil_strcmp(zRefName, "master")==0 ) zRefName = ggit.zMasterName;
       gg.zBranch = fossil_strdup(zRefName);
       gg.fromLoaded = 0;
@@ -627,6 +630,9 @@ static void git_fast_import(FILE *pIn){
     }else
     if( strncmp(zLine, "data ", 5)==0 ){
       fossil_free(gg.aData); gg.aData = 0;
+      if( !fossil_isdigit(zLine[5]) || strtoll(&zLine[5], 0, 10)>=0x7fffffff ){
+        goto malformed_line;
+      }
       gg.nData = atoi(&zLine[5]);
       if( gg.nData ){
         int got;
@@ -668,6 +674,7 @@ static void git_fast_import(FILE *pIn){
       z = strchr(zLine, ' ');
       while( fossil_isspace(*z) ) z++;
       if( (zTo=strchr(z, '>'))==NULL ) goto malformed_line;
+      if( zTo[1]!=' ' ) goto malformed_line;
       *(++zTo) = '\0';
       /*
       ** If --attribute requested, lookup user in fx_ table by email address,
@@ -690,10 +697,12 @@ static void git_fast_import(FILE *pIn){
       }
       secSince1970 = 0;
       for(zTo++; fossil_isdigit(*zTo); zTo++){
+        if( secSince1970>=100000000000LL ) goto malformed_line;
         secSince1970 = secSince1970*10 + *zTo - '0';
       }
       fossil_free(gg.zDate);
       gg.zDate = db_text(0, "SELECT datetime(%lld, 'unixepoch')",secSince1970);
+      if( gg.zDate==0 || strlen(gg.zDate)<19 ) goto malformed_line;
       gg.zDate[10] = 'T';
     }else
     if( strncmp(zLine, "from ", 5)==0 ){
@@ -862,6 +871,7 @@ typedef struct {
   char *pRawProps;
   KeyVal *aProps;
   int nProps;
+  int deletesExec;            /* A property delta deletes svn:executable */
   Blob content;
   int contentFlag;
 } SvnRecord;
@@ -895,15 +905,30 @@ static void svn_free_rec(SvnRecord *rec){
   blob_reset(&rec->content);
 }
 
+/*
+** Return the decimal number at z.  It must be all digits up to the byte
+** cEnd and no more than 2147483647, or else the dump is broken.
+*/
+static int svn_number(const char *z, char cEnd){
+  i64 v = 0;
+  int i;
+  for(i=0; fossil_isdigit(z[i]) && v<=0x7fffffff; i++){
+    v = v*10 + z[i] - '0';
+  }
+  if( i==0 || z[i]!=cEnd || v>0x7fffffff ){
+    fossil_fatal("svn-dump data format broken");
+  }
+  return (int)v;
+}
+
 static int svn_read_headers(FILE *pIn, SvnRecord *rec){
   char zLine[1000];
+  char *z;
 
   rec->aHeaders = 0;
   rec->nHeaders = 0;
-  while( fgets(zLine, sizeof(zLine), pIn) ){
-    if( zLine[0]!='\n' ) break;
-  }
-  if( feof(pIn) ) return 0;
+  while( (z = fgets(zLine, sizeof(zLine), pIn))!=0 && zLine[0]=='\n' ){}
+  if( z==0 ) return 0;
   do{
     char *sep;
     if( zLine[0]=='\n' ) break;
@@ -919,6 +944,9 @@ static int svn_read_headers(FILE *pIn, SvnRecord *rec){
     *sep = 0;
     rec->aHeaders[rec->nHeaders-1].zVal = sep+1;
     sep = strchr(rec->aHeaders[rec->nHeaders-1].zVal, '\n');
+    if( !sep ){
+      fossil_fatal("svn-dump data format broken");
+    }
     *sep = 0;
     while(rec->aHeaders[rec->nHeaders-1].zVal
        && fossil_isspace(*(rec->aHeaders[rec->nHeaders-1].zVal)) )
@@ -941,12 +969,10 @@ static void svn_read_props(FILE *pIn, SvnRecord *rec){
   rec->pRawProps = 0;
   rec->aProps = 0;
   rec->nProps = 0;
+  rec->deletesExec = 0;
   zLen = svn_find_header(*rec, "Prop-content-length");
   if( zLen ){
-    nRawProps = atoi(zLen);
-    if( nRawProps<0 ){
-      fossil_fatal("svn-dump data format broken");
-    }
+    nRawProps = svn_number(zLen, 0);
   }
   if( nRawProps ){
     int got;
@@ -966,23 +992,26 @@ static void svn_read_props(FILE *pIn, SvnRecord *rec){
       char *eol;
       int propLen;
       if( zLine[0]=='D' ){
-        propLen = atoi(&zLine[2]);
+        propLen = svn_number(&zLine[2], '\n');
         eol = strchr(zLine, '\n');
-        if( eol==0 || eol>=zEnd || propLen<0 || propLen>zEnd-eol ){
+        if( eol==0 || eol>=zEnd || propLen>zEnd-eol ){
           fossil_fatal("svn-dump data format broken");
+        }
+        if( propLen==14 && strncmp(eol+1, "svn:executable", 14)==0 ){
+          rec->deletesExec = 1;
         }
         zLine = eol+1+propLen+1;
       }else{
         if( zLine[0]!='K' ){
           fossil_fatal("svn-dump data format broken");
         }
-        propLen = atoi(&zLine[2]);
+        propLen = svn_number(&zLine[2], '\n');
         eol = strchr(zLine, '\n');
         if( eol==0 || eol>=zEnd ){
           fossil_fatal("svn-dump data format broken");
         }
         zLine = eol+1;
-        if( propLen<0 || propLen>=zEnd-zLine ){
+        if( propLen>=zEnd-zLine ){
           fossil_fatal("svn-dump data format broken");
         }
         eol = zLine+propLen;
@@ -998,13 +1027,13 @@ static void svn_read_props(FILE *pIn, SvnRecord *rec){
         if( zLine[0]!='V' ){
           fossil_fatal("svn-dump data format broken");
         }
-        propLen = atoi(&zLine[2]);
+        propLen = svn_number(&zLine[2], '\n');
         eol = strchr(zLine, '\n');
         if( eol==0 || eol>=zEnd ){
           fossil_fatal("svn-dump data format broken");
         }
         zLine = eol+1;
-        if( propLen<0 || propLen>=zEnd-zLine ){
+        if( propLen>=zEnd-zLine ){
           fossil_fatal("svn-dump data format broken");
         }
         eol = zLine+propLen;
@@ -1028,7 +1057,7 @@ static int svn_read_rec(FILE *pIn, SvnRecord *rec){
   zLen = svn_find_header(*rec, "Text-content-length");
   if( zLen ){
     rec->contentFlag = 1;
-    nLen = atoi(zLen);
+    nLen = svn_number(zLen, 0);
     blob_read_from_channel(&rec->content, pIn, nLen);
     if( (int)blob_size(&rec->content)!=nLen ){
       fossil_fatal("short read: got %d of %d bytes",
@@ -1205,13 +1234,13 @@ static void svn_finish_revision(){
       db_bind_int(&setRid, ":rid", rid);
       db_step(&setRid);
       db_reset(&setRid);
-    }else if( branchType==SVN_TAG ){
+    }else if( branchType==SVN_TAG && parentRid>0 ){
       content_put(&manifest);
       db_bind_int(&setRid, ":branch", branchId);
       db_bind_int(&setRid, ":rid", parentRid);
       db_step(&setRid);
       db_reset(&setRid);
-    }else if( mergeRid==MAX_INT_32 ){
+    }else if( mergeRid==MAX_INT_32 && parentRid>0 ){
       content_put(&manifest);
       db_multi_exec("DELETE FROM xrevisions WHERE tbranch=%d AND trev=%d",
                     branchId, gsvn.rev);
@@ -1436,7 +1465,7 @@ static void svn_dump_import(FILE *pIn){
   /* version */
   if( svn_read_rec(pIn, &rec)
    && (zTemp = svn_find_header(rec, "SVN-fs-dump-format-version")) ){
-    ver = atoi(zTemp);
+    ver = svn_number(zTemp, 0);
     if( ver!=2 && ver!=3 ){
       fossil_fatal("Unknown svn-dump format version: %d", ver);
     }
@@ -1497,7 +1526,7 @@ static void svn_dump_import(FILE *pIn){
         bag_clear(&gsvn.newBranches);
       }
       /* start new revision */
-      gsvn.rev = atoi(zTemp);
+      gsvn.rev = svn_number(zTemp, 0);
       gsvn.zUser = fossil_strdup(svn_find_prop(rec, "svn:author"));
       gsvn.zComment = fossil_strdup(svn_find_prop(rec, "svn:log"));
       zDate = svn_find_prop(rec, "svn:date");
@@ -1525,6 +1554,17 @@ static void svn_dump_import(FILE *pIn){
       if( branchId==0 ){
         svn_free_rec(&rec);
         continue;
+      }
+      if( zAction==0 || gsvn.rev<0 ){
+        fossil_fatal("svn-dump data format broken");
+      }
+      if( zFile[0]==0 ){
+        if( zKind!=0 && strncmp(zKind, "dir", 3)!=0 ){
+          svn_free_rec(&rec);
+          continue;
+        }
+      }else if( !file_is_simple_pathname_nonstrict(zFile) ){
+        fossil_fatal("svn path is not a valid file name: %s", zFile);
       }
       if( (zTemp = svn_find_header(rec, "Text-delta")) ){
         deltaFlag = strncmp(zTemp, "true", 4)==0;
@@ -1559,7 +1599,7 @@ static void svn_dump_import(FILE *pIn){
           int srcBranch;
           zTemp = svn_find_header(rec, "Node-copyfrom-rev");
           if( zTemp ){
-            srcRev = atoi(zTemp);
+            srcRev = svn_number(zTemp, 0);
           }else{
             fossil_fatal("Missing copyfrom-rev");
           }
@@ -1570,10 +1610,12 @@ static void svn_dump_import(FILE *pIn){
           srcRid = db_int(0, "SELECT trid, max(trev) FROM xrevisions"
                              " WHERE trev<=%d AND tbranch=%d",
                           srcRev, srcBranch);
-          if( srcRid>0 && srcBranch!=branchId ){
+          if( srcRid>0 ){
             db_bind_int(&addRev, ":branch", branchId);
             db_step(&addRev);
             db_reset(&addRev);
+          }
+          if( srcRid>0 && (srcBranch!=branchId || zFile[0]==0) ){
             db_bind_int(&revSrc, ":parent", srcRid);
             db_bind_int(&revSrc, ":rev", gsvn.rev);
             db_bind_int(&revSrc, ":branch", branchId);
@@ -1623,6 +1665,19 @@ static void svn_dump_import(FILE *pIn){
                             "  WHERE checkinID=%d AND filename=%Q"
                             ")",
                          srcRid, zSrcFile);
+            zTemp = svn_find_header(rec, "Prop-delta");
+            if( zPerm==0
+             && (svn_find_header(rec, "Prop-content-length")==0
+                 || (zTemp && strncmp(zTemp, "true", 4)==0)) ){
+              zPerm = db_text(0, "SELECT perm FROM xfoci"
+                                 " WHERE checkinID=%d AND filename=%Q"
+                                 "   AND perm<>''",
+                              srcRid, zSrcFile);
+              if( zPerm && rec.deletesExec && strcmp(zPerm, "x")==0 ){
+                fossil_free(zPerm);
+                zPerm = 0;
+              }
+            }
           }
           if( deltaFlag ){
             Blob deltaSrc;
@@ -1638,12 +1693,9 @@ static void svn_dump_import(FILE *pIn){
             blob_reset(&target);
           }else if( rec.contentFlag ){
             rid = svn_handle_symlinks(zPerm, &rec.content);
-          }else if( zSrcPath ){
-            if ( zPerm==0 ){
-              zPerm = db_text(0, "SELECT tperm FROM xfiles"
-                                 " WHERE tpath=%Q AND tbranch=%d"
-                                 "", zSrcPath, branchId);
-            }
+          }
+          if( rid==0 ){
+            fossil_fatal("svn file has no content and no source: %s", zFile);
           }
           db_bind_text(&addFile, ":path", zFile);
           db_bind_int(&addFile, ":branch", branchId);
@@ -1795,7 +1847,6 @@ void import_cmd(void){
   Stmt q;
   int forceFlag = find_option("force", "f", 0)!=0;
   int svnFlag = find_option("svn", 0, 0)!=0;
-  int gitFlag = find_option("git", 0, 0)!=0;
   int omitRebuild = find_option("no-rebuild",0,0)!=0;
   int omitVacuum = find_option("no-vacuum",0,0)!=0;
   const char *zDefaultUser = find_option("admin-user","A",1);
@@ -1845,6 +1896,7 @@ void import_cmd(void){
     gimport.zTrunkName = fossil_strdup(db_main_branch());
   }
 
+  find_option("git", 0, 0);
   if( svnFlag ){
     /* Get --svn related options here, so verify_all_options() fails when
      * svn-only options are specified with --git
@@ -1866,7 +1918,7 @@ void import_cmd(void){
     gsvn.zTags = find_option("tags", 0, 1);
     gsvn.revFlag = find_option("rev-tags", 0, 0)
                 || (incrFlag && !find_option("no-rev-tags", 0, 0));
-  }else if( gitFlag ){
+  }else{
     const char *zGitUser;
     markfile_in = find_option("import-marks", 0, 1);
     markfile_out = find_option("export-marks", 0, 1);
@@ -1902,7 +1954,12 @@ void import_cmd(void){
     fossil_binary_mode(pIn);
   }
   if( !incrFlag ){
-    if( forceFlag ) file_delete(g.argv[2]);
+    if( forceFlag ){
+      file_delete(g.argv[2]);
+    }else if( -1 != file_size(g.argv[2], ExtFILE) ){
+      fossil_fatal("file already exists: %s (use --force to replace it)",
+                   g.argv[2]);
+    }
     db_create_repository(g.argv[2]);
   }
   db_open_repository(g.argv[2]);
@@ -1956,6 +2013,10 @@ void import_cmd(void){
       gsvn.lenTrunk = strlen(gsvn.zTrunk);
       gsvn.lenBranches = strlen(gsvn.zBranches);
       gsvn.lenTags = strlen(gsvn.zTags);
+      if( gsvn.lenTrunk==0 || gsvn.lenBranches==0 || gsvn.lenTags==0 ){
+        fossil_fatal("--trunk, --branches and --tags may be empty only "
+                     "with a non-empty --base");
+      }
       if( gsvn.zTrunk[gsvn.lenTrunk-1]!='/' ){
         gsvn.zTrunk = mprintf("%s/", gsvn.zTrunk);
         gsvn.lenTrunk++;
