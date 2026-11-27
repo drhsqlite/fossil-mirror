@@ -239,8 +239,7 @@ test login-robot-forced {[regexp {g\.isRobot = 1<br>} $loginReply]}
 # test-ishuman labels User-Agent strings read from standard input.
 
 proc login_ishuman {agent} {
-  write_file agent.txt "$agent\n"
-  set ::RESULT [exec $::fossilexe test-ishuman < agent.txt]
+  fossil_raw -input "$agent\n" test-ishuman
   return [lindex [split [string trim $::RESULT]] 0]
 }
 test_eq login-ishuman-firefox [login_ishuman "Mozilla/5.0 Firefox/122"] HUMAN

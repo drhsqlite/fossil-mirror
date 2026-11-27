@@ -32,7 +32,8 @@ if {$tcl_platform(platform) eq "unix"} {
   # unless you really need to and really know what you're doing.
 
   proc query {sql} {
-    return [exec $::fossilexe sqlite3 --no-repository _FOSSIL_ $sql]
+    fossil_raw sqlite3 --no-repository _FOSSIL_ $sql
+    return [string trim $::RESULT]
   }
 
   proc setx {fn isexe} {

@@ -21,12 +21,13 @@
 # Verify the results of a check-out
 #
 proc checkout-test {testid expected_content} {
+  global RESULT
   set flist {}
-  foreach {status filename} [exec $::fossilexe ls -l] {
+  fossil ls -l
+  foreach {status filename} $RESULT {
     if {$status!="DELETED"} {lappend flist $filename}
   }
   eval fossil sha1sum [lsort $flist]
-  global RESULT
   regsub -all {\n *} [string trim $expected_content] "\n    " expected
   regsub -all {\n *} [string trim $RESULT] "\n    " result
   if {$result!=$expected} {
@@ -42,11 +43,11 @@ require_no_open_checkout; test_setup ""
 
 # Construct a test repository
 #
-exec $::fossilexe sqlite3 --no-repository m5.fossil \
-    <$testfiledir/${testfile}_repo.sql
+fossil_raw -input [read_file $testfiledir/${testfile}_repo.sql] \
+    sqlite3 --no-repository m5.fossil
 # The SQL is a dump of a repository from 2010, whose config table has no
 # mtime column, and "fossil rebuild" writes to config.mtime.
-exec $::fossilexe sqlite3 --no-repository m5.fossil \
+fossil_raw sqlite3 --no-repository m5.fossil \
     "ALTER TABLE config ADD COLUMN mtime INTEGER;"
 fossil rebuild m5.fossil
 fossil open m5.fossil
@@ -221,7 +222,8 @@ proc conflict-test {testid} {
   set reported [string match "*WARNING: 1 merge conflicts*" $RESULT]
   test merge5-$testid-reported $reported
   set flist {}
-  foreach {status filename} [exec $::fossilexe ls -l] {
+  fossil ls -l
+  foreach {status filename} $RESULT {
     if {$status!="DELETED"} {lappend flist $filename}
   }
   test merge5-$testid-files {[lsort $flist] eq "four.txt three.txt two.txt"}
