@@ -1,5 +1,5 @@
-C Merge\strunk\sinto\stest-suite-new\sbranch
-D 2026-11-27T18:14:05.975
+C Add\stools/README.md
+D 2026-11-27T18:22:29.426
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -729,6 +729,7 @@ F test/valgrind-www.tcl b298cdae985190042a1cf83782af99ec28875b03
 F test/wiki.test 90718b87f3f503f39d1a15d9143913e102f1cb0aa4d126108d6af35121da8e01
 F test/xfer-client.test f50e5af30e90c57cdfc961a41c442ec23f56861b96e79e797c9e3e6dd7a3ac30
 F test/xfer-server.test dcd50e1b5a9f46d1c662081ae74678bcbc462f55c96002573af59200fc3f9a49
+F tools/README.md 63822912ad9575b4bfe340c02afe9b3e28de6b8658af3d3d8205937cda859141
 F tools/co-rsync.tcl bcc9d6d68374f0d03cb4db5a06b0680015df8ed1d185c235939e7a0b0b966e17 x
 F tools/codecheck1.c 6d1bc50e8e3273640f681d8dab370ba05de8ca1ad1e7b4af0714e1f1d25990ac
 F tools/cvs2fossil/changeset 1c99ad8ca9b2f049266d63e0bcc5f26196c72627
@@ -1031,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P a75ba583b7779e4c33cca69b8250ee63ee9c02d9b71ba9aa9da112acd26b4a9e b8ba59e75bb0d8ee3a429f16d52ad66a57a8cbfe5b3ec51c8f1196dad4f82df0
-R fcd9781f3e0719e7c031b289e1ffe5f9
+P 38699756432c1f40670ae52e52322facb2f6a5de0873176894ec398720fec4ff
+R 1ec823872656bdefe400fdb9a8883d8b
 U danshearer
-Z 7858ea0447b79ff70c5b9fb80209bab5
+Z f4b403df9e60e27cb176debf47fefa29
 # Remove this line to create a well-formed Fossil manifest.
