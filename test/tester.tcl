@@ -831,8 +831,19 @@ proc test_skip {reason} {
 # of REASON, which says which tests.  The final summary reports REASON
 # beside the file name, and the test file continues.
 #
+# A REASON that has "-assurance" in it says that the tests need a higher
+# assurance level.  The final summary counts on one line the test files
+# that give such a REASON, and -quiet leaves out their SKIPPED lines.
+#
 proc test_skip_part {reason} {
-  global skipped_tests testfile
+  global skipped_tests level_limited_tests testfile
+  if {[string first "-assurance" $reason] >= 0} {
+    if {$testfile ni $level_limited_tests} {
+      lappend level_limited_tests $testfile
+    }
+    protOut "SKIPPED $testfile: $reason"
+    return
+  }
   lappend skipped_tests [list $testfile $reason]
   protOut "SKIPPED $testfile: $reason" 1
 }
@@ -1271,6 +1282,7 @@ proc test_match {name actual pattern {constraints ""}} {
 set bad_test {}
 set ignored_test {}
 set skipped_tests {}
+set level_limited_tests {}
 
 # Return a random string N characters long.
 #
@@ -1649,10 +1661,19 @@ if {$nIgnored>0} {
 }
 set nSkipped [llength $skipped_tests]
 if {$nSkipped>0} {
-  protOut "***** Skipped tests: [lmap s $skipped_tests {lindex $s 0}]" 1
+  set skippedFiles {}
+  foreach s $skipped_tests {
+    if {[lindex $s 0] ni $skippedFiles} {lappend skippedFiles [lindex $s 0]}
+  }
+  protOut "***** Skipped tests: $skippedFiles" 1
   foreach s $skipped_tests {
     protOut "*****   [lindex $s 0]: [lindex $s 1]" 1
   }
+}
+set nLimited [llength $level_limited_tests]
+if {$nLimited>0} {
+  set files [expr {$nLimited==1 ? "test file" : "test files"}]
+  protOut "***** Limited by -assurance $::ASSURANCE: $nLimited $files" 1
 }
 if {[llength $bad_test]>0} {
   printElapsedTime

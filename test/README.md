@@ -70,7 +70,8 @@ make test TESTFLAGS="-assurance stress"            # ci plus generated cases
 
 `tester.tcl` exits with status 0 when all tests pass, 1 when one or more tests
 fail. Failed tests are reported with what it expected vs what it got. The
-summary lists skipped files with a reason, and all known bugs reported as
+summary lists skipped files with a reason, counts the files that need a
+higher `-assurance` level to run in full, and lists all known bugs reported as
 `FAILED (knownBug)`. Skips and known bugs do not change the exit status unless
 `-strict` is given.
 
