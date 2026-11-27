@@ -1,4 +1,16 @@
 #
+# Copyright (c) 2026 Dan Mestas
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
 # The buffer type that all of Fossil's text handling is built on:
 # src/blob.c.  The test commands that run its routines directly
 # (test-isspace, test-atoi, test-strip-comment-lines, test-compress,

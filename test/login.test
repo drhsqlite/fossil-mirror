@@ -1,4 +1,16 @@
 #
+# Copyright (c) 2026 Dan Mestas
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
 # Authentication: how the server in src/login.c reads a request and decides
 # who the user is.  Requests are written to a file and handed to "fossil http
 # REPO --in", which serves one request and writes the reply to a file, the way

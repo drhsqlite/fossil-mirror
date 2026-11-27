@@ -1,4 +1,16 @@
 #
+# Copyright (c) 2026 Dan Mestas
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
 # Random integration tests of sync.  Each scenario input in corpus/corpus.pack
 # is a list of operations to perform on three clones of a new repository:
 # commits, branches, merges, syncs and so on.  A sync can be made to lose

@@ -1,4 +1,16 @@
 #
+# Copyright (c) 2026 Dan Mestas
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
 # Each kind of card and pragma of the sync protocol, sent to the server
 # side through "fossil test-xfer", with and without valid card
 # permissions.  The server must give the documented answer and must not
