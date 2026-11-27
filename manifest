@@ -1,5 +1,5 @@
-C The\stester.tcl\sreport\ssummary\snow\slists\sonly\sthe\sskips\scaused\sby\sa\smissing\srequirement,\nand\sa\scount\sis\sgiven\sfor\sfiles\sskipped\sdue\sto\sthe\sgiven\slevel.
-D 2026-11-27T22:26:51.584
+C Re-enable\sand\supdate\smerge5.test,\swhich\shas\sbeen\sdisabled\ssince\s2017.
+D 2026-11-27T22:39:39.632
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -661,7 +661,7 @@ F test/merge1.test 4f804f6545394b248ba0591abff410a5732f8b6747cd09a267c1d84ec8775
 F test/merge2.test 3ac813984a2af85611b21d89e6cd774c4e977d22473f16df7702c2462d1a2a5b
 F test/merge3.test 363f50779245dc4f84ac165b2a561c6fa3fbcc4a67b7c3cb4bb875ac1b4dfe2c
 F test/merge4.test 0d0f77e07e2bdf8ca26753c3ab7d2b5679e078122d8ef7e6ee629224e0a9c3fc
-F test/merge5.test 58adcbbc7608acf55a65463ea1f9f47c56d9d05d2908b909902d3b7c6bf52318
+F test/merge5.test 6a6213c530596c5882dfc81f4a73fa5b060d0e3ae93d40f2e5329bb0bf2aff3b
 F test/merge5_repo.sql 742ca843c4a2cdc7f72c9e850aa0cac80c1457aa
 F test/merge6.test 3708f2a55809dd607c49a2247031ffdc417fbe54298028fc7ac6887e3ee444a6
 F test/merge_exe.test f888647a3305bf2a4ddd77f947e486ae72fced09
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 80e92738a38a38d304b9c71efbd66d569b917a5e6b537dccbbfaa4119561f78c
-R 01c83ed73a49373661828cdf6152cb83
+P f977b0361de3ab40592bd73e9353b132dc653d6b57a3577944fdb854283af649
+R 0df85ca9dfc4d11e559e0a6016a00948
 U danshearer
-Z be3ed3dcd105b1841bb5e7128eb7d2aa
+Z b6676616838da20f79a293a42aab583d
 # Remove this line to create a well-formed Fossil manifest.

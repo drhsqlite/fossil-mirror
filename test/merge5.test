@@ -18,10 +18,6 @@
 # Tests of the "merge" command
 #
 
-#test merge5-sqlite3-issue false knownBug
-test_skip "fossil sqlite3 --no-repository reacts badly to SQL dumped from\
-repositories created from fossil older than version 2.0."
-
 # Verify the results of a check-out
 #
 proc checkout-test {testid expected_content} {
@@ -48,6 +44,10 @@ require_no_open_checkout; test_setup ""
 #
 exec $::fossilexe sqlite3 --no-repository m5.fossil \
     <$testfiledir/${testfile}_repo.sql
+# The SQL is a dump of a repository from 2010, whose config table has no
+# mtime column, and "fossil rebuild" writes to config.mtime.
+exec $::fossilexe sqlite3 --no-repository m5.fossil \
+    "ALTER TABLE config ADD COLUMN mtime INTEGER;"
 fossil rebuild m5.fossil
 fossil open m5.fossil
 fossil user default drh --user drh
@@ -211,9 +211,29 @@ checkout-test 110 {
   b262fee89ed8a27a23a5e09d3917e0bebe22cd24  two.txt
 }
 
-# Branches br1 and br4 both add file four.txt.  So if we merge them together,
-# the version of file four.txt in the original should be preserved.
+# Branches br1 and br4 both add file four.txt, and their common ancestor
+# does not have it.  A merge of one into the other is a three-way merge
+# of four.txt with an empty file as the ancestor, so it reports one merge
+# conflict and puts conflict marks in four.txt.
 #
+proc conflict-test {testid} {
+  global RESULT
+  set reported [string match "*WARNING: 1 merge conflicts*" $RESULT]
+  test merge5-$testid-reported $reported
+  set flist {}
+  foreach {status filename} [exec $::fossilexe ls -l] {
+    if {$status!="DELETED"} {lappend flist $filename}
+  }
+  test merge5-$testid-files {[lsort $flist] eq "four.txt three.txt two.txt"}
+  set four [read_file four.txt]
+  set marked [string match "*BEGIN MERGE CONFLICT*END MERGE CONFLICT*" $four]
+  test merge5-$testid-marked $marked
+  fossil sha1sum three.txt two.txt
+  set others [regsub -all {\n *} [string trim $RESULT] "\n"]
+  set expected "ed24d19d726d173f18dbf4a9a0f8514daa3e3ca4  three.txt"
+  append expected "\n278a402316510f6ae4a77186796a6bde78c7dbc1  two.txt"
+  test merge5-$testid-others {$others eq $expected}
+}
 fossil update br1
 checkout-test 120 {
   35815cf5804e8933eab64ae34e00bbb381be72c5  four.txt
@@ -222,11 +242,7 @@ checkout-test 120 {
   278a402316510f6ae4a77186796a6bde78c7dbc1  two.txt
 }
 fossil merge br4 -expectError
-checkout-test 121 {
-  35815cf5804e8933eab64ae34e00bbb381be72c5  four.txt
-  ed24d19d726d173f18dbf4a9a0f8514daa3e3ca4  three.txt
-  278a402316510f6ae4a77186796a6bde78c7dbc1  two.txt
-}
+conflict-test 121
 fossil undo
 fossil update br4
 checkout-test 122 {
@@ -235,11 +251,7 @@ checkout-test 122 {
   278a402316510f6ae4a77186796a6bde78c7dbc1  two.txt
 }
 fossil merge br1 -expectError
-checkout-test 123 {
-  6e167b139c294bed560e2e30b352361b101e1f39  four.txt
-  ed24d19d726d173f18dbf4a9a0f8514daa3e3ca4  three.txt
-  278a402316510f6ae4a77186796a6bde78c7dbc1  two.txt
-}
+conflict-test 123
 fossil undo
 
 # Merge br5 (which includes a file rename) into chng3
