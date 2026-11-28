@@ -1928,8 +1928,28 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
   # A unix socket in place of a port.  The server makes the socket, and
   # takes the place of a socket of the same name that is left from an
   # earlier server.  --socket-owner names the owner of the socket.
+  #
+  # A sandbox or a container can refuse unix sockets.  cgi_unix_sockets
+  # returns 1 when "nc" makes one in the current directory within two
+  # seconds.
+  proc cgi_unix_sockets {} {
+    if {[catch {exec nc -lU cgi-probe-sock >/dev/null 2>/dev/null &} pid]} {
+      return 0
+    }
+    set made 0
+    for {set i 0} {$i < 20 && !$made} {incr i} {
+      after 100
+      set made [file exists cgi-probe-sock]
+    }
+    catch {exec kill $pid}
+    file delete cgi-probe-sock
+    return $made
+  }
   catch {exec nc -h} cgiNcHelp
-  if {[string match "*-U*" $cgiNcHelp]} {
+  set cgiHaveNc [string match "*-U*" $cgiNcHelp]
+  if {$cgiHaveNc && ![cgi_unix_sockets]} {
+    test_skip_part "nc cannot make a unix socket here: the unix socket tests"
+  } elseif {$cgiHaveNc} {
     set cgiUser [exec id -un]
     foreach {cgiName cgiOptions} [list \
         new       {--socket-name sock1} \

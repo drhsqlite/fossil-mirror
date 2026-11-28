@@ -1,5 +1,5 @@
-C When\srunning\stests\sin\s-quiet\smode,\sif\sa\stest\sis\sexpected\sto\srun\sfor\sa\slong\stime\n(currently\sjust\spowerloss\sin\s-assurance\sstress)\sthen\sprint\sa\swarning\sso\susers\sdon't\nthink\sthe\stests\shave\scrashed.
-D 2026-11-28T18:36:12.154
+C In\scgi.test,\ssometimes\sthere\sis\sno\spermission\sto\screate\sunix\ssockets\sin\sa\scontainer\sor\nsandbox.\sIf\sa\sprobe\sindicates\sthis\sis\sthe\scase,\sskip\sthe\stests.
+D 2026-11-28T18:39:02.547
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -618,7 +618,7 @@ F test/README.md 9404982eab840991d8d2dece36ef2a83563ba0a2b78edd827a0b249b40de4f4
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test db574ffa12d40e604067f5ab2ee9972ef6718036e388b9ababede4e4bcafa980
 F test/branch-tag.test ea8f83c3ea18fe668181894a238525164c7df753976d4f29f60fb8dfe16fe7cb
-F test/cgi.test 89ddb2bbe13a56a05c56b6e5110603cc4d9452e14119d52e19e758f683615dca
+F test/cgi.test 54db4ce22b653be896e7d7671aede55f33e44a87c0210eb7cfe2577c97e85d78
 F test/clean.test af9bb1b50377a31b417871d05a3c5a65d15aa9977154f794293ff07cda14e9a8
 F test/cmdline.test 19bc9570d2d43264f80111d877fb20e8236dd7346777cc8b9b3b6d5c1d9a0ed2
 F test/commit-warning.test 2d69f146bac899f49f44ab8a73014e6c0d953eb5a99f50d74ed89a654f780a65
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P e3f857740ceda0033cdabbfe6d508a0168a07bfa63716eeba94b564d59691e11
-R 054454c77831f9d25f7ded9d499d4cf0
+P 889b5e96c338b0f30128d23444d0d5974c133585ef123a92ab06670e79b197bc
+R 8dd9dc01257617bd87c0a8d34cd4948c
 U danshearer
-Z 9c7305d157f5eb55c537547c6b291c8a
+Z 6f325a42f351dc8158f8e2d42ff914c2
 # Remove this line to create a well-formed Fossil manifest.
