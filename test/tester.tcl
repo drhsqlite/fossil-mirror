@@ -528,7 +528,9 @@ proc get_source_dir {} {
 }
 
 # Returns a dictionary of the settings defined in the source files, with
-# the setting name as key and a list {VERSIONABLE CONDITIONAL} as value.
+# the setting name as key and a list {VERSIONABLE CONDITIONAL KINDS} as
+# value.  KINDS is the sorted list of the setting's FLAGS, without
+# "width" and "default" and without the "=VALUE" of any flag.
 #
 # A setting is defined by a "** SETTING: NAME ?FLAGS?" comment, which
 # tools/mkindex.c reads to build the table of settings compiled into
@@ -555,8 +557,16 @@ proc get_source_settings {} {
                     dummy name flags]} {
         set flags [regexp -all -inline {\S+} $flags]
         set versionable [expr {"versionable" in $flags}]
+        set kinds [list]
+        foreach flag $flags {
+          set kind [lindex [split $flag =] 0]
+          if {$kind ni {width default}} {
+            lappend kinds $kind
+          }
+        }
+        set kinds [lsort -unique $kinds]
         dict incr count $name
-        dict set result $name [list $versionable $inIf]
+        dict set result $name [list $versionable $inIf $kinds]
       }
     }
   }
@@ -565,8 +575,27 @@ proc get_source_settings {} {
   }
   dict for {name n} $count {
     if {$n > 1} {
-      dict set result $name [list [lindex [dict get $result $name] 0] 0]
+      lassign [dict get $result $name] versionable inIf kinds
+      dict set result $name [list $versionable 0 $kinds]
     }
+  }
+  return $result
+}
+
+# Returns each setting in NAMES that is the first in NAMES to have its
+# value of KINDS, where get_source_settings returns the KINDS of each
+# setting.  The "settings" and "unset"
+# commands run the same code for two settings that have the same KINDS.
+#
+proc get_sample_settings {names} {
+  set source [get_source_settings]
+  set seen [dict create]
+  set result [list]
+  foreach name $names {
+    set kinds [lindex [dict get $source $name] 2]
+    if {[dict exists $seen $kinds]} continue
+    dict set seen $kinds 1
+    lappend result $name
   }
   return $result
 }
