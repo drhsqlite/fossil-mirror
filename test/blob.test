@@ -923,7 +923,7 @@ blob_clean a
 test blob-clean-prompt-all-asks-once {$CODE == 0 &&
     [string first "\"clean-2.tmp\"" $RESULT] < 0}
 # An empty answer, and an answer that is none of the letters offered,
-# keep the file.  Fossil removes both files for each of these answers.
+# keep the file.
 foreach {blobName blobAnswer} {
   empty      {}
   brace      \{
@@ -931,7 +931,7 @@ foreach {blobName blobAnswer} {
   letter-q   q
 } {
   test_eq blob-clean-prompt-$blobName [blob_clean $blobAnswer] \
-      {clean-1.tmp clean-2.tmp} knownBug
+      {clean-1.tmp clean-2.tmp}
 }
 
 ###############################################################################
