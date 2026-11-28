@@ -292,7 +292,12 @@ void clone_cmd(void){
                  " the clone is probably incomplete and unusable.");
   }
   fossil_print("Rebuilding repository meta-data...\n");
-  rebuild_db(1, 0);
+  if( rebuild_db(1, 0, 1)>0 ){
+    db_end_transaction(1);
+    db_close(1);
+    file_delete(zRepo);
+    fossil_fatal("clone failed an artifact hash check");
+  }
   if( !noCompress ){
     int nDelta = 0;
     i64 nByte;
