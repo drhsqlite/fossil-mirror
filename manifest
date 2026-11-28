@@ -1,5 +1,5 @@
-C When\srunning\stests,\sonly\sprint\s"UNEXPECTED\sSUCCESS"\sin\sthe\scase\sof\sa\sknownBug\sif\s\nthe\suser\shas\sasked\sfor\s-strict\s.\sReduces\sconfusing\smessages.
-D 2026-11-28T18:20:49.751
+C When\stesting\swith\s-quiet,\sstop\sutf.test\sprinting\sinformation\sabout\spredictions.\sIt's\sjust\na\sconfusing\smessage.
+D 2026-11-28T18:23:26.993
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -721,7 +721,7 @@ F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
 F test/update-test-2.sh a976664f21390761543dcd93b290bd9beed96667
 F test/update.test 28fa8747fc64752e9a1280d28344f71f387c6394e230ca20adeeaa0c28d0bec3
 F test/url.test 2604d3041d3fb7303d7b3ee1f0ef6495eedfe80bfebc7251e58a5725d37f694b
-F test/utf.test 5ad3e0b5ec006872ede5f7371e07802741deed9c069aaec46a7bb23c5b433f1a
+F test/utf.test 90628ab1cd37e9d122b744864703823e2fa4f550faadf9c40355a5f0aa6f371f
 F test/utf16be.txt 53a0f53370156db87378709ca00deeb560681ec1
 F test/utf16le.txt ffa2c69c1239ec3ea46ef5abc04210171ed88719
 F test/utf8-comment.txt 0964b79ef7d4065702dd6c304b44d26a796409e2e5a3e5eb31d64300df58b165
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b138404011079d28d5482c846b0937c86de159fa89fefaee08884e4147b6d709
-R 3a234519088561644df5f7d7ce41cd97
+P c6fb949fca6884c0d288edb3f0b011956368fad66576d2183369f13f26c6dc7e
+R 639c5c2dde0a057dff56f0907ff5fbe2
 U danshearer
-Z 84b9842bc899f8780a9ded6a96ba2c55
+Z 95a1fe0ef9e5e20bfa9ed0e4911d50b8
 # Remove this line to create a well-formed Fossil manifest.
