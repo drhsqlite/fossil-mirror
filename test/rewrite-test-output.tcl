@@ -176,7 +176,7 @@ dict set tests "merge_renames" {
 
 dict set tests "set-manifest" {
   {^(project-code: )[0-9a-f]{40}$}
-      {\1HASH} line
+      {\1HASH}
 }
 
 dict set tests "stash" {
@@ -258,7 +258,7 @@ dict set tests "unversioned" {
   {^[0-9a-f]{12}( YYYY-mm-dd HH:MM:SS *)(\d+)( *)\2( unversioned4.txt)$}
       {HASH        \1SZ\3SZ\4}
   {^[0-9a-f]{40}$}
-      {\1HASH}
+      {HASH}
   {^((?:Clone|Pull)? done, wire bytes sent: )\d+(  received: )\d+(  remote: )(?:127\.0.0\.1|::1)$}
       {\1SENT\2RECV\3LOCALIP}
   {^(project-id: )[0-9a-f]{40}$}
@@ -328,7 +328,7 @@ dict set tests "wiki" {
 }
 
 #
-# Some pattersn are used in multiple groups
+# Some patterns are used in multiple groups
 #
 
 set testnames {"th1" "th1-docs" "th1-hooks"}
@@ -375,13 +375,6 @@ set UNIX 1
 set WINDOWS 2
 set CYGWIN 3
 
-# One specific wiki test creates repetitive output of varying length
-set wiki_f13_cmd1 "fossil wiki create {timestamp of 2399999} f13 --technote 2399999"
-set wiki_f13_cmd2 "fossil wiki list --technote --show-technote-ids"
-set wiki_f13_cmd3 "fossil wiki export a13 --technote ID"
-set collecting_f3 0
-set collecting_f3_verbose 0
-
 # Collected lines for summaries in --extra mode
 set amend_ed_lines [list]
 set amend_ed_failed 0
@@ -390,7 +383,7 @@ set symlinks_failed 0
 set test_simplify_name_lines [list]
 set test_simplify_name_failed 0
 
-# State information s we progress
+# State information as we progress
 set check_json_empty_line 0
 set lineno 0
 set platform $UNKOWN_PLATFORM
@@ -468,28 +461,6 @@ while { [gets $fd line] >= 0 } {
       }
     }
 
-    # Summarise repetitive output of varying length for f13 in wiki test
-    if { $testname eq "wiki" } {
-      if { $collecting_f3 == 2 } {
-        if { $collecting_f3_verbose == 1 && [regexp {^HASH } $line] } {
-          incr collecting_f3_verbose
-        } elseif { $line eq $wiki_f13_cmd3 } {
-          incr collecting_f3
-          puts "\[...\]"
-        } else {
-          continue
-        }
-      } elseif { $collecting_f3 == 1 } {
-        if { $line eq $wiki_f13_cmd2 } {
-          incr collecting_f3
-        } elseif { $collecting_f3_verbose == 0 } {
-          incr collecting_f3_verbose
-        }
-      } elseif { $line eq $wiki_f13_cmd1 } {
-        incr collecting_f3
-      }
-    }
-
     if { $EXTRA } {
       if { $line eq "ERROR (0): " && $platform == $WINDOWS } {
         if { [string match "fossil http --in *" $prev_line] } {
@@ -542,7 +513,7 @@ while { [gets $fd line] >= 0 } {
         }
       } elseif { $testname eq "file1" } {
         # test-simplify-name with question marks is specific to Windows
-        # They all immediately preceed "fossil test-relative-name --chdir . ."
+        # They all immediately precede "fossil test-relative-name --chdir . ."
         if { $line eq "fossil test-relative-name --chdir . ." } {
           if { $test_simplify_name_failed } {
             foreach l $test_simplify_name_lines {

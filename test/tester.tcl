@@ -15,36 +15,25 @@
 #
 ############################################################################
 #
-# This is the main test script.  To run a regression test, do this:
+# This is the main test script.  "make test" runs it from a build
+# directory, or run it by hand:
 #
-#     tclsh ../test/tester.tcl ../bld/fossil
+#     tclsh ../test/tester.tcl ./fossil
+#     tclsh ../test/tester.tcl ./fossil -quiet merge1 update
 #
-# Where ../test/tester.tcl is the name of this file and ../bld/fossil
-# is the name of the executable to be tested.
-#
-# To run a subset of tests (i.e. only one or more of the test/*.test
-# scripts), append the script base names as arguments:
-#
-#     tclsh ../test/tester.tcl ../bld/fossil <script-basename>...
+# The first argument is the fossil executable to test, followed by
+# the test files, so "update" runs test/update.test.  See test/README.md
+# for details of options such as -strict, -halt, -prot, -trials,
+# -assurance etc.
 #
 
-# This testing system is a mess.  It was poorly designed to begin with
-# and has not been maintained.  It is difficult to debug.  It is completely
-# disabled for the time being.
-#
-# If somebody wants to volunteer to fix it, then great.  But without a
-# volunteer to do so, it is disabled.
-#
-puts Ok
-exit
-
-# We use some things introduced in 8.6 such as lmap.  auto.def should
-# have found us a suitable Tcl installation.
+# Minimum Tcl is 8.6. auto.def should have found us a suitable Tcl
+# installation. Care is needed to keep compatible with both 8.6 and 9.0.
 package require Tcl 8.6-
 
+set clock_start [clock milliseconds]
 set testfiledir [file normalize [file dirname [info script]]]
 set testrundir [pwd]
-set testdir [file normalize [file dirname $argv0]]
 set fossilexe [file normalize [lindex $argv 0]]
 set is_windows [expr {$::tcl_platform(platform) eq "windows"}]
 set is_cygwin [regexp {^CYGWIN} $::tcl_platform(os)]
@@ -57,62 +46,91 @@ if {$::is_windows} {
 } else {
   set outside_fossil_repo [expr ![file exists "$::testfiledir/../.fslckout"]]
 }
+if {![file isfile $fossilexe]} {
+  puts stderr "usage: tclsh [info script] FOSSIL ?OPTIONS? ?TESTFILE ...?"
+  exit 1
+}
 
-catch {exec $::fossilexe changes --changed} res
-set dirty_ckout [string length $res]
+# fossil must not use a proxy from the environment of the test run.  A
+# test of a proxy variable sets it and unsets it again.
+#
+foreach var {http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy
+             ALL_PROXY} {
+  unset -nocomplain ::env($var)
+}
+unset var
+
+set dirty_ckout 1
+if {!$outside_fossil_repo} {
+  set savedPwd [pwd]
+  cd $testfiledir
+  if {![catch {exec $::fossilexe changes --changed} res]} {
+    set dirty_ckout [string length $res]
+  }
+  cd $savedPwd
+  unset savedPwd
+}
 
 set argv [lrange $argv 1 end]
 
-set i [lsearch $argv -keep]
-if {$i>=0} {
-  set KEEP 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set KEEP 0
+foreach option {keep halt prot verbose quiet strict} {
+  set i [lsearch -exact $argv -$option]
+  set [string toupper $option] [expr {$i >= 0}]
+  if {$i >= 0} {
+    set argv [lreplace $argv $i $i]
+  }
 }
 
-set i [lsearch $argv -halt]
-if {$i>=0} {
-  set HALT 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set HALT 0
+# Default random-trial count for fuzz loops (delta1, merge2, …). Override
+# with -trials N. When the flag is omitted, expensive inputs ("large",
+# "repeats") use fewer trials; an explicit -trials applies to all inputs.
+set TRIALS 20
+set TRIALS_EXPLICIT 0
+set i [lsearch -exact $argv -trials]
+if {$i >= 0} {
+  if {$i + 1 >= [llength $argv]} {
+    puts stderr "missing value for -trials"
+    exit 1
+  }
+  set TRIALS [lindex $argv [expr {$i + 1}]]
+  if {![string is integer -strict $TRIALS] || $TRIALS < 1} {
+    puts stderr "-trials requires a positive integer"
+    exit 1
+  }
+  set TRIALS_EXPLICIT 1
+  set argv [lreplace $argv $i [expr {$i + 1}]]
 }
 
-set i [lsearch $argv -prot]
-if {$i>=0} {
-  set PROT 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set PROT 0
+# Assurance level from -assurance.
+# Unrelated to -trials. smoke ⊂ ci ⊂ stress; default is smoke.
+set ASSURANCE smoke
+set i [lsearch -exact $argv -assurance]
+if {$i >= 0} {
+  if {$i + 1 >= [llength $argv]} {
+    puts stderr "missing value for -assurance"
+    exit 1
+  }
+  set ASSURANCE [lindex $argv [expr {$i + 1}]]
+  if {$ASSURANCE ni {smoke ci stress}} {
+    puts stderr "-assurance requires smoke, ci, or stress"
+    exit 1
+  }
+  set argv [lreplace $argv $i [expr {$i + 1}]]
 }
 
-set i [lsearch $argv -verbose]
-if {$i>=0} {
-  set VERBOSE 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set VERBOSE 0
-}
-
-set i [lsearch $argv -quiet]
-if {$i>=0} {
-  set QUIET 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set QUIET 0
-}
-
-set i [lsearch $argv -strict]
-if {$i>=0} {
-  set STRICT 1
-  set argv [lreplace $argv $i $i]
-} else {
-  set STRICT 0
+# The options above have been removed from argv, and each remaining
+# element of argv is the name of a test file.
+foreach arg $argv {
+  if {[string match -* $arg]} {
+    puts stderr "unknown or repeated option: $arg"
+    puts stderr "options are: -keep -halt -prot -verbose -quiet -strict\
+                 -trials N -assurance smoke|ci|stress"
+    exit 1
+  }
 }
 
 if {[llength $argv]==0} {
-  foreach f [lsort [glob $testdir/*.test]] {
+  foreach f [lsort [glob $testfiledir/*.test]] {
     set base [file root [file tail $f]]
     lappend argv $base
   }
@@ -143,11 +161,26 @@ proc protOut {msg {noQuiet 0}} {
   }
 }
 
-# write a dict with just enough formatting
+# print elapsed time
+proc printElapsedTime {{prependMsg "Time elapsed: "}} {
+  global clock_start
+  set clock_end [clock milliseconds]
+  set millis [expr {$clock_end - $clock_start}]
+  set h [expr {$millis / 3600000}]
+  set m [expr {($millis - (3600000 * $h)) / 60000}]
+  set s [expr {($millis - (3600000 * $h) - (60000 * $m)) / 1000.0}]
+  puts -nonewline $prependMsg
+  if {$h>0} {puts -nonewline "$h hours "}
+  if {$m>0} {puts -nonewline "$m mins "}
+  puts [format "%.3f secs" $s]
+}
+
+# write a dict with enough formatting
 # to make it human readable
 #
 proc protOutDict {dict {pattern *}} {
-   set longest [tcl::mathfunc::max 0 {*}[lmap key [dict keys $dict $pattern] {string length $key}]]
+   set longest [tcl::mathfunc::max 0 \
+       {*}[lmap key [dict keys $dict $pattern] {string length $key}]]
    dict for {key value} $dict {
       protOut [format "%-${longest}s = %s" $key $value]
    }
@@ -171,7 +204,14 @@ proc fossil {args} {
 # Consults the VERBOSE global variable to determine if
 # diagnostics should be emitted when no error is seen.
 # Sets the CODE and RESULT global variables for use in
-# test expressions.
+# test expressions, and the LASTCMD global variable to the
+# command, for the report of a failed test.  CODE is 0 if the
+# command succeeded and did not write anything to standard error,
+# and 1 otherwise.
+#
+# A command that exits with the wrong status gets an ERROR line.
+# Where that status is a known bug, -knownBug among the arguments
+# limits the ERROR line to -strict runs.
 #
 proc fossil_maybe_answer {answer args} {
   global fossilexe
@@ -188,38 +228,29 @@ proc fossil_maybe_answer {answer args} {
     set keepNewline 1
     set args [lreplace $args $index $index]
   }
-  set whatIf 0
-  set index [lsearch -exact $args -whatIf]
+  set knownBug 0
+  set index [lsearch -exact $args -knownBug]
   if {$index != -1} {
-    set whatIf 1
+    set knownBug 1
     set args [lreplace $args $index $index]
   }
   foreach a $args {
     lappend cmd $a
   }
-  protOut $cmd
+  protOut [list fossil {*}$args]
 
   flush stdout
-  if {$whatIf} {
-    protOut [pwd]; protOut $answer
-    set result WHAT-IF-MODE; set rc 42
-  } else {
-    if {[string length $answer] > 0} {
-      protOut $answer
-      set prompt_file [file join $::tempPath fossil_prompt_answer]
-      write_file $prompt_file $answer\n
-      set execCmd [list eval exec]
-      if {$keepNewline} {lappend execCmd -keepnewline}
-      lappend execCmd $cmd <$prompt_file
-      set rc [catch $execCmd result]
-      file delete $prompt_file
-    } else {
-      set execCmd [list eval exec]
-      if {$keepNewline} {lappend execCmd -keepnewline}
-      lappend execCmd $cmd
-      set rc [catch $execCmd result]
-    }
+  set execCmd [list eval exec]
+  if {$keepNewline} {lappend execCmd -keepnewline}
+  lappend execCmd $cmd
+  set prompt_file [file join $::tempPath fossil_prompt_answer]
+  if {[string length $answer] > 0} {
+    protOut $answer
+    write_file $prompt_file $answer\n
+    lappend execCmd <$prompt_file
   }
+  set rc [catch $execCmd result]
+  file delete $prompt_file
   set ab(str) {child process exited abnormally}
   set ab(len) [string length $ab(str)]
   set ab(off) [expr {$ab(len) - 1}]
@@ -227,17 +258,236 @@ proc fossil_maybe_answer {answer args} {
       [string range $result end-$ab(off) end] eq $ab(str)} {
     set result [string range $result 0 end-$ab(len)]
   }
-  global RESULT CODE
+  global RESULT CODE LASTCMD
+  set LASTCMD [list fossil {*}$args]
   set CODE $rc
-  if {!$whatIf} {
-    if {($rc && !$expectError) || (!$rc && $expectError)} {
-      protOut "ERROR ($rc): $result" 1
-    } elseif {$::VERBOSE} {
-      protOut "RESULT ($rc): $result"
-    }
+  set wrongStatus [expr {($rc != 0) != $expectError}]
+  if {$wrongStatus && (!$knownBug || $::STRICT)} {
+    protOut "ERROR ($rc): $result" 1
+  } elseif {$::VERBOSE} {
+    protOut "RESULT ($rc): $result"
   }
   set RESULT $result
 }
+
+# Run the Fossil program with the arguments ARGS.  fossil_raw does not
+# report a failed command as an error, which the "fossil" procedure does.
+# Use it where a test reads the output as bytes, expects text on
+# standard error, gives fossil input, or has to tell a crash from a
+# failure.  ARGS can begin with either or both of these options:
+#
+#   -seconds N    Kill fossil after N seconds.  The default is 600.
+#   -input TEXT   Give fossil TEXT on standard input.  The default is
+#                 an empty standard input.
+#
+# Sets RESULT to standard output and standard error together, as bytes.
+# Sets CODE to the exit status, to "crash" when a signal ended fossil, or
+# to "timeout" when fossil was killed at the time limit.  The Tcl event
+# loop runs while fossil does, so a server that the test file has made
+# with "socket -server" can answer fossil.
+#
+proc fossil_raw {args} {
+  global fossilexe RESULT CODE LASTCMD fossilRawState
+  set seconds 600
+  set input ""
+  while {[lindex $args 0] in {-seconds -input}} {
+    set args [lassign $args option value]
+    switch -- $option {
+      -seconds {set seconds $value}
+      -input   {set input $value}
+    }
+  }
+  set LASTCMD [list fossil {*}$args]
+  protOut $LASTCMD
+  flush stdout
+
+  set RESULT ""
+  set fossilRawState running
+  set pipe [open "|[list $fossilexe {*}$args << $input 2>@1]" rb]
+  fconfigure $pipe -blocking 0
+  fileevent $pipe readable [list fossil_raw_read $pipe]
+  set timer [after [expr {$seconds*1000}] {set fossilRawState late}]
+  vwait fossilRawState
+  after cancel $timer
+
+  if {$fossilRawState eq "late"} {
+    fossil_raw_kill $pipe
+    set CODE timeout
+  } else {
+    set CODE [fossil_raw_status $pipe]
+  }
+  if {$::VERBOSE} {
+    protOut "RESULT ($CODE): $RESULT"
+  }
+}
+
+# Adds what fossil has written on PIPE to RESULT, and ends the wait in
+# fossil_raw when fossil has closed its output.
+#
+proc fossil_raw_read {pipe} {
+  append ::RESULT [read $pipe]
+  if {[eof $pipe]} {set ::fossilRawState done}
+}
+
+# Kills the fossil process that writes to PIPE.
+#
+proc fossil_raw_kill {pipe} {
+  foreach process [pid $pipe] {
+    if {$::is_windows} {
+      catch {exec taskkill /F /PID $process}
+    } else {
+      catch {exec kill -9 $process}
+    }
+  }
+  catch {close $pipe}
+}
+
+# Closes PIPE and returns the exit status of its fossil process, or
+# "crash" when a signal ended the process.
+#
+proc fossil_raw_status {pipe} {
+  fconfigure $pipe -blocking 1
+  if {![catch {close $pipe} message options]} {
+    return 0
+  }
+  lassign [dict get $options -errorcode] kind process status
+  return [expr {$kind eq "CHILDSTATUS" ? $status : "crash"}]
+}
+
+# Returns 1 if TEXT holds every string in WANTED, and 0 otherwise.  A
+# string in WANTED that begins with "!" must be absent from TEXT.
+#
+proc holds_strings {text wanted} {
+  foreach string $wanted {
+    if {[string index $string 0] eq "!"} {
+      if {[string first [string range $string 1 end] $text] >= 0} {return 0}
+    } elseif {[string first $string $text] < 0} {
+      return 0
+    }
+  }
+  return 1
+}
+
+# The text of an HTTP request for PATH, with "Host: x" and each line of
+# the list HEADERS.
+#
+proc request_get {path {headers {}} {method GET}} {
+  set text "$method $path HTTP/1.1\r\nHost: x\r\n"
+  foreach line $headers { append text $line "\r\n" }
+  return "$text\r\n"
+}
+
+# The text of an HTTP POST of BODY to PATH, with "Host: x", each line of
+# the list HEADERS, the content type TYPE and the length of BODY.
+#
+proc request_post {path body {headers {}}
+                   {type application/x-www-form-urlencoded}} {
+  set text "POST $path HTTP/1.1\r\nHost: x\r\n"
+  foreach line $headers { append text $line "\r\n" }
+  append text "Content-Type: $type\r\n"
+  append text "Content-Length: [string length $body]\r\n\r\n$body"
+  return $text
+}
+
+# Give the request TEXT, a string of bytes, to "fossil http" for the
+# repository REPO, with ARGS as more options, and return the reply, or
+# an empty string if there is none.  The request is written to
+# request.txt and the reply to reply.txt.  CODE is the exit status.
+#
+proc fossil_http {repo text args} {
+  write_file request.txt $text
+  file delete reply.txt
+  fossil_raw http $repo --in request.txt --out reply.txt {*}$args
+  if {[file exists reply.txt]} { return [read_file reply.txt] }
+  return ""
+}
+
+# The status line of the HTTP reply REPLY.
+#
+proc reply_status {reply} {
+  return [string trim [lindex [split $reply \n] 0]]
+}
+
+# The value of the first header NAME in the HTTP reply REPLY, or "-" if
+# the reply has no such header.
+#
+proc reply_header {reply name} {
+  set end [string first "\r\n\r\n" $reply]
+  foreach line [split [string range $reply 0 $end] \n] {
+    if {[string match -nocase "$name: *" $line]} {
+      return [string trim [string range $line [string length $name]+1 end]]
+    }
+  }
+  return -
+}
+
+# The content of the HTTP reply REPLY: what follows its headers.
+#
+proc reply_body {reply} {
+  set end [string first "\r\n\r\n" $reply]
+  if {$end < 0} { return "" }
+  return [string range $reply $end+4 end]
+}
+
+# Listens on a port on 127.0.0.1 that the system chooses, and returns
+# the port.  Calls HANDLER with each connection and the request on it,
+# once the whole request has arrived or the client has closed its side,
+# and then closes the connection.  The request is whole when it has its
+# header lines and as many bytes after them as Content-Length says.
+#
+set testListeners [list]
+proc test_listen {handler} {
+  set server [socket -server [list test_listen_accept $handler] \
+                  -myaddr 127.0.0.1 0]
+  lappend ::testListeners $server
+  return [lindex [fconfigure $server -sockname] 2]
+}
+
+proc test_listen_accept {handler chan address port} {
+  fconfigure $chan -translation binary -blocking 0
+  set ::testListenRequest($chan) ""
+  fileevent $chan readable [list test_listen_receive $handler $chan]
+}
+
+proc test_listen_receive {handler chan} {
+  append ::testListenRequest($chan) [read $chan]
+  set request $::testListenRequest($chan)
+  set end [string first "\r\n\r\n" $request]
+  set length 0
+  regexp -nocase -line {^content-length:\s*(\d+)} $request -> length
+  if {![eof $chan] &&
+      ($end < 0 || [string length $request] < $end + 4 + $length)} {
+    return
+  }
+  unset ::testListenRequest($chan)
+  fileevent $chan readable {}
+  fconfigure $chan -blocking 1
+  catch {{*}$handler $chan $request}
+  catch {close $chan}
+}
+
+# Closes every server that test_listen has started.
+#
+proc test_listen_stop {} {
+  update
+  foreach server $::testListeners {close $server}
+  set ::testListeners [list]
+}
+
+proc test_standin {name destination} {
+  file copy -force [file join $::testfiledir standin $name] $destination
+  file attributes $destination -permissions 0755
+  return $destination
+}
+
+# The cards with which a sync client and a sync server state their
+# version, for a test that writes a request or a reply.  A server treats
+# a client that does not send the card as older than 2.0, and does not
+# send it SHA3 hashes.
+#
+set XFER_VERSION "22900 20261110 124827"
+set CLIENT_VERSION_CARD "pragma client-version $XFER_VERSION\n"
+set SERVER_VERSION_CARD "pragma server-version $XFER_VERSION\n"
 
 # Read a file into memory.
 #
@@ -257,171 +507,236 @@ proc write_file {filename txt} {
   puts -nonewline $out $txt
   close $out
 }
+
+# Write CONTENT to the file NAME, add the file, and commit it with the
+# comment MSG.  ARGS are further options for "fossil commit".
+#
+proc commit_file {name content msg args} {
+  write_file $name $content
+  fossil add $name
+  fossil commit -m $msg {*}$args
+}
 proc write_file_indented {filename txt} {
   write_file $filename [string trim [string map [list "\n  " \n] $txt]]\n
+}
+
+# Returns the directory of Fossil source files that the settings come
+# from: src/, beside the directory of this script.
+#
+proc get_source_dir {} {
+  return [file join [file dirname $::testfiledir] src]
+}
+
+# Returns a dictionary of the settings defined in the source files, with
+# the setting name as key and a list {VERSIONABLE CONDITIONAL} as value.
+#
+# A setting is defined by a "** SETTING: NAME ?FLAGS?" comment, which
+# tools/mkindex.c reads to build the table of settings compiled into
+# fossil.  The setting is versionable if FLAGS include "versionable".
+# As in mkindex, a setting is conditional when the last preprocessor
+# line before it starts with "#if", and a line starting with "#e", such
+# as "#else" or "#endif", ends that condition.  A setting defined more
+# than once, such as case-sensitive, is defined under alternative
+# conditions, so it is not conditional.
+#
+proc get_source_settings {} {
+  set count [dict create]
+  set result [dict create]
+  foreach fileName [glob -nocomplain -directory [get_source_dir] *.c] {
+    set inIf 0
+    foreach line [split [read_file $fileName] \n] {
+      if {[regexp {^#\s*(\S)(\S)?} $line dummy c1 c2]} {
+        if {"$c1$c2" eq "if"} {
+          set inIf 1
+        } elseif {$c1 eq "e"} {
+          set inIf 0
+        }
+      } elseif {[regexp -- {^\*\* SETTING:\s+(\S+)(.*)$} $line \
+                    dummy name flags]} {
+        set flags [regexp -all -inline {\S+} $flags]
+        set versionable [expr {"versionable" in $flags}]
+        dict incr count $name
+        dict set result $name [list $versionable $inIf]
+      }
+    }
+  }
+  if {[dict size $result] == 0} {
+    error "No \"** SETTING:\" comments found in [get_source_dir]/*.c"
+  }
+  dict for {name n} $count {
+    if {$n > 1} {
+      dict set result $name [list [lindex [dict get $result $name] 0] 0]
+    }
+  }
+  return $result
+}
+
+# Returns the settings defined in the source files that this fossil
+# binary has: every unconditional setting, and each conditional setting
+# that "fossil settings NAME --exact" accepts.  With VERSIONABLE true,
+# returns only the versionable ones.
+#
+proc get_source_settings_in_binary {versionable} {
+  set result [list]
+  dict for {name info} [get_source_settings] {
+    lassign $info isVersionable isConditional
+    if {$versionable && !$isVersionable} continue
+    if {$isConditional && \
+        [catch {exec $::fossilexe settings $name --exact}]} continue
+    lappend result $name
+  }
+  return [lsort -dictionary $result]
 }
 
 # Returns the list of all supported versionable settings.
 #
 proc get_versionable_settings {} {
-  #
-  # TODO: If the list of supported versionable settings in "db.c" is modified,
-  #       this list (and procedure) most likely needs to be modified as well.
-  #
-  set result [list \
-      binary-glob \
-      clean-glob \
-      crlf-glob \
-      crnl-glob \
-      dotfiles \
-      empty-dirs \
-      encoding-glob \
-      ignore-glob \
-      keep-glob \
-      manifest]
-
-  return [lsort -dictionary $result]
+  return [get_source_settings_in_binary 1]
 }
 
 # Returns the list of all supported settings.
 #
 proc get_all_settings {} {
-  #
-  # TODO: If the list of supported settings in "db.c" is modified, this list
-  #       (and procedure) most likely needs to be modified as well.
-  #
-  set result [list \
-      access-log \
-      admin-log \
-      allow-symlinks \
-      auto-captcha \
-      auto-hyperlink \
-      auto-hyperlink-delay \
-      auto-hyperlink-mouseover \
-      auto-shun \
-      autosync \
-      autosync-tries \
-      backoffice-disable \
-      backoffice-logfile \
-      backoffice-nodelay \
-      binary-glob \
-      case-sensitive \
-      chat-alert-sound \
-      chat-initial-history \
-      chat-inline-images \
-      chat-keep-count \
-      chat-keep-days \
-      chat-poll-timeout \
-      chat-timeline-user \
-      clean-glob \
-      clearsign \
-      comment-format \
-      crlf-glob \
-      crnl-glob \
-      default-csp \
-      default-perms \
-      default-skin \
-      diff-binary \
-      diff-command \
-      dont-commit \
-      dont-push \
-      dotfiles \
-      editor \
-      email-admin \
-      email-listid \
-      email-renew-interval \
-      email-self \
-      email-send-command \
-      email-send-db \
-      email-send-dir \
-      email-send-method \
-      email-send-relayhost \
-      email-subname \
-      email-url \
-      empty-dirs \
-      encoding-glob \
-      exec-rel-paths \
-      fileedit-glob \
-      forbid-delta-manifests \
-      forum-close-policy \
-      forum-title \
-      gdiff-command \
-      gmerge-command \
-      hash-digits \
-      hooks \
-      http-port \
-      https-login \
-      ignore-glob \
-      keep-glob \
-      large-file-size \
-      localauth \
-      lock-timeout \
-      main-branch \
-      mainmenu \
-      manifest \
-      max-cache-entry \
-      max-loadavg \
-      max-upload \
-      mimetypes \
-      mtime-changes \
-      mv-rm-files \
-      pgp-command \
-      preferred-diff-type \
-      proxy \
-      raw-bgcolor \
-      redirect-to-https \
-      relative-paths \
-      repo-cksum \
-      repolist-skin \
-      robot-restrict \
-      robots-txt \
-      safe-html \
-      self-pw-reset \
-      self-register \
-      sitemap-extra \
-      ssh-command \
-      ssl-ca-location \
-      ssl-identity \
-      tclsh \
-      th1-setup \
-      th1-uri-regexp \
-      ticket-default-report \
-      timeline-hard-newlines \
-      timeline-plaintext \
-      timeline-truncate-at-blank \
-      timeline-tslink-info \
-      timeline-utc \
-      user-color-map \
-      verify-comments \
-      uv-sync \
-      vuln-report \
-      web-browser]
+  return [get_source_settings_in_binary 0]
+}
 
-  fossil test-th-eval "hasfeature legacyMvRm"
+# Returns the hash of the check-in of the open repository whose comment
+# is COMMENT.
+#
+proc checkin_hash {comment} {
+  fossil timeline -t ci -n 0 -F {%H %c}
+  regexp -line "^(\[0-9a-f\]+) [string map {. \\.} $comment]\$" \
+      $::RESULT -> hash
+  return $hash
+}
 
-  if {[normalize_result] eq "1"} {
-    lappend result mv-rm-files
+# Runs SQL in the repository REPO, or in the repository of the open
+# checkout when REPO is empty, and returns the output, trimmed.
+#
+proc fossil_sql {sql {repo ""}} {
+  if {$repo eq ""} {
+    fossil sql $sql
+  } else {
+    fossil sql -R $repo $sql
   }
+  return [string trim $::RESULT]
+}
 
-  fossil test-th-eval "hasfeature tcl"
+# Returns what the repository REPO holds, by hash and not by record
+# number, so that two states can be compared after content has been
+# stored again: the artifacts with their private flag, the timeline, the
+# parent links, the files of each check-in, the leaves and the tags.
+#
+proc repository_state {{repo .rep.fossil}} {
+  return [fossil_sql {
+    SELECT 'blob', uuid, rid IN private FROM blob WHERE size>=0
+    UNION ALL
+    SELECT 'event', b.uuid, e.type || ' ' || ifnull(e.comment,'')
+      FROM event e JOIN blob b ON b.rid=e.objid
+    UNION ALL
+    SELECT 'plink', p.uuid, c.uuid FROM plink
+      JOIN blob p ON p.rid=plink.pid JOIN blob c ON c.rid=plink.cid
+    UNION ALL
+    SELECT 'mlink', m.uuid, f.uuid || ' ' || fn.name FROM mlink
+      JOIN blob m ON m.rid=mlink.mid JOIN blob f ON f.rid=mlink.fid
+      JOIN filename fn ON fn.fnid=mlink.fnid
+    UNION ALL
+    SELECT 'leaf', uuid, '' FROM leaf JOIN blob USING(rid)
+    UNION ALL
+    SELECT 'tag', b.uuid, t.tagname || '=' || ifnull(x.value,'')
+      FROM tagxref x JOIN tag t USING(tagid) JOIN blob b ON b.rid=x.rid
+     WHERE x.tagtype>0
+    ORDER BY 1, 2, 3
+  } $repo]
+}
 
-  if {[normalize_result] eq "1"} {
-    lappend result tcl tcl-setup
-  }
+# Returns the rows that are in one repository state and not in the
+# other, marked "-" for the first and "+" for the second.  Empty when the
+# two are the same.
+#
+proc repository_state_diff {a b} {
+  set la [split $a \n]
+  set lb [split $b \n]
+  set out {}
+  foreach x $la { if {[lsearch -exact $lb $x] < 0} { lappend out "- $x" } }
+  foreach x $lb { if {[lsearch -exact $la $x] < 0} { lappend out "+ $x" } }
+  return [join $out \n]
+}
 
-  fossil test-th-eval "hasfeature th1Docs"
+# Tests NAME-integrity and NAME-missing: that test-integrity and
+# test-missing find nothing wrong with the repository REPO.
+#
+proc repository_sound {name {repo .rep.fossil}} {
+  fossil test-integrity -R $repo
+  test $name-integrity {$::CODE == 0}
+  fossil test-missing -R $repo
+  test $name-missing {$::CODE == 0}
+}
 
-  if {[normalize_result] eq "1"} {
-    lappend result th1-docs
-  }
+# Returns the hash of the version of FILE in the check-in with the hash
+# CHECKIN, in the repository REPO.
+#
+proc checkin_file_hash {checkin file {repo .rep.fossil}} {
+  return [fossil_sql "SELECT f.uuid FROM mlink
+      JOIN blob m ON m.rid=mlink.mid JOIN blob f ON f.rid=mlink.fid
+      JOIN filename fn ON fn.fnid=mlink.fnid
+     WHERE m.uuid='$checkin' AND fn.name='$file'" $repo]
+}
 
-  fossil test-th-eval "hasfeature th1Hooks"
+# Returns how many users of the repository REPO have a password.
+#
+proc password_count {repo} {
+  return [fossil_sql "SELECT count(*) FROM user WHERE pw<>''" $repo]
+}
 
-  if {[normalize_result] eq "1"} {
-    lappend result th1-hooks
-  }
+# Returns the path of the repository of the open checkout, from
+# "fossil info", or an empty string when there is none.
+#
+proc repository_path {} {
+  set repository ""
+  regexp -line -- {^repository:   (.*)$} [fossil info] -> repository
+  return $repository
+}
 
-  return [lsort -dictionary $result]
+# Returns the command that runs fake-editor.tcl, for the "editor"
+# setting and the VISUAL environment variable.
+#
+proc fake_editor_command {} {
+  return [appendArgs [info nameofexecutable] " " \
+      [file join $::testfiledir fake-editor.tcl]]
+}
+
+# Returns the SHA1 hash of the file FILENAME, from "fossil sha1sum".
+#
+proc sha1_file {filename} {
+  return [string range [exec $::fossilexe sha1sum $filename] 0 39]
+}
+
+# Returns the SHA1 hash of the string TXT.
+#
+proc sha1_text {txt} {
+  set filename [file join $::tempPath sha1_text_[pid]]
+  write_file $filename $txt
+  set hash [sha1_file $filename]
+  file delete $filename
+  return $hash
+}
+
+# Returns the SHA3 hash of the file FILENAME, from "fossil sha3sum".
+#
+proc sha3_file {filename} {
+  fossil sha3sum $filename
+  return [lindex $::RESULT 0]
+}
+
+# Returns the SHA3 hash of the string TXT.
+#
+proc sha3_text {txt} {
+  set filename [file join $::tempPath sha3_text_[pid]]
+  write_file $filename $txt
+  set hash [sha3_file $filename]
+  file delete $filename
+  return $hash
 }
 
 # Return true if two files are the same
@@ -458,12 +773,6 @@ proc same_uuid {a b} {
   return [string match "$b*" $a]
 }
 
-# Return a prefix of a uuid, defaulting to 10 chars.
-#
-proc short_uuid {uuid {len 10}} {
-  string range $uuid 0 $len-1
-}
-
 
 proc require_no_open_checkout {} {
   if {[info exists ::env(FOSSIL_TEST_DANGEROUS_IGNORE_OPEN_CHECKOUT)] && \
@@ -472,8 +781,6 @@ proc require_no_open_checkout {} {
   }
   catch {exec $::fossilexe info} res
   if {[regexp {local-root:} $res]} {
-    global skipped_tests testfile
-    lappend skipped_tests $testfile
     set projectName <unknown>
     set localRoot <unknown>
     regexp -line -- {^project-name: (.*)$} $res dummy projectName
@@ -510,17 +817,54 @@ proc robust_delete { path {force ""} } {
   error "Could not delete \"$path\", error: $error"
 }
 
-proc test_cleanup_then_return {} {
-  global skipped_tests testfile
-  lappend skipped_tests $testfile
+# Skip the rest of the current test file because of REASON, which the
+# final summary reports beside the file name.  Call it from the top
+# level of a test file.
+#
+proc test_skip {reason} {
+  test_skip_part $reason
   uplevel 1 [list test_cleanup]
   return -code return
 }
 
-proc test_cleanup {} {
+# Record that some tests of the current test file are skipped because
+# of REASON, which says which tests.  The final summary reports REASON
+# beside the file name, and the test file continues.
+#
+# A REASON that has "-assurance" in it says that the tests need a higher
+# assurance level.  The final summary counts on one line the test files
+# that give such a REASON, and -quiet leaves out their SKIPPED lines.
+#
+proc test_skip_part {reason} {
+  global skipped_tests level_limited_tests testfile
+  if {[string first "-assurance" $reason] >= 0} {
+    if {$testfile ni $level_limited_tests} {
+      lappend level_limited_tests $testfile
+    }
+    protOut "SKIPPED $testfile: $reason"
+    return
+  }
+  lappend skipped_tests [list $testfile $reason]
+  protOut "SKIPPED $testfile: $reason" 1
+}
+
+# Record test NAME as failed because of REASON, then stop the current
+# test file.  Call it from the top level of a test file when a step
+# that the rest of the file depends on has failed.
+#
+proc test_fail_then_return {name reason} {
+  test_report $name 0 "" [list "reason: $reason"]
+  uplevel 1 [list test_cleanup]
+  return -code return
+}
+
+# Deletes the temporary repositories that test_setup made for the test
+# file SCRIPTNAME, by default the file being sourced.
+proc test_cleanup {{scriptName ""}} {
   if {$::KEEP} {
       # To avoid errors with require_no_open_checkout, cd out of here.
-      if {[info exists ::tempSavedPwd]} {cd $::tempSavedPwd; unset ::tempSavedPwd}
+      if {[info exists ::tempSavedPwd]} \
+          {cd $::tempSavedPwd; unset ::tempSavedPwd}
       return
   }
   if {![info exists ::tempRepoPath]} {return}
@@ -534,7 +878,9 @@ proc test_cleanup {} {
   if {[info exists ::tempSavedPwd]} {cd $::tempSavedPwd; unset ::tempSavedPwd}
   # First, attempt to delete the specific temporary repository directories
   # for this test file.
-  set scriptName [file tail [get_script_or_fail]]
+  if {$scriptName eq ""} {
+    set scriptName [file tail [get_script_or_fail]]
+  }
   foreach repoSeed $::tempRepoSeeds {
     set repoPath [file join $::tempRepoPath $repoSeed $scriptName]
     robust_delete $repoPath YES_DO_IT; # FORCE, arbitrary children.
@@ -589,7 +935,7 @@ proc test_setup {{filename ".rep.fossil"}} {
     file mkdir $repoPath
   } error] != 0} {
     error "Could not make directory \"$repoPath\",\
-please set TEMP variable in environment, error: $error"
+please set TMPDIR or TEMP variable in environment, error: $error"
   }
   if {![info exists ::tempSavedPwd]} {set ::tempSavedPwd [pwd]}; cd $repoPath
   if {[string length $filename] > 0} {
@@ -598,6 +944,59 @@ please set TEMP variable in environment, error: $error"
     exec $::fossilexe set mtime-changes off
   }
   return $repoPath
+}
+
+# How many random trials to run in a fuzz loop. Pass a true $heavy for
+# expensive inputs such as "large" and "repeats": at the default -trials
+# scale those use 5 iterations; -trials N uses N for every input kind.
+proc test_trials {{heavy 0}} {
+  if {$heavy && !$::TRIALS_EXPLICIT} {
+    return [expr {min(5, $::TRIALS)}]
+  }
+  return $::TRIALS
+}
+
+# Return the -assurance level: smoke, ci, or stress.
+proc test_assurance {} {
+  return $::ASSURANCE
+}
+
+# After writing PATH A under DIR, return 1 if PATH B names the same
+# directory entry on this volume.
+proc fs_paths_collide {dir a b} {
+  set pa [file join $dir $a]
+  set pb [file join $dir $b]
+  set parent [file dirname $pa]
+  if {![file isdirectory $parent]} {
+    file mkdir $parent
+  }
+  write_file $pa "fs-probe"
+  return [file exists $pb]
+}
+
+# Classify the temporary volume once: whether ASCII case, NFC vs NFD,
+# and sharp-s vs "ss" collapse to one directory entry.  Stores a dict
+# on ::fs_type with keys ascii_case, normalization, and sharp_s, each
+# 1 when the two spellings are one entry.  Called at harness startup
+# for every run, independent of -assurance.
+proc fs_classify {} {
+  set dir [file join $::tempPath fs_classify_[pid]]
+  file mkdir $dir
+  set savedEncoding [encoding system]
+  encoding system utf-8
+  set ascii [fs_paths_collide $dir Readme.txt readme.txt]
+  catch {file delete -force {*}[glob -nocomplain -directory $dir *]}
+  set norm [fs_paths_collide $dir "\u00e9.txt" "e\u0301.txt"]
+  catch {file delete -force {*}[glob -nocomplain -directory $dir *]}
+  set sharp [fs_paths_collide $dir "stra\u00dfe.txt" strasse.txt]
+  encoding system $savedEncoding
+  catch {file delete -force $dir}
+  set ::fs_type [dict create \
+      ascii_case $ascii \
+      normalization $norm \
+      sharp_s $sharp]
+  protOut "***** filesystem type:\
+ascii_case=$ascii normalization=$norm sharp_s=$sharp" 1
 }
 
 # This procedure only returns non-zero if the Tcl integration feature was
@@ -659,8 +1058,8 @@ proc run_in_checkout { script {dir ""} } {
 # Be sure to adhere to the requirements of run_in_checkout!
 proc test_block_in_checkout { name rscript {tscript ""} } {
   if {$::outside_fossil_repo || $::dirty_ckout} {
-    set $::CODE 0
-    set $::RESULT ""
+    set ::CODE 0
+    set ::RESULT ""
   } else {
     uplevel 1 [list run_in_checkout $rscript]
     if {[string length $tscript] == 0} {
@@ -675,10 +1074,9 @@ proc test_block_in_checkout { name rscript {tscript ""} } {
 }
 
 # Single-test wrapper for the above.
-proc test_in_checkout { name rscript tscript } {
-  return test_block_in_checkout name rscript {
-    test $name $tscript
-  }
+proc test_in_checkout { name rscript tscript args } {
+  return [uplevel 1 [list test_block_in_checkout $name $rscript \
+      [list test $name $tscript {*}$args]]]
 }
 
 # Normalize file status lists (like those returned by 'fossil changes')
@@ -733,152 +1131,158 @@ proc appendArgs {args} {
   eval append result $args
 }
 
-# Returns the value of the specified environment variable -OR- any empty
-# string if it does not exist.
-#
-proc getEnvironmentVariable { name } {
-  return [expr {[info exists ::env($name)] ? $::env($name) : ""}]
-}
-
-# Returns a usable temporary directory -OR- fails the testing process.
+# Returns the first directory given by the environment variables
+# FOSSIL_TEST_TEMP, FOSSIL_TEMP, TMPDIR, TEMP and TMP, each read in
+# upper, lower and title case, or /tmp except on Windows.  Raises an
+# error if none of those are directories.
 #
 proc getTemporaryPath {} {
-  #
-  # NOTE: Build the list of "temporary directory" environment variables
-  #       to check, including all reasonable "cases" of the environment
-  #       variable names.
-  #
-  set names [list]
-
-  #
-  # TODO: Add more here, if necessary.
-  #
-  foreach name [list FOSSIL_TEST_TEMP FOSSIL_TEMP TEMP TMP] {
-    lappend names [string toupper $name] [string tolower $name] \
-        [string totitle $name]
-  }
-
-  #
-  # NOTE: Check if we can use any of the environment variables.
-  #
-  foreach name $names {
-    set value [getEnvironmentVariable $name]
-
-    if {[string length $value] > 0} {
-      set value [file normalize $value]
-
-      if {[file exists $value] && [file isdirectory $value]} {
-        return $value
+  set values [list]
+  foreach name {FOSSIL_TEST_TEMP FOSSIL_TEMP TMPDIR TEMP TMP} {
+    foreach spelling \
+        [list $name [string tolower $name] [string totitle $name]] {
+      if {[info exists ::env($spelling)] && $::env($spelling) ne ""} {
+        lappend values [file normalize $::env($spelling)]
       }
     }
   }
-
-  #
-  # NOTE: On non-Windows systems, fallback to /tmp if it is usable.
-  #
   if {!$::is_windows} {
-    set value /tmp
-
-    if {[file exists $value] && [file isdirectory $value]} {
+    lappend values /tmp
+  }
+  foreach value $values {
+    if {[file isdirectory $value]} {
       return $value
     }
   }
-
-  #
-  # NOTE: There must be a usable temporary directory to continue testing.
-  #
   error "Cannot find a usable temporary directory, testing halted."
 }
 
-# Return the name of the versioned settings file containing the TH1
-# setup script.
+# Return VALUE as lines for the report of a failed test, after LABEL.
+# A value on one line is shown in double quotes.  Each line of a value
+# on several lines is shown between "|" characters, so that leading and
+# trailing white space is visible.
 #
-proc getTh1SetupFileName {} {
-  #
-  # NOTE: This uses the "testdir" global variable provided by the
-  #       test suite; alternatively, the root of the source tree
-  #       could be obtained directly from Fossil.
-  #
-  return [file normalize [file join .fossil-settings th1-setup]]
-}
-
-# Return the saved name of the versioned settings file containing
-# the TH1 setup script.
-#
-proc getSavedTh1SetupFileName {} {
-  return [appendArgs [getTh1SetupFileName] . [pid]]
-}
-
-# Sets the TH1 setup script to the one provided.  Prior to calling
-# this, the [saveTh1SetupFile] procedure should be called in order to
-# preserve the existing TH1 setup script.  Prior to completing the test,
-# the [restoreTh1SetupFile] procedure should be called to restore the
-# original TH1 setup script.
-#
-proc writeTh1SetupFile { data } {
-  set fileName [getTh1SetupFileName]
-  file mkdir [file dirname $fileName]
-  return [write_file $fileName $data]
-}
-
-# Saves the TH1 setup script file by renaming it, based on the current
-# process ID.
-#
-proc saveTh1SetupFile {} {
-  set oldFileName [getTh1SetupFileName]
-  if {[file exists $oldFileName]} {
-    set newFileName [getSavedTh1SetupFileName]
-    catch {file delete $newFileName}
-    file rename $oldFileName $newFileName
+proc test_value_lines {label value} {
+  if {[string first \n $value] < 0} {
+    return [list "$label \"$value\""]
   }
-}
-
-# Restores the original TH1 setup script file by renaming it back, based
-# on the current process ID.
-#
-proc restoreTh1SetupFile {} {
-  set oldFileName [getSavedTh1SetupFileName]
-  set newFileName [getTh1SetupFileName]
-  if {[file exists $oldFileName]} {
-    catch {file delete $newFileName}
-    file rename $oldFileName $newFileName
-  } else {
-    #
-    # NOTE: There was no TH1 setup script file, delete the test one.
-    #
-    file delete $newFileName
+  set lines [list [string trimright $label]]
+  foreach line [split $value \n] {
+    lappend lines "  |$line|"
   }
+  return $lines
 }
 
-# Perform a test
+# Return FILE:LINE of the statement at the top level of the test file
+# that led to the current test, outside the procedures that the test
+# file defines.
 #
-set test_count 0
-proc test {name expr {constraints ""}} {
-  global bad_test ignored_test test_count RESULT
+proc test_location {} {
+  set where ""
+  for {set i [info frame]} {$i > 0} {incr i -1} {
+    set frame [info frame $i]
+    if {![dict exists $frame file]} continue
+    set file [dict get $frame file]
+    if {![string match *.test $file]} continue
+    set where [file tail $file]:[dict get $frame line]
+    if {![dict exists $frame proc]} break
+  }
+  return $where
+}
+
+# Count test NAME as passed if OK is true, and as failed otherwise.
+# For a failure that is not a known bug, write each line of DETAIL
+# after the failure line.  A known bug is reported with the place in
+# its test file from test_location.
+#
+proc test_report {name ok constraints detail} {
+  global bad_test ignored_test test_count
   incr test_count
   set knownBug [expr {"knownBug" in $constraints}]
-  set r [uplevel 1 [list expr $expr]]
-  if {$r} {
+  if {$ok} {
     if {$knownBug && !$::STRICT} {
-      protOut "test $name OK (knownBug)?"
+      protOut "test $name OK (knownBug)? [test_location]"
     } else {
       protOut "test $name OK"
     }
   } else {
     if {$knownBug && !$::STRICT} {
-      protOut "test $name FAILED (knownBug)!" 1
+      protOut "test $name FAILED (knownBug)! [test_location]" 1
       lappend ignored_test $name
     } else {
       protOut "test $name FAILED!" 1
-      if {$::QUIET} {protOut "RESULT: $RESULT" 1}
+      foreach line $detail {
+        protOut "  $line" 1
+      }
       lappend bad_test $name
-      if {$::HALT} {exit 1}
+      if {$::HALT} {printElapsedTime; exit 1}
     }
   }
+}
+
+# Perform a test: test NAME passes if the expression EXPR, evaluated in
+# the caller, is true.  A failure is reported with EXPR, the value of
+# each variable in EXPR except RESULT, the last fossil command run
+# and its output.  The commands in EXPR are not run again.
+#
+set test_count 0
+set LASTCMD ""
+proc test {name expr {constraints ""}} {
+  set r [uplevel 1 [list expr $expr]]
+  set detail [list]
+  if {!$r} {
+    lappend detail "expression: [string trim $expr]"
+    set shown [list]
+    foreach ref [regexp -all -inline \
+        {\$\{[^\}]*\}|\$(?:::)?[A-Za-z_][A-Za-z0-9_:]*(?:\([^)]*\))?} $expr] {
+      if {$ref in $shown ||
+          $ref in {$RESULT $::RESULT ${RESULT} ${::RESULT}}} continue
+      lappend shown $ref
+      if {![catch {uplevel 1 [list subst -nocommands $ref]} value]} {
+        lappend detail {*}[test_value_lines "$ref:" $value]
+      }
+    }
+    lappend detail "last command: $::LASTCMD"
+    if {[info exists ::RESULT]} {
+      lappend detail {*}[test_value_lines "its output:" $::RESULT]
+    }
+  }
+  test_report $name $r $constraints $detail
+}
+
+# Test NAME passes if ACTUAL equals EXPECTED.  A failure is reported
+# with both values.
+#
+proc test_eq {name actual expected {constraints ""}} {
+  set detail [concat [test_value_lines "expected:" $expected] \
+                     [test_value_lines "actual:  " $actual]]
+  test_report $name [expr {$actual eq $expected}] $constraints $detail
+}
+
+# Test NAME passes if ACTUAL matches the regular expression PATTERN.  A
+# failure is reported with the pattern and the actual value.
+#
+# Tests that ACTUAL equals EXPECTED, as test_eq does, and counts the
+# result in the global variable PREFIXPredMet or PREFIXPredUnmet.
+#
+proc test_predict {prefix name actual expected} {
+  if {$actual eq $expected} {
+    incr ::${prefix}PredMet
+  } else {
+    incr ::${prefix}PredUnmet
+  }
+  test_eq $name $actual $expected
+}
+
+proc test_match {name actual pattern {constraints ""}} {
+  set detail [concat [list "pattern:  $pattern"] \
+                     [test_value_lines "actual:  " $actual]]
+  test_report $name [regexp -- $pattern $actual] $constraints $detail
 }
 set bad_test {}
 set ignored_test {}
 set skipped_tests {}
+set level_limited_tests {}
 
 # Return a random string N characters long.
 #
@@ -902,7 +1306,7 @@ proc rand_str {N} {
 # block is number 0.  Changes are only made within blocks where
 # the block number divided by $count has a remainder of $index.
 #
-# For any given line that mets the block count criteria, the probably
+# For any given line that meets the block count criteria, the probability
 # of a change is $prob
 #
 # Changes do not add or remove newlines
@@ -938,12 +1342,70 @@ proc random_changes {body blocksize count index prob} {
   return [string range $out 1 end]
 }
 
+# Return $nline lines of text for use as test input.  Each line is
+# indented words of one to nine letters, and the letters are the
+# $nletter characters that start at $base.  A line has at most
+# $maxwords words.
+# About one line in eight is empty and about one in eight repeats one
+# of the three lines before it.  The same arguments always give the same text.
+# The procedure does not call rand(), so it does not change the
+# caller's sequence of random numbers.
+#
+proc fixed_word_lines {nline {base 97} {maxwords 12} {nletter 24}} {
+  set seed $nline
+  set lines {}
+  for {set i 0} {$i<$nline} {incr i} {
+    set kind [next_fixed_int seed 8]
+    if {$kind==0} {
+      lappend lines {}
+    } elseif {$kind==1 && $i>=3} {
+      lappend lines [lindex $lines end-[next_fixed_int seed 3]]
+    } else {
+      set words {}
+      for {set w [next_fixed_int seed $maxwords]} {$w>=0} {incr w -1} {
+        set word {}
+        for {set c [next_fixed_int seed 9]} {$c>=0} {incr c -1} {
+          append word [format %c [expr {$base+[next_fixed_int seed $nletter]}]]
+        }
+        lappend words $word
+      }
+      lappend lines [string repeat "  " [next_fixed_int seed 4]][join $words]
+    }
+  }
+  return [join $lines \n]\n
+}
+
+# Return the next integer from 0 to $n-1 in the sequence whose state is
+# in the variable $seedVar.
+#
+proc next_fixed_int {seedVar n} {
+  upvar 1 $seedVar seed
+  set seed [expr {($seed*1103515245+12345) & 0x7fffffff}]
+  return [expr {($seed>>16) % $n}]
+}
+
+# Return true if a TCP connection can be made over the loopback interface,
+# as the tests that run "fossil server" need.  Listening succeeds even when
+# the interface is down, so this procedure also connects.
+proc loopback_available {} {
+  if {[catch {socket -server {apply {{c a p} {close $c}}} \
+                  -myaddr 127.0.0.1 0} srv]} {
+    return 0
+  }
+  set port [lindex [fconfigure $srv -sockname] 2]
+  set ok [expr {[catch {socket 127.0.0.1 $port} cli] == 0}]
+  if {$ok} { close $cli }
+  close $srv
+  return $ok
+}
+
 # This procedure executes the "fossil server" command.  The return value
 # is a list comprised of the new process identifier and the port on which
 # the server started.  The varName argument refers to a variable
 # where the "stop argument" is to be stored.  This value must eventually be
-# passed to the [test_stop_server] procedure.
-proc test_start_server { repository {varName ""} } {
+# passed to the [test_stop_server] procedure.  Any further arguments are
+# options for "fossil server".
+proc test_start_server { repository {varName ""} args } {
   global fossilexe tempPath
   set command [list exec $fossilexe server --localhost]
   if {[string length $varName] > 0} {
@@ -957,39 +1419,40 @@ proc test_start_server { repository {varName ""} } {
   set outFileName [file join $tempPath [appendArgs \
       fossil_server_ [string trim [clock seconds] -] _ \
       [getSeqNo]]].out
-  lappend command $repository >&$outFileName &
+  lappend command {*}$args $repository >&$outFileName &
   set pid [eval $command]
   if {!$::is_windows} {
     set stopArg $pid
   }
-  after 1000; # output might not be there yet
-  set output [read_file $outFileName]
-  if {![regexp {Listening.*TCP port (\d+)} $output dummy port]} {
-    puts stdout "Could not detect Fossil server port, using default..."
-    set port 8080; # return the default port just in case
+  # The server prints its port in a line such as "Listening for HTTP
+  # requests on TCP port localhost:8081, IPv4 and IPv6".  The port is
+  # followed by a comma or the end of the line.
+  set listening {Listening for [^\n]+ requests on }
+  append listening {(?:TCP port )?(?:\S*:)?(\d+)[,\r\n]}
+  set port ""
+  for {set i 0} {$i < 1000 && $port eq ""} {incr i} {
+    after 10
+    set output [read_file $outFileName]
+    regexp $listening $output -> port
+  }
+  if {$port eq ""} {
+    test_stop_server $stopArg $pid $outFileName
+    error "fossil server did not report its port: $output"
   }
   return [list $pid $port $outFileName]
 }
 
-# This procedure stops a Fossil server instance that was previously started
-# by the [test_start_server] procedure.  The value of the "stop argument"
-# will vary by platform as will the exact method used to stop the server.
-# The fileName argument is the name of a temporary output file to delete.
+# Stops a Fossil server that test_start_server started.  On Windows the
+# stop argument is the name of a file that must not exist yet; creating
+# it makes the server exit.  Elsewhere it is the server's process ID.
+# FILENAME is a temporary output file to delete.
 proc test_stop_server { stopArg pid fileName } {
   if {$::is_windows} {
-    #
-    # NOTE: On Windows, the "stop argument" must be the name of a file
-    #       that does NOT already exist.
-    #
     if {[string length $stopArg] > 0 && \
         ![file exists $stopArg] && \
         [catch {write_file $stopArg [clock seconds]}] == 0} {
       while {1} {
         if {[catch {
-          #
-          # NOTE: Using the TaskList utility requires Windows XP or
-          #       later.
-          #
           exec tasklist.exe /FI "PID eq $pid"
         } result] != 0 || ![regexp -- " $pid " $result]} {
           break
@@ -1003,23 +1466,15 @@ proc test_stop_server { stopArg pid fileName } {
       return true
     }
   } else {
-    #
-    # NOTE: On Unix, the "stop argument" must be an integer identifier
-    #       that refers to an existing process.
-    #
     if {[regexp {^(?:-)?\d+$} $stopArg] && \
         [catch {exec kill -TERM $stopArg}] == 0} {
       while {1} {
         if {[catch {
-          #
-          # TODO: Is this portable to all the supported variants of
-          #       Unix?  It should be, it's POSIX.
-          #
           exec ps -p $pid
         } result] != 0 || ![regexp -- "(?:^$pid| $pid) " $result]} {
           break
         }
-        after 1000; # wait a bit...
+        after 10; # wait a bit...
       }
       if {[string length $fileName] > 0} {
         file delete $fileName
@@ -1033,7 +1488,7 @@ proc test_stop_server { stopArg pid fileName } {
 # Executes the "fossil http" command.  The entire content of the HTTP request
 # is read from the data file name, with [subst] being performed on it prior to
 # submission.  Temporary input and output files are created and deleted.  The
-# result will be the contents of the temoprary output file.
+# result will be the contents of the temporary output file.
 proc test_fossil_http { repository dataFileName url } {
   set suffix [appendArgs [pid] - [getSeqNo] - [clock seconds] .txt]
   set inFileName [file join $::tempPath [appendArgs test-http-in- $suffix]]
@@ -1047,10 +1502,8 @@ proc test_fossil_http { repository dataFileName url } {
 
   set result [expr {[file exists $outFileName] ? [read_file $outFileName] : ""}]
 
-  if {1} {
-    catch {file delete $inFileName}
-    catch {file delete $outFileName}
-  }
+  catch {file delete $inFileName}
+  catch {file delete $outFileName}
 
   return $result
 }
@@ -1115,15 +1568,15 @@ if {[catch {
   write_file $tempFile [clock seconds]; file delete $tempFile
 } error] != 0} {
   error "Could not write file \"$tempFile\" in directory \"$tempPath\",\
-please set TEMP variable in environment, error: $error"
+please set TMPDIR or TEMP variable in environment, error: $error"
 }
 
 set tempHomePath [file join $tempPath home_[pid]]
 
 # Close stdin to avoid errors on wrapped text for narrow terminals.
 # Closing stdin means that terminal detection returns 0 width, in turn
-# causing the relvant strings to be printed on a single line.
-# However, closing stdin makes file descriptor 0 avaailable on some systems
+# causing the relevant strings to be printed on a single line.
+# However, closing stdin makes file descriptor 0 available on some systems
 # and/or TCL implementations, which triggers fossil to complain about opening
 # databases using fd 0. Avoid this by opening the script, consuming fd 0.
 close stdin
@@ -1138,22 +1591,52 @@ please set TEMP variable in environment, error: $error"
 
 
 protInit $fossilexe
+protOut "***** Testing $fossilexe"
+protOut "***** assurance: $::ASSURANCE" 1
+
+# Classify the temp volume before any .test file runs.  Always, for
+# every -assurance level and even when unicode-pathnames is not
+# among the files under test.
+fs_classify
+
 set ::tempKeepHome 1
 
 # Start in tempHomePath to help avoid errors with require_no_open_checkout
 set startPwd [pwd]
 cd $tempHomePath
 
+# Remove every global variable that is not in the list BEFORE, apart from
+# the ones that Tcl makes for itself.  Run after each test file, this
+# stops a variable that one test file sets from changing what a later
+# test file does.
+#
+proc unset_new_globals {before} {
+  foreach name [info globals] {
+    if {$name in $before} continue
+    if {[regexp {^(tcl_|auto_|error)} $name]} continue
+    uplevel #0 [list unset -nocomplain $name]
+  }
+}
+set seqNo 0
+
 foreach testfile $argv {
+  set globalsBefore [info globals]
+  lappend globalsBefore globalsBefore
   protOut "***** $testfile ******"
-  if { [catch {source $testdir/$testfile.test} testerror testopts] } {
-    test test-framework-$testfile 0
+  if { [catch {source $testfiledir/$testfile.test} testerror testopts] } {
+    test_report test-framework-$testfile 0 "" [list "error: $testerror"]
     protOut "!!!!! $testfile: $testerror"
-    protOutDict $testopts"
+    protOutDict $testopts
+    # A test file that raises an error stops before its own test_cleanup,
+    # and the directories it leaves make the next file's test_cleanup fail.
+    if {[catch {test_cleanup $testfile.test} cleanuperror]} {
+      protOut "!!!!! $testfile cleanup: $cleanuperror"
+    }
   } else {
     test test-framework-$testfile 1
   }
   protOut "***** End of $testfile: [llength $bad_test] errors so far ******"
+  unset_new_globals $globalsBefore
 }
 cd $startPwd
 unset ::tempKeepHome; delete_temporary_home
@@ -1168,17 +1651,32 @@ if {$nErr>0 || !$::QUIET} {
 if {$nErr>0} {
   protOut "***** Considered failures: $bad_test" 1
 }
-set nErr [llength $ignored_test]
-if {$nErr>0 || !$::QUIET} {
-  protOut "***** Ignored results: $nErr ignored errors out of $test_count tests" 1
+set nIgnored [llength $ignored_test]
+if {$nIgnored>0 || !$::QUIET} {
+  protOut "***** Ignored results: $nIgnored ignored errors out of\
+      $test_count tests" 1
 }
-if {$nErr>0} {
+if {$nIgnored>0} {
   protOut "***** Ignored failures: $ignored_test" 1
 }
 set nSkipped [llength $skipped_tests]
 if {$nSkipped>0} {
-  protOut "***** Skipped tests: $skipped_tests" 1
+  set skippedFiles {}
+  foreach s $skipped_tests {
+    if {[lindex $s 0] ni $skippedFiles} {lappend skippedFiles [lindex $s 0]}
+  }
+  protOut "***** Skipped tests: $skippedFiles" 1
+  foreach s $skipped_tests {
+    protOut "*****   [lindex $s 0]: [lindex $s 1]" 1
+  }
 }
-if {$bad_test>0} {
+set nLimited [llength $level_limited_tests]
+if {$nLimited>0} {
+  set files [expr {$nLimited==1 ? "test file" : "test files"}]
+  protOut "***** Limited by -assurance $::ASSURANCE: $nLimited $files" 1
+}
+if {[llength $bad_test]>0} {
+  printElapsedTime
   exit 1
 }
+printElapsedTime

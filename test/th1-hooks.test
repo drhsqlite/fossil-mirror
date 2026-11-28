@@ -21,8 +21,7 @@
 fossil test-th-eval "hasfeature th1Hooks"
 
 if {[normalize_result] ne "1"} {
-  puts "Fossil was not compiled with TH1 hooks support."
-  test_cleanup_then_return
+  test_skip "Fossil was not compiled with TH1 hooks support."
 }
 
 ###############################################################################
@@ -117,14 +116,13 @@ set testTh1Setup {
 
 ###############################################################################
 
-set data [fossil info]
-regexp -line -- {^repository:   (.*)$} $data dummy repository
+set repository [repository_path]
 
 if {[string length $repository] == 0 || ![file exists $repository]} {
   error "unable to locate repository"
 }
 
-set dataFileName [file join $::testdir th1-hooks-input.txt]
+set dataFileName [file join $::testfiledir th1-hooks-input.txt]
 
 ###############################################################################
 
@@ -160,7 +158,7 @@ fossil timeline
 test th1-cmd-hooks-2a {[first_data_line] eq \
     {<h1><b>command_hook timeline</b></h1>}}
 
-test th1-cmd-hooks-2b {[second_data_line] eq {ERROR: unsupported timeline}}
+test_eq th1-cmd-hooks-2b [second_data_line] {ERROR: unsupported timeline}
 
 ###############################################################################
 
@@ -180,7 +178,7 @@ test th1-cmd-hooks-3d {[last_data_line] eq \
 ###############################################################################
 
 fossil test1
-test th1-custom-cmd-1a {[next_to_last_data_line] eq $repository}
+test_eq th1-custom-cmd-1a [next_to_last_data_line] $repository
 
 test th1-custom-cmd-1b {[last_data_line] eq \
     {<h1><b>command_hook test1 command_notify test1</b></h1>}}
@@ -188,7 +186,7 @@ test th1-custom-cmd-1b {[last_data_line] eq \
 ###############################################################################
 
 fossil test2
-test th1-custom-cmd-2a {[first_data_line] eq {ERROR: unsupported command}}
+test_eq th1-custom-cmd-2a [first_data_line] {ERROR: unsupported command}
 
 ###############################################################################
 
@@ -223,7 +221,7 @@ test th1-web-hooks-1b {[regexp [appendArgs \
 ###############################################################################
 
 set RESULT [test_fossil_http $repository $dataFileName /test1]
-test th1-custom-web-1a {[next_to_last_data_line] eq $repository}
+test_eq th1-custom-web-1a [next_to_last_data_line] $repository
 
 test th1-custom-web-1b {[last_data_line] eq \
     {<h1><b>command_hook http webpage_hook test1 webpage_notify test1</b></h1>}}

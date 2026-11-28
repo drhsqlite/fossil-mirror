@@ -1,0 +1,103 @@
+#
+# Copyright (c) 2026 Dan Mestas
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Run every input in corpus/corpus.pack, and the sample wiki and markdown pages
+# in this directory, through "fossil test-fuzz".  The pack is unpacked
+# into a directory for each fuzz type.  See corpus.tcl.
+#
+# The scenario inputs are not inputs to "test-fuzz".  They are read by
+# scenario.test.
+#
+
+require_no_open_checkout
+
+test_setup
+
+source [file join $::testfiledir corpus.tcl]
+set fuzzTypes [corpus_unpack [file join $::testfiledir corpus corpus.pack] \
+                   [file join [pwd] corpus]]
+test_eq fuzz-corpus-types $fuzzTypes [list delta-accept delta-apply \
+    delta-reject delta-roundtrip manifest manifest-body scenario xfer]
+
+# The corpus types are fuzz types of a fossil with the "test-fuzz-inert"
+# command.  Another fossil does not know them, so the tests would check
+# nothing.
+fossil_raw test-fuzz-inert
+set fuzzHaveTypes [expr {[string first "unknown command" $RESULT] < 0}]
+if {!$fuzzHaveTypes} {
+  test_skip_part "fuzz-corpus-TYPE: test-fuzz needs the delta, manifest\
+      and xfer fuzz types of a fossil with the test-fuzz-inert command"
+}
+foreach fuzzDir [lsort [glob -nocomplain -types d [file join corpus *]]] {
+  set fuzzType [file tail $fuzzDir]
+  if {$fuzzType eq "scenario" || !$fuzzHaveTypes} continue
+  fossil test-fuzz $fuzzDir
+  test fuzz-corpus-$fuzzType {$CODE == 0}
+}
+
+foreach {fuzzType fuzzGlob} {wiki *.wiki markdown *.md wiki2 *.md} {
+  foreach fuzzF [lsort [glob \
+      -nocomplain [file join $::testfiledir $fuzzGlob]]] {
+    fossil test-fuzz --fuzztype $fuzzType $fuzzF
+    test fuzz-$fuzzType-[file tail $fuzzF] {$CODE == 0}
+  }
+}
+
+# Every input of the two manifest types must begin with the guard lines,
+# and neither the pack nor any input may be accepted by Fossil as an
+# artifact.  Otherwise a repository holding the file would act on it.
+# See corpus.tcl.
+set fuzzGuard "# test-corpus: inert on disk. "
+set fuzzNotInert {}
+foreach fuzzType {manifest manifest-body} {
+  foreach fuzzF [lsort [glob -nocomplain [file join corpus $fuzzType *]]] {
+    set fuzzFd [open $fuzzF rb]
+    set fuzzHead [read $fuzzFd [string length $fuzzGuard]]
+    close $fuzzFd
+    if {$fuzzHead ne $fuzzGuard} {
+      lappend fuzzNotInert $fuzzType/[file tail $fuzzF]
+    }
+  }
+}
+test fuzz-corpus-manifest-guarded {[llength $fuzzNotInert] == 0}
+
+# The tests below need the "test-fuzz-inert" command and the checks on
+# fuzz types and empty inputs that come with it.
+if {!$fuzzHaveTypes} {
+  test_skip "the tests of test-fuzz-inert, empty inputs and fuzz type\
+      names need a fossil with the test-fuzz-inert command"
+}
+file mkdir pack
+file copy [file join $::testfiledir corpus corpus.pack] pack
+fossil test-fuzz-inert pack
+test fuzz-corpus-pack-inert {$CODE == 0}
+foreach fuzzDir [lsort [glob -nocomplain -types d [file join corpus *]]] {
+  fossil test-fuzz-inert $fuzzDir
+  test fuzz-corpus-[file tail $fuzzDir]-inert {$CODE == 0}
+}
+
+# A fuzzing engine begins with an input of no bytes.
+write_file empty-input ""
+foreach fuzzType {manifest manifest-body xfer} {
+  fossil test-fuzz --fuzztype $fuzzType empty-input
+  test fuzz-$fuzzType-empty-input {$CODE == 0}
+}
+
+# A directory that is not named for a fuzz type must be refused, so that
+# its files are not quietly run through the wrong target.
+file mkdir not-a-fuzz-type
+write_file [file join not-a-fuzz-type x] "x\n"
+fossil test-fuzz not-a-fuzz-type -expectError
+test fuzz-misnamed-directory {$CODE != 0}
+
+test_cleanup

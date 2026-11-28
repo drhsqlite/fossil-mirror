@@ -26,7 +26,6 @@
 #
 proc revert-test {testid revertArgs expectedRevertOutput args} {
   global RESULT
-  set passed 1
 
   set args [dict merge {
     -changes {} -addremove {} -exists {} -notexists {}
@@ -44,6 +43,7 @@ proc revert-test {testid revertArgs expectedRevertOutput args} {
 
   set fileExistsTests [list -exists 1 does -notexists 0 should]
   foreach {key expected verb} $fileExistsTests {
+    set passed 1
     foreach path [dict get $args $key] {
       if {[file exists $path] != $expected} {
         set passed 0
@@ -69,15 +69,11 @@ fossil commit -m "c1"
 
 # Make changes to be reverted
 #
-# Add f0
 write_file f0 "f0"
 fossil add f0
-# Remove f1
 file delete f1
 fossil rm f1
-# Edit f2
 write_file f2 "f2.1"
-# Rename f3 to f3n
 file rename -force f3 f3n
 fossil mv f3 f3n
 
@@ -160,9 +156,7 @@ revert-test 1-7 {f0 f2 f3n} {
 # uses the renamed file's original filename.
 #
 test_setup
-write_file f1 "f1"
-fossil add f1
-fossil commit -m "add f1"
+commit_file f1 "f1" "add f1"
 
 write_file f1n "f1n"
 fossil mv f1 f1n
@@ -178,16 +172,14 @@ revert-test 2-1 {} {
 # Test reverting a rename in the repo but not completed in the file
 # system
 test_setup
-write_file f1 "f1"
-fossil add f1
-fossil commit -m "add f1"
+commit_file f1 "f1" "add f1"
 fossil mv --soft f1 f1new
 test 3-mv-1 {[file exists f1]}
 test 3-mv-2 {![file exists f1new]}
 revert-test 3-1 {} {
   REVERT f1
   DELETE f1new
-} -exists {f1} -notexists {f1n}
+} -exists {f1} -notexists {f1new}
 
 
 # Test reverting of files under a sub-directory
@@ -244,7 +236,7 @@ revert-test 4-4 {d/f4} {
 } -exists {d/f4} -notexists {d/f4new}
 
 ## Commit changes before testing reverting of directory rename,
-## otherwise there're could be sequencing issues
+## otherwise there could be sequencing issues
 fossil redo
 fossil commit -m "4-5:setup"
 
@@ -301,7 +293,7 @@ revert-test 5-2 {f0 d} {
 } -exists {f0 d/f1 d/f2 d/f3}
 
 ## Commit changes before testing the revert of directory rename,
-## otherwise there're could be sequencing issues
+## otherwise there could be sequencing issues
 fossil commit -m "5-3:setup"
 
 fossil changes
@@ -349,7 +341,7 @@ revert-test 5-4 {d d1} {
   ADDED    d/e/fe1
   ADDED    d/e/f/ff1
   ADDED    d1/e/fe2
-} -exists {d/f1 d/f2 d/f3 d/f4 d/e/fe1 d/e/fe1 d/e/f/ff1
+} -exists {d/f1 d/f2 d/f3 d/f4 d/e/fe1 d/e/f/ff1
            d1/e/fe1 d1/e/fe2}
 
 
