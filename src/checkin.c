@@ -1304,7 +1304,7 @@ void clean_cmd(void){
           fossil_free(zPrompt);
           cReply = fossil_toupper(blob_str(&ans)[0]);
           blob_reset(&ans);
-          if( cReply=='N' ) continue;
+          if( cReply!='Y' && cReply!='A' ) continue;
           if( cReply=='A' ){
             allFileFlag = 1;
             alwaysPrompt = 0;
