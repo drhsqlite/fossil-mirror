@@ -772,6 +772,19 @@ test blob-bom-diff-nul {$CODE == 0 &&
     [string first "cannot compute difference between binary files" $RESULT] >= 0
 } knownBug
 
+# Two UTF-16 files with a byte-order mark, compared by xdiff, show their
+# difference and exit 0.  On Unix other than Cygwin, xdiff converts them
+# with SQL through a database connection it never opens and reports out
+# of memory.
+if {$::tcl_platform(platform) eq "unix" && !$::is_cygwin} {
+  write_file utf16-1.txt [blob_bytes fffe61000a00]
+  write_file utf16-2.txt [blob_bytes fffe62000a00]
+  fossil_raw xdiff utf16-1.txt utf16-2.txt
+  test blob-utf16-xdiff {$CODE == 0 &&
+      [string first "-a" $RESULT] >= 0 && [string first "+b" $RESULT] >= 0
+  } knownBug
+}
+
 ###############################################################################
 # Web pages.  The page PATH of the repository of this checkout, asked for
 # by a local administrator with the header lines in HEADERS.
