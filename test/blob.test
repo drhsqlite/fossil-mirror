@@ -988,11 +988,17 @@ test blob-merge-no-final-newline-conflict {$CODE == 0 &&
     [regexp {=======[^\n]*\nTWO\n>>>>>>>} $blobMerged]}
 
 # One side changes a line and the other adds a line after the last one,
-# which had no line end.  The added line is a line of its own.  Fossil
-# joins it to that line: "a\nB\ncd".
+# which had no line end.  The added line is a line of its own, whichever
+# side adds it, and when both sides add it.
 test_eq blob-merge-no-final-newline-append \
     [blob_merge "a\nb\nc" "a\nB\nc" "a\nb\nc\nd"] \
-    "a\nB\nc\nd" knownBug
+    "a\nB\nc\nd"
+test_eq blob-merge-no-final-newline-append-local \
+    [blob_merge "a\nb\nc" "a\nb\nc\nd" "a\nB\nc"] \
+    "a\nB\nc\nd"
+test_eq blob-merge-no-final-newline-append-both \
+    [blob_merge "a\nb\nc" "a\nb\nc\nd" "a\nb\nc\nd"] \
+    "a\nb\nc\nd"
 
 ###############################################################################
 # With the allow-symlinks setting on, a symbolic link is checked in as the

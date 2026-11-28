@@ -377,6 +377,23 @@ static void txtStart(MergeBuilder *p){
     p->useCrLf = 1;
   }
 }
+/*
+** Copy N lines of pFrom to the merge output.  If the output does not
+** end with a line end, and holds more than a byte-order-mark, end its
+** last line first, so that the copied lines do not join it.  Memory is
+** allocated only by appending to p->pOut.
+*/
+static void txtCopyLines(MergeBuilder *p, Blob *pFrom, unsigned int N){
+  int nBom = 0;
+  int nOut = blob_size(p->pOut);
+  if( N>0 && pFrom->iCursor<pFrom->nUsed && nOut>0
+   && blob_buffer(p->pOut)[nOut-1]!='\n'
+   && !(starts_with_utf8_bom(p->pOut, &nBom) && nOut==nBom)
+  ){
+    ensure_line_end(p->pOut, p->useCrLf);
+  }
+  blob_copy_lines(p->pOut, pFrom, N);
+}
 static void txtSame(MergeBuilder *p, unsigned int N){
   blob_copy_lines(p->pOut, p->pPivot, N);  p->lnPivot += N;
   blob_copy_lines(0, p->pV1, N);           p->lnV1 += N;
@@ -385,17 +402,17 @@ static void txtSame(MergeBuilder *p, unsigned int N){
 static void txtChngV1(MergeBuilder *p, unsigned int nPivot, unsigned int nV1){
   blob_copy_lines(0, p->pPivot, nPivot);   p->lnPivot += nPivot;
   blob_copy_lines(0, p->pV2, nPivot);      p->lnV2 += nPivot;
-  blob_copy_lines(p->pOut, p->pV1, nV1);   p->lnV1 += nV1;
+  txtCopyLines(p, p->pV1, nV1);           p->lnV1 += nV1;
 }
 static void txtChngV2(MergeBuilder *p, unsigned int nPivot, unsigned int nV2){
   blob_copy_lines(0, p->pPivot, nPivot);   p->lnPivot += nPivot;
   blob_copy_lines(0, p->pV1, nPivot);      p->lnV1 += nPivot;
-  blob_copy_lines(p->pOut, p->pV2, nV2);   p->lnV2 += nV2;
+  txtCopyLines(p, p->pV2, nV2);           p->lnV2 += nV2;
 }
 static void txtChngBoth(MergeBuilder *p, unsigned int nPivot, unsigned int nV){
   blob_copy_lines(0, p->pPivot, nPivot);   p->lnPivot += nPivot;
   blob_copy_lines(0, p->pV1, nV);          p->lnV1 += nV;
-  blob_copy_lines(p->pOut, p->pV2, nV);    p->lnV2 += nV;
+  txtCopyLines(p, p->pV2, nV);            p->lnV2 += nV;
 }
 static void txtConflict(
   MergeBuilder *p,
