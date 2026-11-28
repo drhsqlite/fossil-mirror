@@ -1,5 +1,5 @@
-C Apply\sa\sbounds\scheck\sin\ssrc/delta.c\sthat\sStephan\sfixed\sin\slibfossil,\swhere\na\scopy\scommand\sat\sthe\send\sof\sa\smalformed\sdelta\scan\somit\sits\srequired\scomma.
-D 2026-11-28T14:58:59.144
+C In\s/timeline,\sapply\sthe\s"ubg"\squery\sparameter\sto\sall\sentries\swith\san\nassociated\suser,\snot\sjust\scheckins.
+D 2026-11-28T15:00:12.699
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -588,7 +588,7 @@ F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 522738702bc652d45e34809fe0051d82fda0f43bdf20e4b84bf8397dadcd469e
 F src/th_tcl.c a3d1d8f2e5e645a54a2f70c60f01c3d04a706ecad60468b3949540ba0c78242c
-F src/timeline.c b3aa874612682b1fce15e63de5058e26ce8fd0569285e3bce30b674496c933fb
+F src/timeline.c 74c8cb4a08191a8eef9b29af8525937e6d53cac2a07a0f6361536d38858966f5
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
 F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 62da8157b9e8edc51d57273c9379171d2a2342d8788149bc344b82f3d0092825
-R 16d68ca049096d01c41d1898755bc438
-U danshearer
-Z 2176736727405185c0e1eb807d136dce
+P 6890aab1166db5f988a9ad8b5eded4dcd440890439b36f68a75550cef94b3a3d
+R c6fb3186c3a06f3f78d7074aa20994d8
+U drh
+Z 85711f30fb2776f67295404820e3e9a5
 # Remove this line to create a well-formed Fossil manifest.

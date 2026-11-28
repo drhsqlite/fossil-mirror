@@ -660,8 +660,9 @@ void www_print_timeline(
                            zBr, zBgClr, zUuid,
                            isLeaf ? isLeaf + 2 * has_closed_tag(rid) : 0);
       @ <div id="m%d(gidx)" class="tl-nodemark"></div>
-    }else if( zType[0]=='e' && pGraph && zBgClr && zBgClr[0] ){
-      /* For technotes, make a graph node with nParent==(-1).  This will
+    }else if( pGraph && zBgClr && zBgClr[0] ){
+      /* For all non-check-in entries (technotes, forum posts, wiki, tickets,
+      ** attachments, ...) make a graph node with nParent==(-1).  This will
       ** not actually draw anything on the graph, but it will set the
       ** background color of the timeline entry */
       gidx = graph_add_row(pGraph, rid, -1, 0, 0, zBr, zBgClr, zUuid, 0);
@@ -1851,7 +1852,7 @@ void timeline_test_endpoint(void){
 **    chng=GLOBLIST   Show only check-ins that involve changes to a file whose
 **                    name matches one of the comma-separated GLOBLIST
 **    brbg            Background color determined by branch name
-**    ubg             Background color determined by user
+**    ubg             Background color determined by user (all entry types)
 **    deltabg         Background color red for delta manifests or green
 **                    for baseline manifests
 **    namechng        Show only check-ins that have filename changes
