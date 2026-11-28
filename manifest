@@ -1,5 +1,5 @@
-C In\sauto.def,\sprefer\sthe\sNetBSD\sbase\sOpenSSL\sinstallation.\sFixed\salready\sin\nlibfossil:\scheck\sfor\sOpenSSL\sin\sthe\sdefault\scompiler\sand\slinker\npaths\sbefore\sasking\spkg-config,\sfalling\sback\sto\sexisting\ssearches.
-D 2026-11-28T15:04:17.708
+C Improved\stimeline\smessage\sfor\sstatus\schanges.
+D 2026-11-28T15:42:30.317
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -507,7 +507,7 @@ F src/login.js 3a7accefb8586f3f4587d5bb34eeb393caee7fff9500951d653f3a401cf65b3a
 F src/lookslike.c efdf21fe8794cd51bf337acf64b347bdd4b2933ca78fd49bd2f08577ce891e7f
 F src/main.c 06030431d213c789a6f3421016874ed236fde8d05ccf2890297604ec8b64424b
 F src/main.mk 3e5490811abfee2cda1d2ba4ae3fa086f4d2ddf8c9ab0bcdca0ea12d8f2798cb
-F src/manifest.c 1737b213c019c7356bc86065fc8bc9dc4fd730509fb4860129c51da17910dce2
+F src/manifest.c 3a1537e44d422812544ec8629395dca970426e3be431e7c69ff0400da35d0725
 F src/markdown.c be7e46b0bf0b600dd97d47ab14fbaa7c84016ff03e97803c06e26aa572e3b5e0
 F src/markdown.md 0b83b90d943d2c5f4b1654a74753e684e5664a262f343a07901a7c4833e59473
 F src/markdown_html.c 5f60026c7a7c3fec21aafc8c16dbf6264ce59d0e2e028fa2d3f6ad10fa427b00
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 6ef0e436a9dc58150dc3f6686f97f007c04598cee3fbb3b52254069b9e6a98f3
-R 7bb14ec3dc2d04e5648ad42f5efde658
-U danshearer
-Z c0ee29f9c4aa7118388dfdad89d28f1f
+P 812190d469a4eca6f87589a9d2cf40b15805d2f2b64239bd6a4eb5bbaf206a25
+R d3391b75d4bcb40be6639359b886ccbc
+U drh
+Z 14b6cd6568b6ca37d2b9400b37c25818
 # Remove this line to create a well-formed Fossil manifest.
