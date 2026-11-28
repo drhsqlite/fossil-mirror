@@ -209,9 +209,12 @@ proc fossil {args} {
 # command succeeded and did not write anything to standard error,
 # and 1 otherwise.
 #
-# A command that exits with the wrong status gets an ERROR line.
-# Where that status is a known bug, -knownBug among the arguments
-# limits the ERROR line to -strict runs.
+# A command that fails without -expectError among the arguments gets an
+# ERROR line, and a command that succeeds with -expectError gets an
+# UNEXPECTED SUCCESS line.  The line has the test file and the command,
+# and the output of the command follows it.  Where that status is a
+# known bug, -knownBug among the arguments limits these lines to -strict
+# runs.
 #
 proc fossil_maybe_answer {answer args} {
   global fossilexe
@@ -263,7 +266,12 @@ proc fossil_maybe_answer {answer args} {
   set CODE $rc
   set wrongStatus [expr {($rc != 0) != $expectError}]
   if {$wrongStatus && (!$knownBug || $::STRICT)} {
-    protOut "ERROR ($rc): $result" 1
+    set what [expr {$rc ? "ERROR ($rc)" : "UNEXPECTED SUCCESS"}]
+    set where [expr {[info exists ::testfile] ? " in $::testfile" : ""}]
+    protOut "$what$where: $LASTCMD" 1
+    foreach line [split $result \n] {
+      protOut "  $line" 1
+    }
   } elseif {$::VERBOSE} {
     protOut "RESULT ($rc): $result"
   }
