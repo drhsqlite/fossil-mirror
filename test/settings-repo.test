@@ -20,6 +20,11 @@
 
 set path [file dirname [info script]]
 
+if {![file isdirectory [get_source_dir]]} {
+  test_skip "The source directory [get_source_dir], which defines the\
+settings to test, is not present."
+}
+
 require_no_open_checkout
 
 test_setup
@@ -37,21 +42,39 @@ test_setup
 
 set all_settings [get_all_settings]
 
-foreach name $all_settings {
-  #
-  # HACK: Make 100% sure that there are no non-default setting values
-  #       present anywhere.
-  #
-  if {$name eq "manifest"} {
-    fossil unset $name --exact --global -expectError
-  } else {
-    fossil unset $name --exact --global
-  }
-  fossil unset $name --exact
+#
+# Spot-check the TH1 "setting" bridge on a small fixed sample only.
+# th1.test already exercises TH1 setting more broadly.
+#
+set th1_sample [list autosync ignore-glob manifest]
 
+#
+# At -assurance smoke, returns the settings in NAMES that are in
+# th1_sample or that get_sample_settings returns, which is the first
+# setting in NAMES for each distinct KINDS value from
+# get_source_settings.  At ci and stress, returns NAMES, so the tests
+# below run the CLI set, unset and get commands on every setting.
+#
+proc smoke_sample {names} {
+  if {[test_assurance] ne "smoke"} {
+    return $names
+  }
+  set sample [concat $::th1_sample [get_sample_settings $names]]
+  return [lmap name $names {
+    expr {$name in $sample ? $name : [continue]}
+  }]
+}
+
+if {[test_assurance] eq "smoke"} {
+  test_skip_part "all but one setting of each flag combination need\
+-assurance ci or stress"
+}
+set all_settings [smoke_sample $all_settings]
+
+foreach name $th1_sample {
   #
   # NOTE: Query for the hard-coded default value of this setting and
-  #       save it.
+  #       save it for the TH1 unset checks below.
   #
   fossil test-th-eval "setting $name"
   set defaults($name) [normalize_result]
@@ -61,61 +84,49 @@ foreach name $all_settings {
 
 fossil settings bad-setting some_value -expectError
 
-test settings-set-bad-local {
-  [normalize_result] eq "no such setting: bad-setting"
-}
+test_eq settings-set-bad-local [normalize_result] \
+    "no such setting: bad-setting"
 
 fossil settings bad-setting some_value --global -expectError
 
-test settings-set-bad-global {
-  [normalize_result] eq "no such setting: bad-setting"
-}
+test_eq settings-set-bad-global [normalize_result] \
+    "no such setting: bad-setting"
 
 ###############################################################################
 
 fossil unset bad-setting -expectError
 
-test settings-unset-bad-local {
-  [normalize_result] eq "no such setting: bad-setting"
-}
+test_eq settings-unset-bad-local [normalize_result] \
+    "no such setting: bad-setting"
 
 fossil unset bad-setting --global -expectError
 
-test settings-unset-bad-global {
-  [normalize_result] eq "no such setting: bad-setting"
-}
+test_eq settings-unset-bad-global [normalize_result] \
+    "no such setting: bad-setting"
 
 ###############################################################################
 
 fossil settings ssl some_value -expectError
 
-test settings-set-ambiguous-local {
-  [normalize_result] eq
-  "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
-}
+test_eq settings-set-ambiguous-local [normalize_result] \
+    "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
 
 fossil settings ssl some_value --global -expectError
 
-test settings-set-ambiguous-global {
-  [normalize_result] eq
-  "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
-}
+test_eq settings-set-ambiguous-global [normalize_result] \
+    "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
 
 ###############################################################################
 
 fossil unset ssl -expectError
 
-test settings-unset-ambiguous-local {
-  [normalize_result] eq
-  "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
-}
+test_eq settings-unset-ambiguous-local [normalize_result] \
+    "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
 
 fossil unset ssl --global -expectError
 
-test settings-unset-ambiguous-global {
-  [normalize_result] eq
-  "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
-}
+test_eq settings-unset-ambiguous-global [normalize_result] \
+    "ambiguous setting \"ssl\" - might be: ssl-ca-location ssl-identity"
 
 ###############################################################################
 
@@ -124,50 +135,44 @@ set pattern(3) {^%name%[ ]+\(global\)[ ]+%value%+$}
 set pattern(4) {^%name%[ ]+\(local\)[ ]+%value%+$}
 
 foreach name $all_settings {
+  set do_th1 [expr {$name in $th1_sample}]
+
   if {$name ne "manifest"} {
     set value #global_for_$name
     fossil settings $name $value --exact --global
     set data [normalize_result]
 
-    test settings-set-$name-global {
-      $data eq ""
-    }
+    test_eq settings-set-$name-global $data ""
 
     fossil settings $name --exact --global
     set data [normalize_result]
 
-    test settings-set-check1-$name-global {
-      [regexp -- [string map \
-          [list %name% $name %value% $value] $pattern(3)] $data]
-    }
+    test_match settings-set-check1-$name-global $data \
+        [string map [list %name% $name %value% $value] $pattern(3)]
 
-    fossil test-th-eval --open-config "setting $name"
-    set data [normalize_result]
+    if {$do_th1} {
+      fossil test-th-eval --open-config "setting $name"
+      set data [normalize_result]
 
-    test settings-set-check2-$name-global {
-      $data eq $value
+      test_eq settings-set-check2-$name-global $data $value
     }
 
     fossil unset $name --exact --global
     set data [normalize_result]
 
-    test settings-unset-$name-global {
-      $data eq ""
-    }
+    test_eq settings-unset-$name-global $data ""
 
     fossil settings $name --exact --global
     set data [normalize_result]
 
-    test settings-unset-check1-$name-global {
-      [regexp -- [string map \
-          [list %name% $name %value% $value] $pattern(1)] $data]
-    }
+    test_match settings-unset-check1-$name-global $data \
+        [string map [list %name% $name %value% $value] $pattern(1)]
 
-    fossil test-th-eval --open-config "setting $name"
-    set data [normalize_result]
+    if {$do_th1} {
+      fossil test-th-eval --open-config "setting $name"
+      set data [normalize_result]
 
-    test settings-unset-check2-$name-global {
-      $data eq $defaults($name)
+      test_eq settings-unset-check2-$name-global $data $defaults($name)
     }
   }
 
@@ -175,45 +180,37 @@ foreach name $all_settings {
   fossil settings $name $value --exact
   set data [normalize_result]
 
-  test settings-set-$name-local {
-    $data eq ""
-  }
+  test_eq settings-set-$name-local $data ""
 
   fossil settings $name --exact
   set data [normalize_result]
 
-  test settings-set-check1-$name-local {
-    [regexp -- [string map \
-        [list %name% $name %value% $value] $pattern(4)] $data]
-  }
+  test_match settings-set-check1-$name-local $data \
+      [string map [list %name% $name %value% $value] $pattern(4)]
 
-  fossil test-th-eval --open-config "setting $name"
-  set data [normalize_result]
+  if {$do_th1} {
+    fossil test-th-eval --open-config "setting $name"
+    set data [normalize_result]
 
-  test settings-set-check2-$name-local {
-    $data eq $value
+    test_eq settings-set-check2-$name-local $data $value
   }
 
   fossil unset $name --exact
   set data [normalize_result]
 
-  test settings-unset-$name-local {
-    $data eq ""
-  }
+  test_eq settings-unset-$name-local $data ""
 
   fossil settings $name --exact
   set data [normalize_result]
 
-  test settings-unset-check1-$name-local {
-    [regexp -- [string map \
-        [list %name% $name %value% $value] $pattern(1)] $data]
-  }
+  test_match settings-unset-check1-$name-local $data \
+      [string map [list %name% $name %value% $value] $pattern(1)]
 
-  fossil test-th-eval --open-config "setting $name"
-  set data [normalize_result]
+  if {$do_th1} {
+    fossil test-th-eval --open-config "setting $name"
+    set data [normalize_result]
 
-  test settings-unset-check2-$name-local {
-    $data eq $defaults($name)
+    test_eq settings-unset-check2-$name-local $data $defaults($name)
   }
 }
 
@@ -222,16 +219,15 @@ foreach name $all_settings {
 set pattern(5) \
   {^%name%[ ]+\n  \(overridden by contents of file \.fossil-settings/%name%\)$}
 
-set versionable_settings [get_versionable_settings]
+set versionable_settings [smoke_sample [get_versionable_settings]]
 file mkdir .fossil-settings
 
 foreach name $versionable_settings {
   fossil settings $name --exact
   set data [normalize_result]
 
-  test settings-before-versionable-$name {
-    [regexp -- [string map [list %name% $name] $pattern(1)] $data]
-  }
+  test_match settings-before-versionable-$name $data \
+      [string map [list %name% $name] $pattern(1)]
 
   set value #versionable_for_$name
   set fileName [file join .fossil-settings $name]
@@ -240,15 +236,14 @@ foreach name $versionable_settings {
   fossil settings $name --exact
   set data [normalize_result]
 
-  test settings-set-check1-versionable-$name {
-    [regexp -- [string map [list %name% $name] $pattern(5)] $data]
-  }
+  test_match settings-set-check1-versionable-$name $data \
+      [string map [list %name% $name] $pattern(5)]
 
-  fossil test-th-eval --open-config "setting $name"
-  set data [normalize_result]
+  if {$name eq "ignore-glob"} {
+    fossil test-th-eval --open-config "setting $name"
+    set data [normalize_result]
 
-  test settings-set-check2-versionable-$name {
-    $data eq ""
+    test_eq settings-set-check2-versionable-$name $data ""
   }
 
   file delete $fileName
@@ -256,9 +251,8 @@ foreach name $versionable_settings {
   fossil settings $name --exact
   set data [normalize_result]
 
-  test settings-after-versionable-$name {
-    [regexp -- [string map [list %name% $name] $pattern(1)] $data]
-  }
+  test_match settings-after-versionable-$name $data \
+      [string map [list %name% $name] $pattern(1)]
 }
 
 ###############################################################################
