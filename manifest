@@ -1,5 +1,5 @@
-C Add\stest\sblob-utf16-xdiff,\smarked\sknownBug:\son\sUnix\sother\sthan\sCygwin,\sxdiff\sof\stwo\sUTF-16\sfiles\sreports\sout\sof\smemory.
-D 2026-11-28T16:36:06.362
+C In\sthe\sdelta_apply()\sand\sdelta_output_size()\sSQL\sfunctions,\sreport\sout\sof\smemory\srather\sthan\sread\sthrough\sa\snull\spointer\swhen\sSQLite\scannot\sallocate\sthe\sdelta\sargument.
+D 2026-11-28T16:36:06.829
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -425,7 +425,7 @@ F src/db.c 658b06925b81af5e93fde65e0e6bacab8f2910a6658217b0e3719f30e131cd14
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c c8151283afea2bf05967ad370e89f2077cacce8b8744a68e186c57eeaf0b30b5
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
-F src/deltafunc.c c56cde0516c73aa2a8398066a6d38b24f5fb821b5f688f7bffa59d321732e6df
+F src/deltafunc.c 921e81e2d19e9d55126e3d550ee9220e25e93b4a6eea88e4f07ae762669b174f
 F src/descendants.c 4bb7fb447369984f041da4a5ec05c201383bde3a59d18c537293d520712a1b09
 F src/diff.c c2e3ca94f4981f9674ef9ffcf00bbee473f0dbab04e16df1487197826b481e17
 F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f28db6f5c3f9ec3010c8e6f937a2d84ba3c5348fb1e0a86688da06c1e9fba3f0
-R 003b7d233ac8f6336ea8b930949a5517
+P 553848f2e91aef355919f908984f55b25902a1634abe36c0b1f9d6efe5c417ac
+R 63ce46aeef22f8618ccfe4926936ce76
 U dmestas
-Z 9fe15a212fbf55a275eee82241294a28
+Z cee14c1391522bbcd2e9167f159e4af2
 # Remove this line to create a well-formed Fossil manifest.

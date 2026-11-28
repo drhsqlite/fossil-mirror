@@ -79,6 +79,10 @@ static void deltaApplyFunc(
   if( aOrig==0 && nOrig==0 ) aOrig = "";
   nDelta = sqlite3_value_bytes(argv[1]);
   aDelta = (const char*)sqlite3_value_blob(argv[1]);
+  if( aDelta==0 && nDelta>0 ){
+    sqlite3_result_error_nomem(context);
+    return;
+  }
 
   /* Figure out the size of the output */
   nOut = delta_output_size(aDelta, nDelta);
@@ -121,6 +125,10 @@ static void deltaOutputSizeFunc(
   if( sqlite3_value_type(argv[0])==SQLITE_NULL ) return;
   nDelta = sqlite3_value_bytes(argv[0]);
   aDelta = (const char*)sqlite3_value_blob(argv[0]);
+  if( aDelta==0 && nDelta>0 ){
+    sqlite3_result_error_nomem(context);
+    return;
+  }
 
   /* Figure out the size of the output */
   nOut = delta_output_size(aDelta, nDelta);
