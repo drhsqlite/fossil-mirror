@@ -1,5 +1,5 @@
-C Make\sopen,\scheckout,\supdate\sand\scommit\scompare\spathnames\swith\sthe\nSQLite\sNOCASE\scollation\slike\sadd/rm/mv\sdo\salready.\sOperations\sare\srefused\nif\stwo\sfiles\sdiffer\sonly\sASCII\scase\swith\scase-sensitive\ssetting\soff.\s"README"\nand\s"readme"\scan\sotherwise\sbecome\sone\sfile\son\sdisk,\sand\scommit\son\stop\sof\seach\sother.
-D 2026-11-28T21:10:32.565
+C Mark\sthe\sunicode-pathnames\stests\sthat\sneed\snon-ASCII\scase\sfolding\nas\sknownBug.\sFossil\snow\sfolds\sASCII\s(eg\sREADME\sand\sreadme)\spaths\nfor\sall\scommands,\sbut\sUnicode\sfolding\sisn't\splanned\s(eg\sÄrger.txt\nand\särger.txt)
+D 2026-11-28T21:14:26.678
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -715,7 +715,7 @@ F test/th1-tcl8.txt 2a865ef58e16647b30545b6d970ae99e4e1576af
 F test/th1-tcl9.txt e27a24481044739c1429ff02a7b3b4b8d92d7673
 F test/th1.test 491cfc31d37bef909b877f0f8a4c3676d90edb8e9d7705eabad96f6f4bfec997
 F test/th1main.test 1987e14db4628e097db845d7b3efd60366a470426bac413c14a0bb9adf3921b5
-F test/unicode-pathnames.test dabbb909c05d0f85060e36c67d1fd1b4987ac97614defc77c4a6c53b682ae0d8
+F test/unicode-pathnames.test 9e93aa4ed49c4786429f6d6f51f12310f67d8e5a827f09bcb538b11bb01ce982
 F test/unversioned.test e799e6fe36a350f62fa43091ee0aca177b6dcbf93ac7a32dfeb5e56c1f4c1b57
 F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
 F test/update-test-2.sh a976664f21390761543dcd93b290bd9beed96667
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P eb353ce5ebea844aaadc41d7ce41aa8809222b2d0eccdddbb9072bc68e06864d
-R 98a16c8e9e2d2bd7d3deb750a797e5ff
+P 650f644835dd10401d6961b91b946c8ce0b39748a2bd6e395572ef7715cea4b4
+R c12b24f8ae4b4865d99a226ca78480a7
 U danshearer
-Z 5e4c04a6c9c4c0b41e84f1c723949271
+Z 7d347fcb962035476ba66809c037a4f1
 # Remove this line to create a well-formed Fossil manifest.
