@@ -748,6 +748,7 @@ if {[pl_run [file join $workDir probe] . {new r.fossil} 0 power] eq ""} {
   test_skip "LD_PRELOAD of powerloss.so has no effect on fossil,\
 which may be statically linked"
 }
+test_long_running
 
 set env(FOSSIL_USER) tester
 # Each row is a test, its template, the directory the command runs in, its

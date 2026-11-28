@@ -885,6 +885,14 @@ proc test_skip {reason} {
   return -code return
 }
 
+# Print that the current test file starts tests that take minutes at
+# the current -assurance level.  The line is printed under -quiet too,
+# where the run would otherwise print nothing until those tests end.
+#
+proc test_long_running {} {
+  protOut "***** $::testfile: starting long-running tests..." 1
+}
+
 # Record that some tests of the current test file are skipped because
 # of REASON, which says which tests.  The final summary reports REASON
 # beside the file name, and the test file continues.
