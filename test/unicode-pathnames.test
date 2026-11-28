@@ -388,7 +388,7 @@ if {[llength $upOneFile] > 0} {
 
 protOut "***** unicode-pathnames predictions:\
 met=$upPredMet unmet=$upPredUnmet"
-test unicode-pathnames-predictions-met {$upPredUnmet == 0}
+test_eq unicode-pathnames-predictions-met $upPredUnmet 0
 
 encoding system $upSavedEncoding
 test_cleanup

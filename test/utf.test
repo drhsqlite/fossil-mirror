@@ -732,6 +732,6 @@ if {$level eq "stress"} {
 
 protOut "***** utf predictions: cells=$cellN met=$utfPredMet\
 unmet=$utfPredUnmet"
-test utf-predictions-met {$utfPredUnmet == 0}
+test_eq utf-predictions-met $utfPredUnmet 0
 
 test_cleanup
