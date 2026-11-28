@@ -1,5 +1,5 @@
-C Make\ssettings-repo.test\smuch\sfaster,\sin\spart\sby\simproving\sthe\sroutines\sin\ntester.tcl\sthat\sextract\sthe\ssettings\sfrom\sthe\sfossil\ssource.
-D 2026-11-28T07:41:58.753
+C Apply\sa\sbounds\scheck\sin\ssrc/delta.c\sthat\sStephan\sfixed\sin\slibfossil,\swhere\na\scopy\scommand\sat\sthe\send\sof\sa\smalformed\sdelta\scan\somit\sits\srequired\scomma.
+D 2026-11-28T14:58:59.144
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -423,7 +423,7 @@ F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c801
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
 F src/db.c 658b06925b81af5e93fde65e0e6bacab8f2910a6658217b0e3719f30e131cd14
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
-F src/delta.c c8151283afea2bf05967ad370e89f2077cacce8b8744a68e186c57eeaf0b30b5
+F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
 F src/deltafunc.c 40d7608a6fd274e8f6392f2b648ef0edf20f69f2ce80abcac9a57e28be21465f
 F src/descendants.c 4bb7fb447369984f041da4a5ec05c201383bde3a59d18c537293d520712a1b09
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f12a09cc224b49a93e64697ed827df5ba627fb2ccb9d53ddbab48f7d699980ab
-R 6d286b6c4a82fb9baf38f6ea060f4abe
+P 62da8157b9e8edc51d57273c9379171d2a2342d8788149bc344b82f3d0092825
+R 16d68ca049096d01c41d1898755bc438
 U danshearer
-Z 9e59702ad6083a842ca838b47035ab5d
+Z 2176736727405185c0e1eb807d136dce
 # Remove this line to create a well-formed Fossil manifest.
