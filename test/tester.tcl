@@ -870,19 +870,18 @@ proc test_skip {reason} {
 #
 # A REASON that has "-assurance" in it says that the tests need a higher
 # assurance level.  The final summary counts on one line the test files
-# that give such a REASON, and -quiet leaves out their SKIPPED lines.
+# that give such a REASON.  -quiet leaves out the SKIPPED line.
 #
 proc test_skip_part {reason} {
   global skipped_tests level_limited_tests testfile
+  protOut "SKIPPED $testfile: $reason"
   if {[string first "-assurance" $reason] >= 0} {
     if {$testfile ni $level_limited_tests} {
       lappend level_limited_tests $testfile
     }
-    protOut "SKIPPED $testfile: $reason"
     return
   }
   lappend skipped_tests [list $testfile $reason]
-  protOut "SKIPPED $testfile: $reason" 1
 }
 
 # Record test NAME as failed because of REASON, then stop the current
@@ -1033,7 +1032,7 @@ proc fs_classify {} {
       normalization $norm \
       sharp_s $sharp]
   protOut "***** filesystem type:\
-ascii_case=$ascii normalization=$norm sharp_s=$sharp" 1
+ascii_case=$ascii normalization=$norm sharp_s=$sharp"
 }
 
 # This procedure only returns non-zero if the Tcl integration feature was
@@ -1230,10 +1229,11 @@ proc test_location {} {
 # Count test NAME as passed if OK is true, and as failed otherwise.
 # For a failure that is not a known bug, write each line of DETAIL
 # after the failure line.  A known bug is reported with the place in
-# its test file from test_location.
+# its test file from test_location; -quiet leaves that line out, and
+# the final summary lists the test.
 #
 proc test_report {name ok constraints detail} {
-  global bad_test ignored_test test_count
+  global bad_test ignored_test ignored_by_file test_count
   incr test_count
   set knownBug [expr {"knownBug" in $constraints}]
   if {$ok} {
@@ -1244,8 +1244,9 @@ proc test_report {name ok constraints detail} {
     }
   } else {
     if {$knownBug && !$::STRICT} {
-      protOut "test $name FAILED (knownBug)! [test_location]" 1
+      protOut "test $name FAILED (knownBug)! [test_location]"
       lappend ignored_test $name
+      dict incr ignored_by_file $::testfile
     } else {
       protOut "test $name FAILED!" 1
       foreach line $detail {
@@ -1318,6 +1319,7 @@ proc test_match {name actual pattern {constraints ""}} {
 }
 set bad_test {}
 set ignored_test {}
+set ignored_by_file [dict create]
 set skipped_tests {}
 set level_limited_tests {}
 
@@ -1686,14 +1688,23 @@ if {$nErr>0 || !$::QUIET} {
   protOut "***** Final results: $nErr errors out of $test_count tests" 1
 }
 if {$nErr>0} {
-  protOut "***** Considered failures: $bad_test" 1
+  protOut "***** Failures:" 1
+  foreach name $bad_test {
+    protOut "*****   $name" 1
+  }
 }
 set nIgnored [llength $ignored_test]
 if {$nIgnored>0 || !$::QUIET} {
   protOut "***** Ignored results: $nIgnored ignored errors out of\
       $test_count tests" 1
 }
-if {$nIgnored>0} {
+if {$nIgnored>0 && $::QUIET} {
+  set counts [list]
+  dict for {file count} $ignored_by_file {
+    lappend counts "$file $count"
+  }
+  protOut "***** Ignored failures: [join $counts {, }]" 1
+} elseif {$nIgnored>0} {
   protOut "***** Ignored failures: $ignored_test" 1
 }
 set nSkipped [llength $skipped_tests]
