@@ -36,8 +36,13 @@ Where `merge1` and `update` are names of test files, eg `test/update.test`.
 
 Options are:
 
-* `-quiet` prints only failures, skipped files and the summary.
-* `-verbose` prints the output of every `fossil` command.
+* `-quiet` prints only failures, skipped files and the summary. It writes
+  everything else to `fossil-test-PID.log` in the temporary directory, where
+  PID is the process ID of the run, and the summary gives the path. The log
+  has the output of every `fossil` command and the expected and actual values
+  of each known bug, so you don't have to run the tests again to see them.
+* `-verbose` prints the output of every `fossil` command, and the expected and
+  actual values of each known bug.
 * `-strict` counts the failure of a known bug as a failure.
 * `-halt` stops at the first failure.
 * `-keep` leaves the temporary repositories in place.

@@ -138,12 +138,23 @@ if {[llength $argv]==0} {
 
 # start protocol
 #
+# A -quiet run also writes a log, fossil-test-PID.log in the temporary
+# directory, where PID is the process ID of the run.  quietLog is the
+# open log, and quietLogName is its path.
+#
+set quietLog ""
 proc protInit {cmd} {
   if {$::PROT} {
     set out [open [file join $::testrundir prot] w]
     fconfigure $out -translation platform
     puts $out "starting tests with: $cmd"
     close $out
+  }
+  if {$::QUIET} {
+    set ::quietLogName [file join $::tempPath fossil-test-[pid].log]
+    set ::quietLog [open $::quietLogName w]
+    fconfigure $::quietLog -encoding utf-8 -buffering line
+    puts $::quietLog "starting tests with: $cmd"
   }
 }
 
@@ -158,6 +169,20 @@ proc protOut {msg {noQuiet 0}} {
     fconfigure $out -translation platform
     puts $out $msg
     close $out
+  }
+  if {$::quietLog ne ""} {
+    puts $::quietLog $msg
+  }
+}
+
+# Write MSG, a detail such as the output of a command: with -verbose as
+# protOut does, and otherwise to the log of a -quiet run alone.
+#
+proc protDetail {msg} {
+  if {$::VERBOSE} {
+    protOut $msg
+  } elseif {$::quietLog ne ""} {
+    puts $::quietLog $msg
   }
 }
 
@@ -272,8 +297,8 @@ proc fossil_maybe_answer {answer args} {
     foreach line [split $result \n] {
       protOut "  $line" 1
     }
-  } elseif {$::VERBOSE} {
-    protOut "RESULT ($rc): $result"
+  } else {
+    protDetail "RESULT ($rc): $result"
   }
   set RESULT $result
 }
@@ -324,9 +349,7 @@ proc fossil_raw {args} {
   } else {
     set CODE [fossil_raw_status $pipe]
   }
-  if {$::VERBOSE} {
-    protOut "RESULT ($CODE): $RESULT"
-  }
+  protDetail "RESULT ($CODE): $RESULT"
 }
 
 # Adds what fossil has written on PIPE to RESULT, and ends the wait in
@@ -786,10 +809,8 @@ proc same_file {a b} {
   if {$x == $y} {
     return 1
   } else {
-    if {$::VERBOSE} {
-      protOut "NOT_SAME_FILE($a): \{\n$x\n\}"
-      protOut "NOT_SAME_FILE($b): \{\n$y\n\}"
-    }
+    protDetail "NOT_SAME_FILE($a): \{\n$x\n\}"
+    protDetail "NOT_SAME_FILE($b): \{\n$y\n\}"
     return 0
   }
 }
@@ -1230,7 +1251,8 @@ proc test_location {} {
 # For a failure that is not a known bug, write each line of DETAIL
 # after the failure line.  A known bug is reported with the place in
 # its test file from test_location; -quiet leaves that line out, and
-# the final summary lists the test.
+# the final summary lists the test.  DETAIL of a known bug is written
+# with protDetail.
 #
 proc test_report {name ok constraints detail} {
   global bad_test ignored_test ignored_by_file test_count
@@ -1245,6 +1267,9 @@ proc test_report {name ok constraints detail} {
   } else {
     if {$knownBug && !$::STRICT} {
       protOut "test $name FAILED (knownBug)! [test_location]"
+      foreach line $detail {
+        protDetail "  $line"
+      }
       lappend ignored_test $name
       dict incr ignored_by_file $::testfile
     } else {
@@ -1722,6 +1747,9 @@ set nLimited [llength $level_limited_tests]
 if {$nLimited>0} {
   set files [expr {$nLimited==1 ? "test file" : "test files"}]
   protOut "***** Limited by -assurance $::ASSURANCE: $nLimited $files" 1
+}
+if {$::QUIET} {
+  protOut "***** Full output of this run: $quietLogName" 1
 }
 if {[llength $bad_test]>0} {
   printElapsedTime
