@@ -3369,22 +3369,26 @@ void forum_ajax_save_page(void){
           goto ajax_save_end;
         }
         if( nAttach>0
+            && !bModAttach
             && (iPostFlags & FPOST_NO_ALERT)!=0
             && db_table_exists("repository","pending_alert") ){
           /* Unqueue any alerts for these attachments. Recall that
           ** they're attached to the first version of the post, which
           ** means we actually risk cancelling _other_ pending
           ** notifications for attachments on this same post. C'est la
-          ** vie.*/
+          ** vie.
+          **
+          ** Exception: when bModAttach is true then we need to send
+          ** the attachment notifications anyway or risk "losing"
+          ** them: if a WrTForum user attaches a file and the post is
+          ** not moderated then we get no notification for the pending
+          ** attachment moderation if we delete these. */
           db_multi_exec(
-            "WITH x(id) AS (\n"
-            "  SELECT 'f%d'\n"
-            "  UNION ALL\n"
+            "DELETE FROM pending_alert WHERE eventid IN ("
             "  SELECT 'f'||a.attachid FROM blob b, attachment a\n"
             "    WHERE b.rid=%d\n"
             "    AND b.uuid=a.target\n"
-            ") DELETE FROM pending_alert WHERE eventid IN x",
-            fpHead, fpHead
+            ")", fpHead
           );
         }
       }
