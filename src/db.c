@@ -4754,7 +4754,7 @@ struct Setting {
 ** purposes.  Example: *.jpg,*.png  The parsing rules are complex;
 ** see https://fossil-scm.org/home/doc/trunk/www/globs.md#syntax
 */
-#if defined(_WIN32)||defined(__CYGWIN__)||defined(__DARWIN__)
+#if defined(_WIN32)||defined(__CYGWIN__)||defined(__APPLE__)
 /*
 ** SETTING: case-sensitive  boolean default=off
 ** If TRUE, the files whose names differ only in case
@@ -4763,7 +4763,7 @@ struct Setting {
 ** TRUE for unix and FALSE for Cygwin, Mac and Windows.
 */
 #endif
-#if !(defined(_WIN32)||defined(__CYGWIN__)||defined(__DARWIN__))
+#if !(defined(_WIN32)||defined(__CYGWIN__)||defined(__APPLE__))
 /*
 ** SETTING: case-sensitive  boolean default=on
 ** If TRUE, the files whose names differ only in case

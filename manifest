@@ -1,5 +1,5 @@
-C Mark\sthe\sunicode-pathnames\stests\sthat\sneed\snon-ASCII\scase\sfolding\nas\sknownBug.\sFossil\snow\sfolds\sASCII\s(eg\sREADME\sand\sreadme)\spaths\nfor\sall\scommands,\sbut\sUnicode\sfolding\sisn't\splanned\s(eg\sÄrger.txt\nand\särger.txt)
-D 2026-11-28T21:14:26.678
+C In\sdb.c\sadd\s__APPLE__\sto\sthe\stest\sfor\sshowing\s"fossil\shelp\scase-sensitive".
+D 2026-11-28T21:32:02.238
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -421,7 +421,7 @@ F src/content.c 9af69d7fb6018f47172746c798027f77be607bb57fc0ceb2fa149b9c2361de7a
 F src/cookies.c 51b9ba6d945c8abd1b4dde2e8cfc2651bfadf219bc34951082e3c8de88667abc
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
-F src/db.c 658b06925b81af5e93fde65e0e6bacab8f2910a6658217b0e3719f30e131cd14
+F src/db.c 3c67c05915c6b7109915607e2136c067e027ee1dab1bfc85779079d53a21b62f
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 650f644835dd10401d6961b91b946c8ce0b39748a2bd6e395572ef7715cea4b4
-R c12b24f8ae4b4865d99a226ca78480a7
+P 61270c0dc3412300181f8fba4682d066701f21598d181263fe2694e2b7728816
+R a12deccca43b31984352c914fa95e75b
 U danshearer
-Z 7d347fcb962035476ba66809c037a4f1
+Z 6a53e13134b86b1af858a739ab4ca099
 # Remove this line to create a well-formed Fossil manifest.
