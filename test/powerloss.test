@@ -24,6 +24,11 @@
 # there, and check what the user would find.  Each check is reported
 # once, with the stop points where it failed.
 #
+# With -assurance stress the tests stop a command at every stop point.
+# With -assurance ci they stop it at every stop point of a power loss,
+# and at a sample of the stop points of a killed process, which
+# pl_sample chooses.
+#
 # The tests run for a repository in DELETE mode, Fossil's default, and in
 # WAL mode, except the clones, which make a repository in DELETE mode.
 # With a WAL repository, SQLite commits the repository and the check-out
@@ -695,9 +700,35 @@ proc pl_check_clone {work} {
   pl_expect_artifacts $clone $source [expr {$http ? "knownBug" : ""}]
 }
 
+# Returns the stop points in POINTS that the tests stop a command at in
+# mode MODE.  With -assurance stress, and in power mode, that is all of
+# them.  With -assurance ci in kill mode it is the last of each run of
+# consecutive stop points on one file.  A killed process has a stop point
+# at every write, and most of them are successive writes to one database
+# or journal.  The last of a run is kept and not the first, because one
+# known bug shows only when the whole run has been written.
+#
+proc pl_sample {points mode} {
+  if {[test_assurance] eq "stress" || $mode eq "power"} {
+    return $points
+  }
+  set kept {}
+  set count [llength $points]
+  for {set i 0} {$i < $count} {incr i} {
+    set next [expr {$i+1}]
+    set file [regsub -- {-mj[0-9A-F]+$} [lindex $points $i 2] -mj]
+    set nextFile [regsub -- {-mj[0-9A-F]+$} [lindex $points $next 2] -mj]
+    if {$next == $count || $file ne $nextFile} {
+      lappend kept [lindex $points $i]
+    }
+  }
+  return $kept
+}
+
 # Runs TEST for a repository in journal mode JOURNAL, from the template
-# TEMPLATE, uninterrupted and then stopped at each stop point in each
-# mode, and reports each check of the procedure CHECK once for each mode.
+# TEMPLATE, uninterrupted and then stopped at each stop point that
+# pl_sample returns in each mode, and reports each check of the procedure
+# CHECK once for each mode.
 # The command CMD runs in directory DIR of the copy of the template.  In
 # CMD, SOURCE stands for WORK/source.fossil and PORT for the port of a
 # server of it, which is started for a CMD that has PORT in it.
@@ -724,7 +755,10 @@ proc pl_test {test journal template dir check cmd} {
       test $::plName-points {[llength $points] > 0}
       set ::plPoint none
       $check $work
-      foreach point $points {
+      set sample [pl_sample $points $mode]
+      protOut "$test: stopping at [llength $sample] of [llength $points]\
+$mode stop points"
+      foreach point $sample {
         set at [lindex $point 0]
         set stopped [pl_run $work $dir $cmd $at $mode]
         protOut "$test stop point $at: [lrange $point 1 end]"

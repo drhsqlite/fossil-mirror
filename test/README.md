@@ -57,8 +57,10 @@ Options are:
   `powerloss`. `ci` adds `powerloss`, the full hand-written cases of
   `unicode-pathnames` and `utf`, and the slower tests of `content`,
   `cgi`, `login` and `config`. `stress` adds generated cases for
-  `unicode-pathnames` and `utf`, and the rest of the coverage tests,
-  which aim at every branch and condition of the code they test. At
+  `unicode-pathnames` and `utf`, every stop point of `powerloss`, where
+  `ci` stops a killed process at a sample of them, and the rest of the
+  coverage tests, which aim at every branch and condition of the code
+  they test. At
   `smoke` each coverage test file runs only its first sections, about
   half a second of them. The Coverage table below says which files need
   which level.

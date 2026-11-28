@@ -1,5 +1,5 @@
-C In\scgi.test,\ssometimes\sthere\sis\sno\spermission\sto\screate\sunix\ssockets\sin\sa\scontainer\sor\nsandbox.\sIf\sa\sprobe\sindicates\sthis\sis\sthe\scase,\sskip\sthe\stests.
-D 2026-11-28T18:39:02.547
+C Reduce\sthe\snumber\sof\spowerloss.test\stests\srun\sat\s-assurance\sci\slevel,\sbecause\nit\swas\sminutes\smore\sthan\sthe\snext\snearest\stest.\sThe\salgorithm\sused\sto\ssample\sthe\ntests\sdown\sto\sa\sfew\smay\sneed\srevision.
+D 2026-11-28T18:42:37.598
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -614,7 +614,7 @@ F src/xsystem.c c8c87776fa160083216bd35c69292a6c3b58870e4c9f6ff1859426b99ea1c106
 F src/zip.c fc5b5c2714c937ecaae4fc2e915cd01f0bde284e543e203b921641ca33c9154d
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md 9404982eab840991d8d2dece36ef2a83563ba0a2b78edd827a0b249b40de4f4c
+F test/README.md d33e2dd5d080bc36fd52c4a48d8aa31a8394f69f32d64f2007736a591292f42a
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test db574ffa12d40e604067f5ab2ee9972ef6718036e388b9ababede4e4bcafa980
 F test/branch-tag.test ea8f83c3ea18fe668181894a238525164c7df753976d4f29f60fb8dfe16fe7cb
@@ -670,7 +670,7 @@ F test/merge_renames_2.test 40f5f1ce636e0a3326bf31f8686b0670d9436e111aa25384ae90
 F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66d0fee7a
 F test/mv-rm.test a6bbc51ae0cab61873a4f6fd3f17d4aa8fe40c65462388f4a2af03cecf50e460
 F test/name.test a4f31b50310575dc80664adc76336017611310815c0a85e54b79f12f40c3b49a
-F test/powerloss.test aa9a91cba26c1308b8cfe023caa8ccd7b2a20a95664f645a2cca04f5ad36ee1b
+F test/powerloss.test d40a13883e235a7ddeac846f5c1c1078f0eb83507c5c4ef0018587107ec9428c
 F test/purge.test e836eae0fd96299372de00518b467bdb4ce60dede1d1686a44fb4c6a38babc18
 F test/rebuild.test b90fe3ebf60ff78cf18c002ebe8a929c48ed4df5f092dfc031c9459c3f254a19
 F test/regress.test 37e257c48ce08de7bd4abee54193c3053613d9d714ec5a43fd77e4037eb935cb
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 889b5e96c338b0f30128d23444d0d5974c133585ef123a92ab06670e79b197bc
-R 8dd9dc01257617bd87c0a8d34cd4948c
+P 83d26a6d94c02aaf90c1aec1df30a78533f942d889190238adce16cc7ec8a379
+R 2b0e44479d926ac66b9ff255c2aa34d9
 U danshearer
-Z 6f325a42f351dc8158f8e2d42ff914c2
+Z 7fa410d0c635da572c91d2d75afbe98b
 # Remove this line to create a well-formed Fossil manifest.
