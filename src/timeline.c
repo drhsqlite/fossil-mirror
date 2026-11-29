@@ -178,10 +178,10 @@ static void forum_post_content_function(
 /*
 ** If the current row of pQuery is a new forum thread, and the forum-statuses
 ** setting is non-empty, and the status= query parameter is omitted or "*",
-** then return the label of the status of the thread.  Otherwise return NULL.
-** The returned string must not be freed.
+** then return the status of the thread.  Otherwise return NULL.
+** The returned object must not be freed.
 */
-static const char *timeline_forum_status(Stmt *pQuery, int rid){
+static const ForumStatus *timeline_forum_status(Stmt *pQuery, int rid){
   const char *zStatusParam;
   const char *zType = db_column_text(pQuery, 7);
   if( zType[0]!='f' ) return 0;
@@ -192,7 +192,7 @@ static const char *timeline_forum_status(Stmt *pQuery, int rid){
   ){
     return 0;
   }
-  return forum_thread_status_label(rid);
+  return forum_thread_status(rid);
 }
 
 /*
@@ -218,7 +218,7 @@ void timeline_extra(
   const char *zTagList = db_column_text(pQuery, 8);
   int tagid = db_column_int(pQuery, 9);
   const char *zDispUser = zUser && zUser[0] ? zUser : "anonymous";
-  const char *zStatusLabel;
+  const ForumStatus *pStatus;
 
   if( (tmFlags & TIMELINE_INLINE)!=0 ){
     cgi_printf("(");
@@ -311,9 +311,9 @@ void timeline_extra(
   }
 
   /* For a new forum thread, show the thread status */
-  zStatusLabel = timeline_forum_status(pQuery, rid);
-  if( zStatusLabel ){
-    cgi_printf(" status:&nbsp;%h", zStatusLabel);
+  pStatus = timeline_forum_status(pQuery, rid);
+  if( pStatus ){
+    cgi_printf(" status:&nbsp;%h", pStatus->zLabel);
   }
 
   if( tmFlags & TIMELINE_SHOWRID ){
@@ -639,9 +639,15 @@ void www_print_timeline(
       zBgClr = reasonable_bg_color(zBgClr, 0);
     }
     if( zType[0]=='f' && (tmFlags & TIMELINE_NOCOLOR)==0 && PB("statusbg") ){
-      /* Background color of new forum threads is a hash of the status */
-      const char *zStatusLabel = timeline_forum_status(pQuery, rid);
-      if( zStatusLabel ) zBgClr = hash_color(zStatusLabel);
+      /* Background color of new forum threads is determined by the status.
+      ** Use the "bgcolor" of the forum-statuses entry if it has a usable one,
+      ** otherwise a hash of the status label. */
+      const ForumStatus *pStatus = timeline_forum_status(pQuery, rid);
+      if( pStatus ){
+        const char *zClr = 0;
+        if( pStatus->zColor ) zClr = reasonable_bg_color(pStatus->zColor, 0);
+        zBgClr = zClr ? zClr : hash_color(pStatus->zLabel);
+      }
     }
     if( zType[0]=='c'
     && (pGraph || zBgClr==0 || (tmFlags & (TIMELINE_BRCOLOR|TIMELINE_DELTA))!=0)
@@ -1886,7 +1892,8 @@ void timeline_test_endpoint(void){
 **    brbg            Background color determined by branch name
 **    ubg             Background color determined by user (all entry types)
 **    statusbg        Background color of new forum threads determined by
-**                    a hash of the status label
+**                    the "bgcolor" of the forum-statuses entry, or a hash
+**                    of the status label if the entry has no bgcolor
 **    deltabg         Background color red for delta manifests or green
 **                    for baseline manifests
 **    namechng        Show only check-ins that have filename changes

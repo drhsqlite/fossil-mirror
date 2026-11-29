@@ -70,6 +70,7 @@ struct ForumThread {
 struct ForumStatus {
   char *zLabel;  /* Label for the UI */
   char *zValue;  /* status=X tag value */
+  char *zColor;  /* Background color for this status, or NULL */
 };
 
 /*
@@ -114,10 +115,10 @@ const ForumStatusList * forum_statuses(void){
     ** there's only one choice. */
     db_multi_exec(
       "CREATE TEMP TABLE IF NOT EXISTS forumstatus("
-      " ord INTEGER PRIMARY KEY, label, value"
+      " ord INTEGER PRIMARY KEY, label, value, bgcolor"
       ");"
       "DELETE FROM forumstatus;"
-      "INSERT INTO forumstatus(label,value)"
+      "INSERT INTO forumstatus(label,value,bgcolor)"
       "  WITH setting(v) AS ("
       "    SELECT value v FROM config WHERE name='forum-statuses'"
       "  ),"
@@ -125,20 +126,25 @@ const ForumStatusList * forum_statuses(void){
       "    SELECT e.value FROM setting s, jsonb_each(s.v) e"
       "    WHERE json_valid(s.v, 0x02)"
       "  )"
-      "  SELECT r->>'label', r->>'value'"
+      "  SELECT r->>'label', r->>'value', r->>'bgcolor'"
       "  FROM room;"
     );
     fses.n = (unsigned)db_int(0, "SELECT count(*) FROM forumstatus");
     if( fses.n ){
       int i = 0;
       Stmt q;
-      db_prepare(&q,"SELECT label, value FROM forumstatus"
+      db_prepare(&q,"SELECT label, value, bgcolor FROM forumstatus"
                  "   ORDER BY ord");
       fses.aStatus = fossil_malloc(sizeof(fses.aStatus[0]) * fses.n);
       while( SQLITE_ROW==db_step(&q) ){
         ForumStatus * fs = &fses.aStatus[i++];
         fs->zLabel = fossil_strdup(db_column_text(&q, 0));
         fs->zValue = fossil_strdup(db_column_text(&q, 1));
+        fs->zColor = fossil_strdup(db_column_text(&q, 2));
+        if( fs->zColor && fs->zColor[0]==0 ){
+          fossil_free(fs->zColor);
+          fs->zColor = 0;
+        }
       }
       db_finalize(&q);
     }
@@ -172,15 +178,15 @@ static const ForumStatus * forum_status_by_value(
 }
 
 /*
-** Return the label of the status of the forum thread that contains
-** forum post fpid, or NULL if no forum-statuses setting exists.  A thread
-** with no status tag, or with a status that is not in the forum-statuses
-** list, is reported with the label of the first (default) status.
+** Return the status of the forum thread that contains forum post fpid,
+** or NULL if no forum-statuses setting exists.  A thread with no status
+** tag, or with a status that is not in the forum-statuses list, is
+** reported with the first (default) status.
 **
-** The returned string belongs to the cached forum_statuses() list and
+** The returned object belongs to the cached forum_statuses() list and
 ** must not be freed.
 */
-const char *forum_thread_status_label(int fpid){
+const ForumStatus *forum_thread_status(int fpid){
   static Stmt q;
   const ForumStatusList * const fses = forum_statuses();
   unsigned int i = 0;
@@ -201,7 +207,7 @@ const char *forum_thread_status_label(int fpid){
     if( i>=fses->n ) i = 0;
   }
   db_reset(&q);
-  return fses->aStatus[i].zLabel;
+  return &fses->aStatus[i];
 }
 
 /*
@@ -214,7 +220,8 @@ void test_forum_statuses_cmd(void){
   fses = forum_statuses();
   for(i = 0; i < fses->n; ++i ){
     const ForumStatus * fs = &fses->aStatus[i];
-    fossil_print("Status: %!j %!j\n", fs->zValue, fs->zLabel);
+    fossil_print("Status: %!j %!j %!j\n", fs->zValue, fs->zLabel,
+                 fs->zColor ? fs->zColor : "");
     assert( fs==forum_status_by_value(fs->zValue, 0) );
   }
   fossil_print("Total statuses: %u\n", i);
@@ -2513,9 +2520,12 @@ void forumedit_page(void){
 ** SETTING: forum-statuses        width=40 block-text
 ** This JSON5-formatted value defines an array of objects describing
 ** the available statuses of forum posts. Each entry of the array must
-** be an object in the form {label:"X",value:"Y"}.
+** be an object in the form {label:"X",value:"Y"} or, optionally,
+** {label:"X",value:"Y",bgcolor:"Z"}.
 ** The label is used in the UI and value becomes the value of the
-** "status" tag on forum posts. Any forum post which has a status
+** "status" tag on forum posts.  The optional bgcolor is the background
+** color used for threads with that status by the statusbg query
+** parameter to /timeline. Any forum post which has a status
 ** value which does not appear in this list is treated as if it had
 ** the first value from this list. If this setting is empty, is
 ** ill-formed JSON, or has only a single entry then the forum will

@@ -434,9 +434,15 @@ following format:
 <verbatim>
 [
   {label:"Open", value:"open"},
-  {label:"Resolved", value:"resolved"}
+  {label:"Resolved", value:"resolved", bgcolor:"#d0f0d0"}
   ...
 ]</verbatim>
+
+The "bgcolor" member is optional.  If present, it is the background color
+used for threads with that status on the <tt>/timeline</tt> page when the
+<tt>statusbg</tt> query parameter is given.  It is adjusted for the current
+skin in the same way as check-in background colors.  Statuses without a
+"bgcolor" get a color derived from a hash of the label.
 
 The list defines the legal statuses for forum posts and syncs with
 other project-level settings. All "label" and "value" members must be
