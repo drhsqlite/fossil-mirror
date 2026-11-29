@@ -172,6 +172,39 @@ static const ForumStatus * forum_status_by_value(
 }
 
 /*
+** Return the label of the status of the forum thread that contains
+** forum post fpid, or NULL if no forum-statuses setting exists.  A thread
+** with no status tag, or with a status that is not in the forum-statuses
+** list, is reported with the label of the first (default) status.
+**
+** The returned string belongs to the cached forum_statuses() list and
+** must not be freed.
+*/
+const char *forum_thread_status_label(int fpid){
+  static Stmt q;
+  const ForumStatusList * const fses = forum_statuses();
+  unsigned int i = 0;
+  if( fses->n==0 ) return 0;
+  db_static_prepare(&q,
+    "SELECT value FROM tagxref\n"
+    " WHERE tagid=(SELECT tagid FROM tag WHERE tagname='status')\n"
+    "   AND tagtype>=1\n"
+    "   AND rid=(SELECT froot FROM forumpost WHERE fpid=:fpid)\n"
+    " ORDER BY mtime DESC LIMIT 1"
+  );
+  db_bind_int(&q, ":fpid", fpid);
+  if( db_step(&q)==SQLITE_ROW ){
+    const char *zValue = db_column_text(&q, 0);
+    for(i=0; i<fses->n; i++){
+      if( fossil_strcmp(fses->aStatus[i].zValue, zValue)==0 ) break;
+    }
+    if( i>=fses->n ) i = 0;
+  }
+  db_reset(&q);
+  return fses->aStatus[i].zLabel;
+}
+
+/*
 ** COMMAND: test-forum-statuses
 */
 void test_forum_statuses_cmd(void){
