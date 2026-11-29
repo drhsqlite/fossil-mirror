@@ -657,7 +657,8 @@ body.chat #chat-button-submit { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22
   body { padding-left: 20px; padding-right: 20px; }
   .mainmenu a { padding: 12px 20px; }
   .mainmenu { padding: 0; }
-  .content dd, .content dt, .content div, .content li, .content p, .content table { line-height: 1.45em; }
+  .content dd, .content dt, .content div, .content li, .content p, .content table,
+  .content details { line-height: 1.45em; }
   /* Fossil renders a document's title outside .content. Match its h1 inset. */
   body.doc > h1.page-title {
     box-sizing: border-box;
@@ -670,7 +671,8 @@ body.chat #chat-button-submit { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22
   .wiki > .content > p, .wiki > .content > .markdown > p, .wiki > .content > .fossil-doc > p,
   .wiki > .content > ol, .wiki > .content > ul, .wiki > .content > .markdown > ol, .wiki > .content > .markdown > ul,
   .artifact > .content > .markdown > p, .artifact > .content > .markdown > ol, .artifact > .content > .markdown > ul,
-  .doc > .content > .markdown > table, .wiki > .content > .markdown > table, .artifact > .content > .markdown > table {
+  .doc > .content > .markdown > table, .wiki > .content > .markdown > table, .artifact > .content > .markdown > table,
+  .doc > .content > .markdown > details {
     margin-left: 30pt; margin-right: 30pt;
   }
   .doc > .content > pre, .doc > .content > .markdown > pre, .doc > .content > .fossil-doc > pre,
