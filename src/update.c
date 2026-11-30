@@ -980,7 +980,6 @@ void revert_cmd(void){
     vid = db_lget_int("checkout", 0);
     vfile_check_signature(vid, 0);
     db_multi_exec(
-      "DELETE FROM vmerge;"
       "INSERT OR IGNORE INTO torevert "
       " SELECT pathname"
       "   FROM vfile "
@@ -994,6 +993,22 @@ void revert_cmd(void){
     "   FROM vfile"
     "  WHERE origname!=pathname AND pathname IN (SELECT name FROM torevert);"
   );
+  /* Commit the undo information before making changes. If a revert
+  ** is interrupted, "fossil undo" is able to restores files already
+  ** overwritten. */
+  if( useUndo ){
+    db_prepare(&q, "SELECT name FROM torevert");
+    while( db_step(&q)==SQLITE_ROW ){
+      undo_save(db_column_text(&q, 0));
+    }
+    db_finalize(&q);
+    db_end_transaction(0);
+    db_begin_transaction();
+  }
+  if( revertAll ){
+    db_multi_exec("DELETE FROM vmerge");
+  }
+
   blob_zero(&record);
   db_prepare(&q, "SELECT name FROM torevert");
   if( zRevision==0 ){
