@@ -649,6 +649,19 @@ void update_cmd(void){
   if( !dryRunFlag ){
     Stmt q;
     int nMerge = 0;
+    if( db_exists("SELECT 1 FROM vmerge WHERE id=0 OR id<-2") ){
+      /* A check-in that is an ancestor of tid is already merged into
+      ** tid.  A commit would record that check-in as a parent again. */
+      db_multi_exec(
+        "WITH RECURSIVE anc(rid) AS ("
+        "  VALUES(%d) UNION"
+        "  SELECT plink.pid FROM plink, anc WHERE plink.cid=anc.rid"
+        ")"
+        "DELETE FROM vmerge"
+        " WHERE (id=0 OR id<-2) AND merge IN (SELECT rid FROM anc);",
+        tid
+      );
+    }
     db_prepare(&q, "SELECT mhash, id FROM vmerge WHERE id<=0");
     while( db_step(&q)==SQLITE_ROW ){
       const char *zLabel = "merge";

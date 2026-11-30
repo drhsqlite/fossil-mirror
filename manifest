@@ -1,5 +1,5 @@
-C Record\sthe\srepository\sname\sin\sthe\ssame\stransaction\sas\screating\sthe\scheck-out\sdatabase.\nPreviously\swas\stwo\stransactions,\sand\sa\sfailure\sinbetween\sthem\scaused\san\sinvalid\scheckout\sdb.\nFound\swith\stools/powerloss.
-D 2026-11-30T20:09:25.974
+C Drop\sa\spending\smerge\sthat\supdate\scan\ssee\sis\salready\smerged.\sIf\sthe\scommit\sof\sa\smerge\swas\ninterrupted\sinbetween\srepo\sdb\sand\scheckout\sdb\sbeing\supdated,\s"fossil\supdate"\skeeps\sthe\npending\smerge\sand\sthe\snext\scommit\schecks\sthe\ssame\smerge\sin\sagain.\sFound\sby\ntools/powerloss.
+D 2026-11-30T20:32:09.881
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -595,7 +595,7 @@ F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
 F src/undo.c 36128b298c386eb55f45c48d0af0fc49c1e9506e179f88a486c060fec6752a23
 F src/unicode.c a9d294a2914d5bb360c0f5bcc9b9b9d24c6d5d6c9718ed747a9eed01484b3d16
 F src/unversioned.c ae33bbd787c582cf499c0843de04bce77943b03180e941686be314a25ccaed86
-F src/update.c 3255fa1f7273d015d4a722e474170f843a5a14c7ab0d0383b8e1c421b4ca722e
+F src/update.c e3d93f241d8c7d6dd0555311ca5994d61979788bef4366bda737e6a5ede9b178
 F src/url.c 276afa5476247d762870db80f5c505b9377e09f93f2487542a39d8cbe20cbe82
 F src/user.c a051c749745c3ff7608c184841e50b91a835601aebc496939e59294f6575b806
 F src/useredit.js 240d73d306b6829a491121970e8a863398c108b4b9d1c6f73c8a5ae37e0b6a97
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2f8aa352988a16b054c650abcee0e564cab9922366fe3092622a6e37edf3270c
-R 824935ea3ae7a2feb7137aac81954e1e
+P 2502070e6dc6e77f0f67112503536b236a7baab8565c7090bb82e6f0853498b9
+R fb5383506d12a4529aa92a21c861f2c6
 U danshearer
-Z 216fcc7a70536853bc81f81935d6751d
+Z 5e793ebf1dfc91a8d3c9d0d765394927
 # Remove this line to create a well-formed Fossil manifest.
