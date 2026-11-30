@@ -1,5 +1,5 @@
-C Updates\sto\sthe\schange\slog.\s\sNeeds\sediting\sand\srefinement,\sbut\ssufficient\sfor\na\sdraft.
-D 2026-11-30T12:03:16.185
+C Make\scheck-ins\ssafe\sagainst\sa\scrash\sor\spower\sloss:\snever\sleave\sa\ncheck-out\sdatabase\sin\sWAL\smode;\sremove\sthe\sFOSSIL_LOCAL_WAL\soption;\nand\srun\sa\sWAL\srepository\sat\ssynchronous=FULL\swhile\sa\scheck-out\sis\nopen.\sFound\sand\stested\swith\stools/powerloss.
+D 2026-11-30T13:29:43.432
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -421,7 +421,7 @@ F src/content.c 9af69d7fb6018f47172746c798027f77be607bb57fc0ceb2fa149b9c2361de7a
 F src/cookies.c 51b9ba6d945c8abd1b4dde2e8cfc2651bfadf219bc34951082e3c8de88667abc
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
-F src/db.c 3c67c05915c6b7109915607e2136c067e027ee1dab1bfc85779079d53a21b62f
+F src/db.c 622ec7c462e06d2389130711ed6fa67089e6a94e948b480b3ea2f2b3d6a97301
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 424b218e969e11e6c34e0d31d04c3dbf4ea677278424f85ac7eab31f31d819fc
-R 6d025f2f9af35d491f261a99523ddfcd
-U drh
-Z db105087261b645ee199d05b3c9e9b0f
+P 75f1866ca33fb6e119e5a05d44a34aadc728f98d9fd3e8d032d6fe6af926796c
+R 096f4d465f12c7b5c79283169a8ec52c
+U danshearer
+Z 281dd1b75445398e09e7da9c7ba478c8
 # Remove this line to create a well-formed Fossil manifest.
