@@ -4317,6 +4317,7 @@ void db_record_repository_filename(const char *zName){
 ** See also: [[close]], [[clone]]
 */
 void cmd_open(void){
+  char *zSql;
   int emptyFlag;
   int keepFlag;
   int forceMissingFlag;
@@ -4466,11 +4467,13 @@ void cmd_open(void){
 #else
 # define LOCALDB_NAME "./.fslckout"
 #endif
+  zSql = mprintf("REPLACE INTO vvar(name,value) VALUES('repository',%Q);",
+                 zRepo);
   db_init_database(LOCALDB_NAME, zLocalSchema, zLocalSchemaVmerge,
-                   (char*)0);
+                   zSql, (char*)0);
+  fossil_free(zSql);
   db_delete_on_failure(LOCALDB_NAME);
   db_open_local(0);
-  db_lset("repository", zRepo);
   db_record_repository_filename(zRepo);
   db_set_checkout(0, 0); /* manifest files handled by checkout_cmd */
   azNewArgv[0] = g.argv[0];
