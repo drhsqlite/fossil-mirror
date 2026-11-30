@@ -701,6 +701,30 @@ static int textLCS(
 }
 
 /*
+** Return true if the common fragment z[0..n-1] is substantial enough to
+** serve as an anchor that splits a changed region into separate edit
+** marks.  Short fragments, or fragments made up of only punctuation and
+** whitespace such as "(" or ", ", produce a confetti of tiny edit marks
+** that is harder to read than a single larger mark.  A useful fragment
+** is at least LCS_MIN_LEN bytes long and contains a run of at least
+** LCS_MIN_ALNUM alphanumeric characters.
+*/
+#define LCS_MIN_LEN    4
+#define LCS_MIN_ALNUM  3
+static int lcsIsUseful(const char *z, int n){
+  int i, run;
+  if( n<LCS_MIN_LEN ) return 0;
+  for(i=run=0; i<n; i++){
+    if( fossil_isalnum(z[i]) || z[i]=='_' || (z[i]&0x80)!=0 ){
+      if( ++run>=LCS_MIN_ALNUM ) return 1;
+    }else{
+      run = 0;
+    }
+  }
+  return 0;
+}
+
+/*
 ** Find the smallest spans that are different between two text strings that
 ** are known to be different on both ends.
 */
@@ -734,7 +758,11 @@ static int textLineChanges(
     if( mxLen<6 ) break;
     x = textLCS(zLeft + p->a[mxi].iStart1, p->a[mxi].iLen1,
                 zRight + p->a[mxi].iStart2, p->a[mxi].iLen2, aLCS);
-    if( x==0 ){
+    if( x==0
+     || !lcsIsUseful(zLeft + p->a[mxi].iStart1 + aLCS[0], aLCS[1]-aLCS[0])
+    ){
+      /* There is no common fragment, or the longest one is too small to be
+      ** worth splitting on.  Shorter ones would be even less useful. */
       p->a[mxi].isMin = 1;
       continue;
     }
@@ -822,6 +850,28 @@ static void improveReadability(
   ** space.  (TBD) */
 }
 
+
+/*
+** The LineChange p subdivides a changed region that is nLeft bytes long on
+** the left and nRight bytes long on the right.  Return true if enough of
+** the region is unchanged for the subdivision to be helpful.  If most of
+** the region is different, a single large edit mark is clearer than many
+** small ones separated by coincidental matches.
+*/
+#define LINECHNG_MIN_COMMON_PCT 40
+static int lineChangesAreWorthShowing(
+  const LineChange *p,
+  int nLeft,
+  int nRight
+){
+  int i;
+  int nChngLeft = 0;
+  int nCommon;
+  int nAvg = (nLeft + nRight)/2;
+  for(i=0; i<p->n; i++) nChngLeft += p->a[i].iLen1;
+  nCommon = nLeft - nChngLeft;
+  return nCommon*100 >= nAvg*LINECHNG_MIN_COMMON_PCT;
+}
 
 /*
 ** Given two lines of text, pFrom and pTo, compute a set of changes
@@ -939,6 +989,7 @@ static void oneLineChange(
    && nRightDiff >= 4
    && textLineChanges(&zLeft[nPrefix], nLeftDiff,
                       &zRight[nPrefix], nRightDiff, p)>1
+   && lineChangesAreWorthShowing(p, nLeftDiff, nRightDiff)
   ){
     int i;
     for(i=0; i<p->n; i++){
@@ -1963,6 +2014,8 @@ void test_dline_match(void){
   DLine a, b;
   int x;
   if( g.argc!=4 ) usage("STRING1 STRING2");
+  memset(&a, 0, sizeof(a));
+  memset(&b, 0, sizeof(b));
   a.z = g.argv[2];
   a.n = (int)strlen(a.z);
   b.z = g.argv[3];
@@ -2152,6 +2205,14 @@ static unsigned char *diffBlockAlignmentDivideAndConquer(
 #define DIFF_ALIGN_MX  1225
 
 /*
+** Two lines that are lined up by diffBlockAlignment() and whose
+** match_dline() score is greater than this are rendered as a delete and
+** an insert, without edit marks inside the lines.  Scores run from 0
+** (identical) to 100 (nothing in common).
+*/
+#define DIFF_REPLACE_SCORE  75
+
+/*
 ** There is a change block in which nLeft lines of text on the left are
 ** converted into nRight lines of text on the right.  This routine computes
 ** how the lines on the left line up with the lines on the right.
@@ -2255,7 +2316,11 @@ static unsigned char *diffBlockAlignment(
         int score = match_dline(&aLeft[j-1], &aRight[i-1]);
         if( (score<=90 || (i<j+1 && i>j-1)) && m>p+score ){
           m = p+score;
-          d = 3 | score*4;
+          /* Lines that match only weakly are still lined up with each
+          ** other, but are shown as a deletion plus an insertion (code 4)
+          ** with no edit marks inside the lines, which would be mostly
+          ** noise. */
+          d = score>DIFF_REPLACE_SCORE ? 4 : 3;
         }
       }
       p = a[i];
@@ -2274,7 +2339,7 @@ static unsigned char *diffBlockAlignment(
       assert( i>0 && j>0 );
       i--;
       j--;
-      aM[k] = 3;
+      aM[k] = c;
     }else if( c==2 ){
       assert( i>0 );
       i--;
