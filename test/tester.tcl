@@ -984,6 +984,20 @@ proc set_home_to_elsewhere {} {
   set ::env(FOSSIL_HOME) $::tempHomePath
 }
 
+# Turns the backoffice off in REPOSITORY, if that is a repository file.
+# After a reply to a web request, fossil can leave a detached process
+# that writes the repository up to a minute later, which a later test
+# or the removal of the test directory can run into.  test_setup and
+# test_start_server call this.  A test that serves requests from any
+# other repository with "fossil cgi", or with "fossil http" without
+# --in, has to call it too.
+#
+proc test_backoffice_off {repository} {
+  if {[file isfile $repository]} {
+    exec $::fossilexe settings backoffice-disable 1 -R $repository
+  }
+}
+
 #
 # Create and open a new Fossil repository and clean the checkout
 #
@@ -1007,6 +1021,7 @@ please set TMPDIR or TEMP variable in environment, error: $error"
     exec $::fossilexe new $filename
     exec $::fossilexe open $filename
     exec $::fossilexe set mtime-changes off
+    test_backoffice_off $filename
   }
   return $repoPath
 }
@@ -1479,6 +1494,7 @@ proc loopback_available {} {
 # options for "fossil server".
 proc test_start_server { repository {varName ""} args } {
   global fossilexe tempPath
+  test_backoffice_off $repository
   set command [list exec $fossilexe server --localhost]
   if {[string length $varName] > 0} {
     upvar 1 $varName stopArg

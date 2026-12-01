@@ -1336,9 +1336,6 @@ test cgi-subscribe-checked-word {
 # web server, if the web server gave its name.  A CGI request with no
 # REQUEST_METHOD is not a POST.
 
-# No work in the background after a reply from here on: its process
-# would outlive the test.
-fossil settings backoffice-disable 1
 write_file cgi2.ctl "repository: [file nativename $cgiRepo]\nlocalauth\n"
 proc cgi_cgi {vars} {
   global RESULT
