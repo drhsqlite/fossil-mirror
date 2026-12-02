@@ -32,6 +32,7 @@
   --link-rgb: 127 182 239; --teal-rgb: 79 209 197; --violet-rgb: 140 150 240;
   --muted-rgb: 179 184 192; --veil-rgb: 28 30 34; --lift-rgb: 255 255 255; --shadow-rgb: 0 0 0;
   --tint-rgb: 39 42 48; --tint-mute: 0.4; --chat-mute: 0.3; --bubble-shadow: 0.35; --popup-shadow: 0.5;
+  --report-veil: 0.62;
 }
 
 /* Base, matching the default skin's sizing */
@@ -309,7 +310,6 @@ pre.verbatim { white-space: pre-wrap; }
 }
 .artifact > .content td, .dir > .content td, .doc > .content td, .wiki > .content td,
 .forum > .content .markdown td { padding: 4px 6px; }
-textarea.wikiedit { font-size: 1.1em; }
 
 /* Forms */
 input[type=text], input[type=password], input[type=email], input[type=search],
@@ -333,6 +333,10 @@ select {
   background-position: right 0.6em center;
   background-size: 12px;
   cursor: pointer;
+}
+select[size]:not([size="1"]), select[multiple] {
+  background-image: none;
+  padding-right: 0.6em;
 }
 select:hover { border-color: var(--muted); }
 select option { background: var(--input-bg); color: var(--text); }
@@ -399,10 +403,27 @@ div.forumPostBody, div.forumPostBody h1, div.forumPostBody h2, div.forumPostBody
 div.searchForm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1em 0; }
 
 /* Tickets and reports */
-table.report { cursor: auto; border: 1px solid var(--border); border-radius: 0.5em; margin: 1em 0; }
-.report td, .report th { border: 0; font-size: 0.9em; padding: 8px 10px; }
-.report th { cursor: pointer; background: var(--surface); }
-.report thead + tbody tr:hover { background-color: var(--surface2) !important; }
+table.report {
+  cursor: auto; border-collapse: collapse; border: 1px solid var(--border);
+  margin: 1em 0; font-size: 0.9em; background: var(--bg);
+}
+table.report[border="1"] { width: 100%; }
+table.report[border="0"] { width: auto; border-radius: 6px; overflow: hidden; }
+.report td, .report th,
+.content table.report[border="1"] > * > tr > td,
+.content table.report[border="1"] > * > tr > th {
+  border: 0 !important; border-bottom: 1px solid var(--rule) !important;
+  font-size: 0.96em; padding: 0.5rem 0.65rem; vertical-align: top;
+}
+.report th, .content table.report[border="1"] > * > tr > th {
+  cursor: pointer; background: var(--surface) !important; color: var(--muted) !important;
+  border-bottom: 1px solid var(--border) !important; font-weight: 600; white-space: nowrap;
+}
+.report tbody tr:last-child td { border-bottom: 0 !important; }
+.report td:first-child a { font-family: var(--mono); }
+.report thead + tbody tr:hover td {
+  background-image: linear-gradient(rgb(var(--lift-rgb) / 0.06), rgb(var(--lift-rgb) / 0.06)) !important;
+}
 body.report table.report tr td { color: var(--text) !important; }
 body.report table.report a { color: var(--link) !important; }
 td.tktDspLabel { width: 70px; text-align: right; overflow: hidden; color: var(--muted) !important; }
@@ -499,14 +520,20 @@ pre span[style*="background"], li span[style*="background"] {
 }
 
 /* Any inline pastel background Fossil emits (ticket reports and their key,
-   ticket pages, annotate legends, branch lists): darken it, keep the hue */
+   ticket pages, annotate legends, branch lists): blend toward --veil-rgb so
+   both dark and light themes keep high text/link contrast for arbitrary hues. */
 tr[style*="background-color"], td[style*="background-color"], th[style*="background-color"],
 span[style*="background-color"], div[style*="background-color"], p[style*="background-color"] {
   background-image: linear-gradient(rgb(var(--veil-rgb) / var(--veil, 0.35)), rgb(var(--veil-rgb) / var(--veil, 0.35))) !important;
   color: var(--text);
 }
-tr[style*="background-color"] a, td[style*="background-color"] a, p[style*="background-color"] a { color: var(--link); }
-/* @dark-only: the light skin keeps Fossil's own ticket colors */
+table.report tr[style*="background-color"],
+table.report td[style*="background-color"],
+table.report th[style*="background-color"] {
+  background-image: linear-gradient(rgb(var(--veil-rgb) / var(--report-veil, 0.80)), rgb(var(--veil-rgb) / var(--report-veil, 0.80))) !important;
+}
+tr[style*="background-color"] a, td[style*="background-color"] a, p[style*="background-color"] a { color: var(--link-on-tint); }
+/* @dark-only: the light skin keeps Fossil's own ticket colors (softened by --report-veil) */
 /* Fossil's standard ticket status colors, mapped to tints instead of the generic overlay:
    active / review / fixed / tested / deferred / closed / key label */
 tr[style*="#f2dcdc" i], td[style*="#f2dcdc" i], th[style*="#f2dcdc" i] { background-image: none !important; background-color: rgb(var(--red-rgb) / 0.22) !important; }
@@ -516,10 +543,59 @@ tr[style*="#cfe8bd" i], td[style*="#cfe8bd" i], th[style*="#cfe8bd" i] { backgro
 tr[style*="#bde5d6" i], td[style*="#bde5d6" i], th[style*="#bde5d6" i] { background-image: none !important; background-color: rgb(var(--teal-rgb) / 0.20) !important; }
 tr[style*="#cacae5" i], td[style*="#cacae5" i], th[style*="#cacae5" i] { background-image: none !important; background-color: rgb(var(--violet-rgb) / 0.24) !important; }
 tr[style*="#c8c8c8" i], td[style*="#c8c8c8" i], th[style*="#c8c8c8" i] { background-image: none !important; background-color: rgb(var(--lift-rgb) / 0.05) !important; }
-tr[style*="#ffffff" i], td[style*="#ffffff" i], th[style*="#ffffff" i] { background-image: none !important; background-color: transparent !important; }
-table.report tr[style*="background-color"]:hover td { background-image: linear-gradient(rgb(var(--lift-rgb) / 0.05), rgb(var(--lift-rgb) / 0.05)) !important; }
-table.report td[style*="#ffffff" i], table.report tr[style*="#ffffff" i] td { color: var(--muted); }
+tr[style*="#ffffff" i], td[style*="#ffffff" i], th[style*="#ffffff" i],
+tr[style*=":white" i], td[style*=":white" i], th[style*=":white" i],
+tr[style*=": white" i], td[style*=": white" i], th[style*=": white" i],
+tr[style*="#fff;" i], td[style*="#fff;" i], th[style*="#fff;" i] {
+  background-image: none !important; background-color: transparent !important;
+}
+table.report td[style*="#ffffff" i], table.report tr[style*="#ffffff" i] td,
+table.report tr[style*=":white" i] td, table.report tr[style*=": white" i] td { color: var(--text); }
+/* User-authored HTML in wiki, docs, and forum posts often hard-codes light
+   backgrounds (e.g. style="background: #eee") or dark text. Veil arbitrary
+   inline backgrounds toward dark, and map common light neutrals straight to
+   --surface so text and links keep WCAG AA contrast. */
+:is(.markdown, .fossil-doc, body.wiki .content, body.doc .content, body.forum .content)
+  :is(div, p, span, section, aside, blockquote, table, tr, td, th)[style*="background"] {
+  background-image: linear-gradient(rgb(var(--veil-rgb) / var(--report-veil, 0.80)), rgb(var(--veil-rgb) / var(--report-veil, 0.80))) !important;
+  color: var(--text);
+}
+:is(.markdown, .fossil-doc, body.wiki .content, body.doc .content, body.forum .content)
+  :is(div, p, span, section, aside, blockquote, table, tr, td, th)[style*="background"] a {
+  color: var(--link-on-tint);
+}
+:is(.markdown, .fossil-doc, body.wiki .content, body.doc .content, body.forum .content)
+  :is([style*="#fff" i], [style*=":white" i], [style*=": white" i],
+      [style*="#eee" i], [style*="#ddd" i], [style*="#e0e0e0" i], [style*="#e8e8e8" i],
+      [style*="#f0f0f0" i], [style*="#f4f4f4" i], [style*="#f5f5f5" i], [style*="#f6f6f6" i],
+      [style*="#f7f7f7" i], [style*="#f8f8f8" i], [style*="#f9f9f9" i], [style*="#fafafa" i],
+      [style*="whitesmoke" i], [style*="lightgray" i], [style*="lightgrey" i],
+      [style*="ghostwhite" i], [style*="aliceblue" i], [style*="ivory" i], [style*="snow" i])[style*="background"] {
+  background-image: none !important;
+  background-color: var(--surface) !important;
+  color: var(--text);
+}
+:is(.markdown, .fossil-doc, body.wiki .content, body.doc .content, body.forum .content)
+  :is([style*="color:#000" i], [style*="color: #000" i], [style*="color:black" i], [style*="color: black" i]) {
+  color: var(--text) !important;
+}
 /* @end-dark-only */
+/* Floated callout boxes in wiki/doc HTML (e.g. Build Status sidebars) */
+:is(.markdown, .fossil-doc) div[style*="float:"][style*="background"] {
+  padding: 0.75em 1em;
+  margin: 0 0 1em 1.5em;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+:is(.markdown, .fossil-doc) div[style*="float:"][style*="background"] > :first-child,
+:is(.markdown, .fossil-doc) div[style*="float:"][style*="background"] > h2:first-of-type { margin-top: 0; }
+:is(.markdown, .fossil-doc) div[style*="float:"][style*="background"] > :last-child { margin-bottom: 0; }
+@media screen and (max-width: 600px) {
+  :is(.markdown, .fossil-doc) div[style*="float:"][style*="background"] {
+    float: none !important;
+    margin: 0 0 1em 0;
+  }
+}
 p[style*="border:1px solid"] { border-color: var(--border) !important; border-radius: 4px; padding: 0.6em 0.8em; }
 /* Pikchr: Fossil already draws white defaults because skin-detail is white-foreground; leave diagrams alone */
 
@@ -545,14 +621,34 @@ div.sideboxTitle { color: var(--title); font-weight: 600; }
 div.sidebox { background: var(--surface); border: 1px solid var(--border) !important; border-radius: 4px; margin: 0 0 1em 1.5em; padding: 0.75em; }
 .disabled { color: var(--red); }
 .modpending { color: var(--yellow); }
-.fossil-tooltip.help-buttonlet-content { background-color: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.fossil-tooltip.help-buttonlet-content {
+  background-color: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); border-style: solid;
+  border-radius: 8px; padding: 0.6rem 0.85rem;
+  box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / var(--popup-shadow));
+  line-height: 1.45; font-size: 0.88em;
+}
 .fossil-tooltip { background: var(--surface2) !important; color: var(--text) !important; border-color: var(--border) !important; }
 td.capsumRead { background: rgb(var(--green-rgb) / 0.15) !important; color: var(--green); }
 td.capsumWrite { background: rgb(var(--yellow-rgb) / 0.15) !important; color: var(--yellow); }
 td.capsumOff { background: rgb(var(--muted-rgb) / 0.1) !important; color: var(--muted); }
 table.login_out { margin: 1em 0; }
 td.login_out_label { color: var(--muted); padding: 0.4em 0.75em 0.4em 0; }
-.help-buttonlet { color: var(--link); cursor: pointer; }
+.help-buttonlet {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.35em; height: 1.35em; min-width: 1.35em; max-width: 1.35em;
+  min-height: 1.35em; max-height: 1.35em;
+  margin: 0 0 0 0.25rem; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg); background-image: none;
+  color: var(--muted); font-family: var(--font); font-size: 0.76em;
+  font-weight: 600; line-height: 1; cursor: pointer; flex-shrink: 0;
+}
+.help-buttonlet::before { content: "?"; }
+.help-buttonlet:hover {
+  color: var(--link); border-color: var(--link);
+  background: rgb(var(--link-rgb) / 0.12);
+}
 
 /* Status text Fossil colors pure red / blue / black */
 span.disabled, span.wikiError, span.loginError, span.tktError, span.brokenlink, span.thTrace,
@@ -571,21 +667,241 @@ table.numbered-lines td.line-numbers span.selected-line { color: var(--text) !im
 .fossil-toast-message.error, .fossil-toast-message.warning { background: var(--warn-bg) !important; color: var(--yellow) !important; border-color: var(--yellow) !important; }
 .fossil-toast-message.error { color: var(--red) !important; border-color: var(--red) !important; background: var(--err-bg) !important; }
 
-/* Wiki / file editor tabs */
-.tab-container .tab-bar { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--border); }
-.tab-container .tab-button {
-  padding: 0.4em 0.9em; border: 1px solid transparent; border-bottom: none; border-radius: 5px 5px 0 0;
-  background: transparent; color: var(--muted); font-family: var(--font); font-size: 0.95em; cursor: pointer; margin-bottom: -1px;
+/* Wiki / file editor workbench */
+body.wikiedit #wikiedit-tabs, body.fileedit #fileedit-tabs { margin: 0.75rem 0 1.25rem; }
+.tab-container > .tab-bar {
+  display: flex; flex-wrap: wrap; gap: 0.25rem;
+  border-bottom: 1px solid var(--border); padding: 0; margin: 0;
 }
-.tab-container .tab-button:hover { color: var(--text); background: var(--surface); }
-.tab-container .tab-button.selected { color: var(--text); background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); }
-#fossil-status-bar { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-family: var(--mono); font-size: 0.85em; padding: 0.4em 0.75em; margin: 0.5em 0; }
-.wikiedit-options, .fileedit-options { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5em; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 0.5em; }
-.wikiedit-options .input-with-label, .fileedit-options .input-with-label { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
-#wikiedit-tab-content textarea, #fileedit-tab-content textarea { min-height: 300px; width: 100%; }
-.tab-container fieldset { border: 1px solid var(--border); border-radius: 4px; }
-.tab-container fieldset legend { color: var(--muted); }
-button.wikiedit-content-reload, button.fileedit-content-reload { min-width: unset !important; max-width: unset !important; }
+.tab-container > .tab-bar > .tab-button {
+  display: inline-flex; align-items: center;
+  padding: 0.48rem 0.95rem; margin: 0 0 -1px 0;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent; color: var(--muted);
+  font-family: var(--font); font-size: 0.9em; font-weight: 500;
+  text-decoration: none; opacity: 1; cursor: pointer;
+}
+.tab-container > .tab-bar > .tab-button:hover {
+  color: var(--text); background: var(--surface);
+}
+.tab-container > .tab-bar > .tab-button.selected {
+  color: var(--text); font-weight: 600; background: var(--surface);
+  border-color: var(--border); border-style: solid;
+  border-bottom-color: var(--surface);
+  text-decoration: none; opacity: 1;
+}
+.tab-container > #fossil-status-bar, #fossil-status-bar {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--muted); font-family: var(--mono); font-size: 0.82em; line-height: 1.4;
+  min-height: 1.4em; padding: 0.45rem 0.75rem; margin: 0.65rem 0 0.55rem;
+}
+body.wikiedit #wikiedit-edit-status, body.fileedit #fileedit-edit-status {
+  background: var(--surface); border: 1px solid var(--border); border-bottom: 0;
+  border-radius: 8px 8px 0 0; padding: 0.6rem 0.95rem; margin: 0;
+  box-sizing: border-box; align-items: center; gap: 0.4rem 1rem;
+  font-family: var(--mono); font-size: 0.88em; color: var(--text);
+}
+body.wikiedit #wikiedit-edit-status > span.name,
+body.fileedit #fileedit-edit-status > span.name {
+  font-weight: 600; color: var(--title);
+}
+body.wikiedit #wikiedit-edit-status > span.links,
+body.fileedit #fileedit-edit-status > span.links {
+  gap: 0.35rem; font-family: var(--font); font-size: 0.92em;
+}
+body.wikiedit #wikiedit-edit-status span.links > a,
+body.fileedit #fileedit-edit-status span.links > * {
+  margin: 0; padding: 0.18rem 0.55rem;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--bg); color: var(--link);
+  text-decoration: none; font-weight: 500;
+}
+body.wikiedit #wikiedit-edit-status span.links > a:hover,
+body.fileedit #fileedit-edit-status span.links > a:hover {
+  background: var(--surface2); border-color: var(--muted);
+  color: var(--link-hover); text-decoration: none;
+}
+body.wikiedit #wikiedit-edit-status span.links > a::before,
+body.wikiedit #wikiedit-edit-status span.links > a::after,
+body.fileedit #fileedit-edit-status span.links > *::before,
+body.fileedit #fileedit-edit-status span.links > *::after { content: none; }
+.tab-container > .tabs {
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); padding: 0; margin: 0; overflow: hidden;
+}
+#wikiedit-edit-status + .tabs, #fileedit-edit-status + .tabs {
+  border-top-left-radius: 0; border-top-right-radius: 0;
+}
+.tab-container > .tabs > .tab-panel { padding: 0; margin: 0; }
+.tab-container .input-with-label {
+  border: 0; border-radius: 0; padding: 0; margin: 0;
+  display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap;
+}
+body.wikiedit .tab-container > .tabs > .tab-panel > .wikiedit-options,
+body.fileedit .tab-container > .tabs > .tab-panel > .fileedit-options {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+  gap: 0.55rem 0.9rem;
+  background: var(--surface); border: 0; border-bottom: 1px solid var(--border);
+  border-radius: 0; padding: 0.65rem 0.95rem; margin: 0;
+}
+body.wikiedit .wikiedit-options.flex-container.flex-row,
+body.fileedit .fileedit-options.flex-container.flex-row {
+  align-items: center; justify-content: flex-start;
+}
+body.wikiedit .tab-container > .tabs > .tab-panel > .wikiedit-options > .input-with-label,
+body.fileedit .tab-container > .tabs > .tab-panel > .fileedit-options > .input-with-label,
+body.wikiedit .tab-container > .tabs > .tab-panel > .wikiedit-options > button,
+body.wikiedit .tab-container > .tabs > .tab-panel > .wikiedit-options > input,
+body.fileedit .tab-container > .tabs > .tab-panel > .fileedit-options > button,
+body.fileedit .tab-container > .tabs > .tab-panel > .fileedit-options > input,
+body.wikiedit .wikiedit-options > div > *,
+body.fileedit .fileedit-options > div > * { margin: 0; }
+body.wikiedit .wikiedit-options label,
+body.fileedit .fileedit-options label {
+  color: var(--muted); font-size: 0.85em; font-weight: 500;
+}
+body.wikiedit .wikiedit-options select,
+body.fileedit .fileedit-options select {
+  font-size: 0.88em; padding: 0.36rem 1.9rem 0.36rem 0.65rem; border-radius: 6px;
+}
+body.wikiedit .wikiedit-options button,
+body.fileedit .fileedit-options button {
+  padding: 0.38rem 0.82rem; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  font-size: 0.88em; font-weight: 500; line-height: 1.3;
+}
+body.wikiedit .wikiedit-options button:hover,
+body.fileedit .fileedit-options button:hover {
+  background: var(--btn-hover); border-color: var(--muted);
+}
+body.wikiedit button.wikiedit-save,
+body.fileedit #fileedit-commit-button-wrapper button {
+  background: var(--link); border-color: var(--link);
+  color: var(--on-accent); font-weight: 600;
+}
+body.wikiedit button.wikiedit-save:hover,
+body.fileedit #fileedit-commit-button-wrapper button:hover {
+  background: var(--link-hover); border-color: var(--link-hover);
+}
+body.wikiedit button.wikiedit-save-close {
+  background: rgb(var(--link-rgb) / 0.14);
+  border-color: rgb(var(--link-rgb) / 0.45);
+  color: var(--link);
+}
+body.wikiedit button.wikiedit-save-close:hover {
+  background: rgb(var(--link-rgb) / 0.22); border-color: var(--link);
+}
+button.wikiedit-content-reload, button.fileedit-content-reload {
+  min-width: unset !important; max-width: unset !important;
+}
+body.wikiedit button.wikiedit-content-reload:hover,
+body.fileedit button.fileedit-content-reload:hover,
+body.wikiedit #wikiedit-stash-selector button:hover,
+body.fileedit #fileedit-stash-selector button:hover {
+  background: rgb(var(--red-rgb) / 0.12);
+  border-color: rgb(var(--red-rgb) / 0.55); color: var(--red);
+}
+body.wikiedit .wikiedit-options input[type=checkbox],
+body.fileedit .fileedit-options input[type=checkbox] {
+  accent-color: var(--link); cursor: pointer;
+}
+body.wikiedit #wikiedit-stash-selector, body.fileedit #fileedit-stash-selector {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0;
+  margin: 0; padding: 0.5rem 0.95rem;
+  border: 0; border-bottom: 1px solid var(--rule); border-radius: 0;
+  background: var(--bg); color: var(--muted); font-size: 0.85em;
+}
+body.wikiedit #wikiedit-stash-selector .help-buttonlet,
+body.fileedit #fileedit-stash-selector .help-buttonlet { margin-left: 0.4rem; }
+body.wikiedit #wikiedit-stash-selector select,
+body.fileedit #fileedit-stash-selector select {
+  flex: 1 1 16rem; min-width: 0; margin: 0 0.6rem;
+  font-family: var(--mono); font-size: 0.92em;
+  padding: 0.34rem 1.9rem 0.34rem 0.6rem; border-radius: 6px;
+}
+body.wikiedit #wikiedit-stash-selector button,
+body.fileedit #fileedit-stash-selector button {
+  padding: 0.34rem 0.75rem; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font-size: 0.95em; font-weight: 500;
+}
+body.wikiedit #wikiedit-tab-content textarea,
+body.fileedit #fileedit-tab-content textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 420px;
+  border: 0; border-radius: 0; margin: 0; padding: 0.9rem 1rem;
+  background: var(--input-bg); color: var(--text);
+  font-family: var(--mono); line-height: 1.55; resize: vertical;
+}
+body.wikiedit #wikiedit-tab-content textarea:focus,
+body.fileedit #fileedit-tab-content textarea:focus {
+  outline: none; box-shadow: inset 0 0 0 2px rgb(var(--link-rgb) / 0.45);
+}
+body.wikiedit #wikiedit-tab-preview-wrapper,
+body.fileedit #fileedit-tab-preview-wrapper { padding: 1rem 1.25rem; min-height: 240px; }
+body.wikiedit #wikiedit-tab-preview-wrapper > :first-child,
+body.fileedit #fileedit-tab-preview-wrapper > :first-child { margin-top: 0; }
+body.wikiedit #wikiedit-tab-diff-wrapper,
+body.fileedit #fileedit-tab-diff-wrapper { padding: 0.9rem 1rem; min-height: 200px; }
+body.wikiedit #wikiedit-tab-misc { padding: 1rem 1.25rem; }
+body.wikiedit #wikiedit-tab-misc h2, body.wikiedit #wikiedit-tab-misc h3 {
+  font-size: 1.1em; margin: 1.1rem 0 0.45rem;
+}
+body.wikiedit .WikiList, body.fileedit #fileedit-file-selector {
+  padding: 0.95rem 1rem; gap: 0.85rem; align-items: stretch;
+}
+.tab-container fieldset,
+body.wikiedit .WikiList fieldset,
+body.fileedit fieldset:not(.tab-wrapper) {
+  border: 1px solid var(--border); border-style: solid; border-radius: 8px;
+  background: var(--surface); padding: 0.75rem 0.9rem; margin: 0;
+  box-sizing: border-box;
+}
+body.wikiedit .WikiList > fieldset { width: 100%; }
+.tab-container fieldset legend,
+body.wikiedit .WikiList legend,
+body.fileedit fieldset > legend {
+  color: var(--muted); font-size: 0.8em; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.04em;
+  padding: 0 0.4rem; margin: 0;
+}
+body.wikiedit .WikiList .fieldset-wrapper { gap: 0.75rem; width: 100%; }
+body.wikiedit .WikiList .fieldset-wrapper > fieldset { flex: 1 1 14rem; }
+body.wikiedit .WikiList select,
+body.fileedit #fileedit-file-selector select {
+  font-size: 0.92em; font-family: var(--mono);
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--input-bg); color: var(--text); padding: 0.35rem;
+}
+body.wikiedit select:focus, body.fileedit select:focus { border: 1px solid var(--link); }
+body.wikiedit .WikiList select option,
+body.fileedit #fileedit-file-selector select option {
+  padding: 0.24rem 0.45rem; margin: 0; border-radius: 4px;
+}
+body.wikiedit .WikiList .new-page { max-width: none; gap: 0.5rem; align-items: stretch; }
+body.wikiedit .WikiList .new-page input { box-sizing: border-box; width: 100%; border-radius: 6px; }
+body.wikiedit .WikiList .new-page button {
+  align-self: flex-start; border-radius: 6px;
+  background: var(--link); border-color: var(--link);
+  color: var(--on-accent); font-weight: 600; font-size: 0.88em; padding: 0.4rem 0.85rem;
+}
+body.wikiedit .WikiList .new-page button:hover {
+  background: var(--link-hover); border-color: var(--link-hover);
+}
+body.wikiedit .WikiList fieldset.page-types-list > div { gap: 0.3rem; }
+body.wikiedit .WikiList fieldset.page-types-list > div > span { gap: 0.35rem; }
+body.wikiedit .WikiList label { margin: 0; font-size: 0.9em; color: var(--text); }
+body.wikiedit .WikiList input[type=checkbox] { accent-color: var(--link); }
+body.wikiedit span.mini-tip { color: var(--muted); font-size: 0.84em; line-height: 1.4; }
+body.wikiedit .WikiList > button {
+  align-self: flex-start; border-radius: 6px; font-size: 0.88em; padding: 0.42rem 0.9rem;
+}
+@media screen and (max-width: 600px) {
+  .tab-container > .tab-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tab-container > .tab-bar > .tab-button { flex-shrink: 0; white-space: nowrap; padding: 0.42rem 0.72rem; font-size: 0.86em; }
+  body.wikiedit #wikiedit-stash-selector select,
+  body.fileedit #fileedit-stash-selector select { flex-basis: 100%; width: 100%; margin: 0; }
+}
 
 /* Chat: Fossil sets inline pastel backgrounds per user */
 /* Each message keeps the user's color, which Fossil already picks for this
@@ -808,6 +1124,8 @@ input[type=file]::file-selector-button:hover { background: var(--btn-hover); bor
 /* Forum subjects may shrink below a long word on narrow screens. */
 @media screen and (max-width: 600px) {
   body.forum td.subject { overflow-wrap: anywhere; }
+  .title h1, .title .project-name { font-size: 1.15em; }
+  .title > .page-title { font-size: 0.96em; }
 }
 
 /* Long hashes in titles and headings wrap instead of widening the page */
@@ -1050,3 +1368,25 @@ body.chat .message-widget-content hr {
   color: inherit;
   border-top-color: color-mix(in srgb, currentColor 50%, transparent);
 }
+body.chat .message-widget-content iframe {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Adjacent ticket routes: unboxed /tkthistory pre blocks and carded /attachlist */
+body.cpage-tkthistory ol.tkt-changes blockquote {
+  border: 0 !important; padding: 0 !important; margin: 0.35rem 0 !important;
+  background: transparent !important;
+}
+body.cpage-attachlist .content > ol {
+  list-style: none !important; padding: 0; margin: 0.75rem 0;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); overflow: hidden;
+}
+body.cpage-attachlist .content > ol > li {
+  list-style: none !important; padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--rule); line-height: 1.5; font-size: 0.92em;
+}
+body.cpage-attachlist .content > ol > li:last-child { border-bottom: 0; }
+body.cpage-attachlist .content > ol > li:hover { background: var(--surface); }
