@@ -317,6 +317,28 @@ int content_get(int rid, Blob *pBlob){
 }
 
 /*
+** Return true if the file zFilename has the same content as artifact
+** rid.  An update or merge that is interrupted after it writes a file
+** leaves the file in place, unmanaged, and the update or merge that
+** follows does not need to back it up.
+*/
+int content_same_as_file(int rid, const char *zFilename){
+  Blob disk;
+  Blob artifact;
+  int same = 0;
+  if( !file_isfile(zFilename, RepoFILE) ) return 0;
+  blob_zero(&disk);
+  blob_zero(&artifact);
+  if( blob_read_from_file(&disk, zFilename, RepoFILE)>=0
+   && content_get(rid, &artifact) ){
+    same = blob_compare(&disk, &artifact)==0;
+  }
+  blob_reset(&disk);
+  blob_reset(&artifact);
+  return same;
+}
+
+/*
 ** COMMAND: artifact*
 **
 ** Usage: %fossil artifact ARTIFACT-ID ?OUTPUT-FILENAME? ?OPTIONS?

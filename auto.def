@@ -502,12 +502,22 @@ proc handle-with-openssl {} {
       set found [check-for-openssl "openssl in source tree" "$cflags $ldflags" $ssllibs]
     } else {
       if {$ssldirs in {auto ""}} {
-        catch {
-          # TODO?: use autosetup's pkg-config support
-          set cflags [exec pkg-config openssl --cflags-only-I]
-          set ldflags [exec pkg-config openssl --libs-only-L]
-          set found [check-for-openssl "ssl via pkg-config" "$cflags $ldflags"]
-        } msg
+        if {[string match *-netbsd* [get-define host]]} {
+          # Prefer NetBSD's base OpenSSL when it works. pkg-config is
+          # from pkgsrc and selects the separately-installed OpenSSL.
+          set cflags ""
+          set ldflags ""
+          set found [check-for-openssl "NetBSD base OpenSSL"]
+        }
+        if {!$found} {
+          catch {
+            # TODO?: use autosetup's pkg-config support
+            set cflags [exec pkg-config openssl --cflags-only-I]
+            set ldflags [exec pkg-config openssl --libs-only-L]
+            set found [check-for-openssl "ssl via pkg-config" \
+                         "$cflags $ldflags"]
+          } msg
+        }
         if {!$found} {
           set ssldirs "{} /usr/sfw /usr/local/ssl /usr/lib/ssl /usr/ssl \
                              /usr/pkg /usr/local /usr /usr/local/opt/openssl \

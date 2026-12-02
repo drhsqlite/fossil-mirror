@@ -24,13 +24,19 @@
 # there, and check what the user would find.  Each check is reported
 # once, with the stop points where it failed.
 #
+# With -assurance stress the tests stop a command at every stop point.
+# With -assurance ci they stop it at every stop point of a power loss,
+# and at a sample of the stop points of a killed process, which
+# pl_sample chooses.
+#
 # The tests run for a repository in DELETE mode, Fossil's default, and in
 # WAL mode, except the clones, which make a repository in DELETE mode.
 # With a WAL repository, SQLite commits the repository and the check-out
 # database one after the other, so an interrupted command can leave the
 # check-out database one check-in behind the repository, which "fossil
-# update" repairs, or ahead of it, where the check-out can't be used
-# until its database is deleted and it is opened again.
+# update" repairs.  A check fails if the check-out database is left
+# ahead of the repository, where the check-out can't be used until its
+# database is deleted and it is opened again.
 #
 
 require_no_open_checkout
@@ -427,11 +433,9 @@ set plResults [dict create]
 # Checks that the repository and check-out databases of WORK/run pass
 # PRAGMA integrity_check, that the check-out database does not record a
 # check-in missing from the repository, and that "fossil status" works.
-# Returns 1 when "fossil status" works.  CONSTRAINTS apply to the check
-# that the check-out is not ahead of the repository, and to "fossil
-# status" where it is ahead.
+# Returns 1 when "fossil status" works.
 #
-proc pl_check_databases {work {constraints ""}} {
+proc pl_check_databases {work} {
   set run [file join $work run]
   set ck [file join $run ck]
   set found [split [pl_sql [file join $run r.fossil] \
@@ -440,34 +444,20 @@ proc pl_check_databases {work {constraints ""}} {
          (SELECT 0+value FROM ck.vvar WHERE name='checkout');\
        PRAGMA main.integrity_check; PRAGMA ck.integrity_check"] \n]
   pl_expect integrity [lrange $found 1 end] {ok ok}
-  set ahead [expr {[lindex $found 0] != 1}]
-  pl_expect not-ahead [lindex $found 0] 1 $constraints
+  pl_expect not-ahead [lindex $found 0] 1
   set r [pl_fossil $ck status]
-  pl_expect status [lindex $r 0] 0 [expr {$ahead ? $constraints : ""}]
+  pl_expect status [lindex $r 0] 0
   return [expr {[lindex $r 0] == 0}]
 }
 
 # Checks that repository REPO has the artifacts and check-ins of
-# repository WANTED.  CONSTRAINTS apply to the check of the check-ins
-# where REPO has none.
+# repository WANTED.
 #
-proc pl_expect_artifacts {repo wanted {constraints ""}} {
+proc pl_expect_artifacts {repo wanted} {
   lassign [pl_content $repo] artifacts checkins
   lassign [pl_content $wanted] wantedArtifacts wantedCheckins
-  if {$checkins ne "check-ins|"} {set constraints ""}
   pl_expect artifacts $artifacts $wantedArtifacts
-  pl_expect checkins $checkins $wantedCheckins $constraints
-}
-
-# Returns "knownBug" for a WAL repository stopped by a power loss, which
-# is where a stopped commit can leave a check-out that cannot be used, and
-# "" otherwise.  A power loss just after the check-out database commits
-# loses the repository's unsynced commit, which leaves the check-out
-# ahead of the repository.
-#
-proc pl_wal_commit_bug {} {
-  set lost [expr {$::plJournal eq "wal" && $::plMode eq "power"}]
-  return [expr {$lost ? "knownBug" : ""}]
+  pl_expect checkins $checkins $wantedCheckins
 }
 
 # Finishes the check-in that a stopped commit was making, as the user
@@ -489,7 +479,7 @@ proc pl_finish_commit {ck} {
 #
 proc pl_check_commit {work} {
   set ck [file join $work run ck]
-  if {![pl_check_databases $work [pl_wal_commit_bug]]} return
+  if {![pl_check_databases $work]} return
   pl_finish_commit $ck
   pl_expect checkin-count [pl_checkins [file join $work run r.fossil]] 3
   pl_expect tip-files [lindex [pl_fossil $ck ls -r tip] 1] \
@@ -502,13 +492,9 @@ proc pl_check_commit {work} {
 #
 proc pl_check_commit_merge {work} {
   set ck [file join $work run ck]
-  if {![pl_check_databases $work [pl_wal_commit_bug]]} return
-  # Where the repository has the merge check-in and the check-out lacks
-  # it, "fossil update" leaves the merge pending, and the next commit
-  # checks in the same merge again.
-  set remerged [regexp {^MERGED_WITH \S+$} [pl_finish_commit $ck]]
-  pl_expect checkin-count [pl_checkins [file join $work run r.fossil]] 5 \
-      [expr {$remerged ? "knownBug" : ""}]
+  if {![pl_check_databases $work]} return
+  pl_finish_commit $ck
+  pl_expect checkin-count [pl_checkins [file join $work run r.fossil]] 5
   pl_expect parents [pl_tip_parents [file join $work run r.fossil]] 2
   pl_expect content \
       [lindex [pl_fossil $ck cat a.txt -r tip] 1]/[lindex \
@@ -517,12 +503,12 @@ proc pl_check_commit_merge {work} {
 
 # Checks the files in check-out CK against the list EXPECTED.  A command
 # that follows an interrupted one finds the files that the interrupted
-# command wrote, and backs each one up as NAME-original.  That is a known
-# bug, which has its own check.
+# command wrote, and must not back them up as NAME-original, which has
+# its own check.
 #
 proc pl_expect_files {ck expected} {
   set files [lsort [glob -nocomplain -tails -directory $ck *]]
-  pl_expect backups [lsearch -all -inline -glob $files *-original] {} knownBug
+  pl_expect backups [lsearch -all -inline -glob $files *-original] {}
   pl_expect files [lsearch -all -inline -not -glob $files *-original] $expected
 }
 
@@ -608,17 +594,14 @@ proc pl_read {file} {
 }
 
 # Checks that the user's edit to a.txt is in the file, or that "fossil
-# undo" puts it back.  CONSTRAINTS apply where a.txt is left with the
-# content of the check-in.
+# undo" puts it back.
 #
-proc pl_check_edit_kept {ck {constraints ""}} {
+proc pl_check_edit_kept {ck} {
   set edit "one\ntwo\nthree\nlocal\n"
   if {[pl_read [file join $ck a.txt]] ne $edit} {
     pl_fossil $ck undo
   }
-  set found [pl_read [file join $ck a.txt]]
-  if {$found ne "one\ntwo\nthree\n"} {set constraints ""}
-  pl_expect edit $found $edit $constraints
+  pl_expect edit [pl_read [file join $ck a.txt]] $edit
 }
 
 # The databases are usable, and the edit is in a.txt or "fossil undo"
@@ -626,9 +609,7 @@ proc pl_check_edit_kept {ck {constraints ""}} {
 #
 proc pl_check_revert {work} {
   if {![pl_check_databases $work]} return
-  # A revert overwrites the files before it commits their undo
-  # information, so an interrupted revert loses the user's edits.
-  pl_check_edit_kept [file join $work run ck] knownBug
+  pl_check_edit_kept [file join $work run ck]
 }
 
 # The databases are usable, and the edit is in a.txt or "fossil undo"
@@ -654,10 +635,9 @@ proc pl_check_open {work} {
     pl_fossil $ck update
   } else {
     # An open interrupted before it records the name of the repository
-    # leaves a check-out database that every command rejects.
-    lassign [pl_fossil $ck open ../r.fossil] status output
-    set unnamed [string match "*unable to find the name of a repo*" $output]
-    pl_expect open $status 0 [expr {$unnamed ? "knownBug" : ""}]
+    # leaves a check-out database that "fossil open" replaces.
+    set status [lindex [pl_fossil $ck open ../r.fossil] 0]
+    pl_expect open $status 0
     if {$status != 0} return
   }
   pl_expect_files $ck {a.txt b.txt c.txt}
@@ -677,8 +657,6 @@ proc pl_check_rebuild {work} {
 
 # The new repository is missing, or fossil refuses to use it, or it has
 # every public artifact and check-in of the original and no private one.
-# An interrupted clone over a file: URL can leave the private content of
-# the original, and one over HTTP a repository without its check-ins.
 #
 proc pl_check_clone {work} {
   set clone [file join $work run c.fossil]
@@ -690,14 +668,39 @@ proc pl_check_clone {work} {
   set found [split [pl_sql $clone "SELECT count(*) FROM private;\
                                    PRAGMA integrity_check"] \n]
   pl_expect integrity [lrange $found 1 end] ok
-  set http [expr {$::plTest eq "clone-http"}]
-  pl_expect private [lindex $found 0] 0 [expr {$http ? "" : "knownBug"}]
-  pl_expect_artifacts $clone $source [expr {$http ? "knownBug" : ""}]
+  pl_expect private [lindex $found 0] 0
+  pl_expect_artifacts $clone $source
+}
+
+# Returns the stop points in POINTS that the tests stop a command at in
+# mode MODE.  With -assurance stress, and in power mode, that is all of
+# them.  With -assurance ci in kill mode it is the last of each run of
+# consecutive stop points on one file.  A killed process has a stop point
+# at every write, and most of them are successive writes to one database
+# or journal.  The last of a run is kept and not the first, because one
+# known bug shows only when the whole run has been written.
+#
+proc pl_sample {points mode} {
+  if {[test_assurance] eq "stress" || $mode eq "power"} {
+    return $points
+  }
+  set kept {}
+  set count [llength $points]
+  for {set i 0} {$i < $count} {incr i} {
+    set next [expr {$i+1}]
+    set file [regsub -- {-mj[0-9A-F]+$} [lindex $points $i 2] -mj]
+    set nextFile [regsub -- {-mj[0-9A-F]+$} [lindex $points $next 2] -mj]
+    if {$next == $count || $file ne $nextFile} {
+      lappend kept [lindex $points $i]
+    }
+  }
+  return $kept
 }
 
 # Runs TEST for a repository in journal mode JOURNAL, from the template
-# TEMPLATE, uninterrupted and then stopped at each stop point in each
-# mode, and reports each check of the procedure CHECK once for each mode.
+# TEMPLATE, uninterrupted and then stopped at each stop point that
+# pl_sample returns in each mode, and reports each check of the procedure
+# CHECK once for each mode.
 # The command CMD runs in directory DIR of the copy of the template.  In
 # CMD, SOURCE stands for WORK/source.fossil and PORT for the port of a
 # server of it, which is started for a CMD that has PORT in it.
@@ -724,7 +727,10 @@ proc pl_test {test journal template dir check cmd} {
       test $::plName-points {[llength $points] > 0}
       set ::plPoint none
       $check $work
-      foreach point $points {
+      set sample [pl_sample $points $mode]
+      protOut "$test: stopping at [llength $sample] of [llength $points]\
+$mode stop points"
+      foreach point $sample {
         set at [lindex $point 0]
         set stopped [pl_run $work $dir $cmd $at $mode]
         protOut "$test stop point $at: [lrange $point 1 end]"
@@ -748,11 +754,11 @@ if {[pl_run [file join $workDir probe] . {new r.fossil} 0 power] eq ""} {
   test_skip "LD_PRELOAD of powerloss.so has no effect on fossil,\
 which may be statically linked"
 }
+test_long_running
 
 set env(FOSSIL_USER) tester
 # Each row is a test, its template, the directory the command runs in, its
-# check procedure, the journal modes it runs for, and the command.  The
-# check procedures mark the known bugs.
+# check procedure, the journal modes it runs for, and the command.
 #
 foreach {test template dir check journals cmd} {
   commit       commit       ck pl_check_commit       {delete wal}

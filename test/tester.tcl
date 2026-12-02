@@ -138,12 +138,23 @@ if {[llength $argv]==0} {
 
 # start protocol
 #
+# A -quiet run also writes a log, fossil-test-PID.log in the temporary
+# directory, where PID is the process ID of the run.  quietLog is the
+# open log, and quietLogName is its path.
+#
+set quietLog ""
 proc protInit {cmd} {
   if {$::PROT} {
     set out [open [file join $::testrundir prot] w]
     fconfigure $out -translation platform
     puts $out "starting tests with: $cmd"
     close $out
+  }
+  if {$::QUIET} {
+    set ::quietLogName [file join $::tempPath fossil-test-[pid].log]
+    set ::quietLog [open $::quietLogName w]
+    fconfigure $::quietLog -encoding utf-8 -buffering line
+    puts $::quietLog "starting tests with: $cmd"
   }
 }
 
@@ -158,6 +169,20 @@ proc protOut {msg {noQuiet 0}} {
     fconfigure $out -translation platform
     puts $out $msg
     close $out
+  }
+  if {$::quietLog ne ""} {
+    puts $::quietLog $msg
+  }
+}
+
+# Write MSG, a detail such as the output of a command: with -verbose as
+# protOut does, and otherwise to the log of a -quiet run alone.
+#
+proc protDetail {msg} {
+  if {$::VERBOSE} {
+    protOut $msg
+  } elseif {$::quietLog ne ""} {
+    puts $::quietLog $msg
   }
 }
 
@@ -209,9 +234,12 @@ proc fossil {args} {
 # command succeeded and did not write anything to standard error,
 # and 1 otherwise.
 #
-# A command that exits with the wrong status gets an ERROR line.
-# Where that status is a known bug, -knownBug among the arguments
-# limits the ERROR line to -strict runs.
+# A command that fails without -expectError among the arguments gets an
+# ERROR line, and a command that succeeds with -expectError gets an
+# UNEXPECTED SUCCESS line.  The line has the test file and the command,
+# and the output of the command follows it.  Where that status is a
+# known bug, -knownBug among the arguments limits these lines to -strict
+# runs.
 #
 proc fossil_maybe_answer {answer args} {
   global fossilexe
@@ -263,9 +291,14 @@ proc fossil_maybe_answer {answer args} {
   set CODE $rc
   set wrongStatus [expr {($rc != 0) != $expectError}]
   if {$wrongStatus && (!$knownBug || $::STRICT)} {
-    protOut "ERROR ($rc): $result" 1
-  } elseif {$::VERBOSE} {
-    protOut "RESULT ($rc): $result"
+    set what [expr {$rc ? "ERROR ($rc)" : "UNEXPECTED SUCCESS"}]
+    set where [expr {[info exists ::testfile] ? " in $::testfile" : ""}]
+    protOut "$what$where: $LASTCMD" 1
+    foreach line [split $result \n] {
+      protOut "  $line" 1
+    }
+  } else {
+    protDetail "RESULT ($rc): $result"
   }
   set RESULT $result
 }
@@ -316,9 +349,7 @@ proc fossil_raw {args} {
   } else {
     set CODE [fossil_raw_status $pipe]
   }
-  if {$::VERBOSE} {
-    protOut "RESULT ($CODE): $RESULT"
-  }
+  protDetail "RESULT ($CODE): $RESULT"
 }
 
 # Adds what fossil has written on PIPE to RESULT, and ends the wait in
@@ -528,7 +559,9 @@ proc get_source_dir {} {
 }
 
 # Returns a dictionary of the settings defined in the source files, with
-# the setting name as key and a list {VERSIONABLE CONDITIONAL} as value.
+# the setting name as key and a list {VERSIONABLE CONDITIONAL KINDS} as
+# value.  KINDS is the sorted list of the setting's FLAGS, without
+# "width" and "default" and without the "=VALUE" of any flag.
 #
 # A setting is defined by a "** SETTING: NAME ?FLAGS?" comment, which
 # tools/mkindex.c reads to build the table of settings compiled into
@@ -555,8 +588,16 @@ proc get_source_settings {} {
                     dummy name flags]} {
         set flags [regexp -all -inline {\S+} $flags]
         set versionable [expr {"versionable" in $flags}]
+        set kinds [list]
+        foreach flag $flags {
+          set kind [lindex [split $flag =] 0]
+          if {$kind ni {width default}} {
+            lappend kinds $kind
+          }
+        }
+        set kinds [lsort -unique $kinds]
         dict incr count $name
-        dict set result $name [list $versionable $inIf]
+        dict set result $name [list $versionable $inIf $kinds]
       }
     }
   }
@@ -565,8 +606,27 @@ proc get_source_settings {} {
   }
   dict for {name n} $count {
     if {$n > 1} {
-      dict set result $name [list [lindex [dict get $result $name] 0] 0]
+      lassign [dict get $result $name] versionable inIf kinds
+      dict set result $name [list $versionable 0 $kinds]
     }
+  }
+  return $result
+}
+
+# Returns each setting in NAMES that is the first in NAMES to have its
+# value of KINDS, where get_source_settings returns the KINDS of each
+# setting.  The "settings" and "unset"
+# commands run the same code for two settings that have the same KINDS.
+#
+proc get_sample_settings {names} {
+  set source [get_source_settings]
+  set seen [dict create]
+  set result [list]
+  foreach name $names {
+    set kinds [lindex [dict get $source $name] 2]
+    if {[dict exists $seen $kinds]} continue
+    dict set seen $kinds 1
+    lappend result $name
   }
   return $result
 }
@@ -749,10 +809,8 @@ proc same_file {a b} {
   if {$x == $y} {
     return 1
   } else {
-    if {$::VERBOSE} {
-      protOut "NOT_SAME_FILE($a): \{\n$x\n\}"
-      protOut "NOT_SAME_FILE($b): \{\n$y\n\}"
-    }
+    protDetail "NOT_SAME_FILE($a): \{\n$x\n\}"
+    protDetail "NOT_SAME_FILE($b): \{\n$y\n\}"
     return 0
   }
 }
@@ -827,25 +885,32 @@ proc test_skip {reason} {
   return -code return
 }
 
+# Print that the current test file starts tests that take minutes at
+# the current -assurance level.  The line is printed under -quiet too,
+# where the run would otherwise print nothing until those tests end.
+#
+proc test_long_running {} {
+  protOut "***** $::testfile: starting long-running tests..." 1
+}
+
 # Record that some tests of the current test file are skipped because
 # of REASON, which says which tests.  The final summary reports REASON
 # beside the file name, and the test file continues.
 #
 # A REASON that has "-assurance" in it says that the tests need a higher
 # assurance level.  The final summary counts on one line the test files
-# that give such a REASON, and -quiet leaves out their SKIPPED lines.
+# that give such a REASON.  -quiet leaves out the SKIPPED line.
 #
 proc test_skip_part {reason} {
   global skipped_tests level_limited_tests testfile
+  protOut "SKIPPED $testfile: $reason"
   if {[string first "-assurance" $reason] >= 0} {
     if {$testfile ni $level_limited_tests} {
       lappend level_limited_tests $testfile
     }
-    protOut "SKIPPED $testfile: $reason"
     return
   }
   lappend skipped_tests [list $testfile $reason]
-  protOut "SKIPPED $testfile: $reason" 1
 }
 
 # Record test NAME as failed because of REASON, then stop the current
@@ -919,6 +984,20 @@ proc set_home_to_elsewhere {} {
   set ::env(FOSSIL_HOME) $::tempHomePath
 }
 
+# Turns the backoffice off in REPOSITORY, if that is a repository file.
+# After a reply to a web request, fossil can leave a detached process
+# that writes the repository up to a minute later, which a later test
+# or the removal of the test directory can run into.  test_setup and
+# test_start_server call this.  A test that serves requests from any
+# other repository with "fossil cgi", or with "fossil http" without
+# --in, has to call it too.
+#
+proc test_backoffice_off {repository} {
+  if {[file isfile $repository]} {
+    exec $::fossilexe settings backoffice-disable 1 -R $repository
+  }
+}
+
 #
 # Create and open a new Fossil repository and clean the checkout
 #
@@ -942,6 +1021,7 @@ please set TMPDIR or TEMP variable in environment, error: $error"
     exec $::fossilexe new $filename
     exec $::fossilexe open $filename
     exec $::fossilexe set mtime-changes off
+    test_backoffice_off $filename
   }
   return $repoPath
 }
@@ -996,7 +1076,7 @@ proc fs_classify {} {
       normalization $norm \
       sharp_s $sharp]
   protOut "***** filesystem type:\
-ascii_case=$ascii normalization=$norm sharp_s=$sharp" 1
+ascii_case=$ascii normalization=$norm sharp_s=$sharp"
 }
 
 # This procedure only returns non-zero if the Tcl integration feature was
@@ -1193,10 +1273,12 @@ proc test_location {} {
 # Count test NAME as passed if OK is true, and as failed otherwise.
 # For a failure that is not a known bug, write each line of DETAIL
 # after the failure line.  A known bug is reported with the place in
-# its test file from test_location.
+# its test file from test_location; -quiet leaves that line out, and
+# the final summary lists the test.  DETAIL of a known bug is written
+# with protDetail.
 #
 proc test_report {name ok constraints detail} {
-  global bad_test ignored_test test_count
+  global bad_test ignored_test ignored_by_file test_count
   incr test_count
   set knownBug [expr {"knownBug" in $constraints}]
   if {$ok} {
@@ -1207,8 +1289,12 @@ proc test_report {name ok constraints detail} {
     }
   } else {
     if {$knownBug && !$::STRICT} {
-      protOut "test $name FAILED (knownBug)! [test_location]" 1
+      protOut "test $name FAILED (knownBug)! [test_location]"
+      foreach line $detail {
+        protDetail "  $line"
+      }
       lappend ignored_test $name
+      dict incr ignored_by_file $::testfile
     } else {
       protOut "test $name FAILED!" 1
       foreach line $detail {
@@ -1281,6 +1367,7 @@ proc test_match {name actual pattern {constraints ""}} {
 }
 set bad_test {}
 set ignored_test {}
+set ignored_by_file [dict create]
 set skipped_tests {}
 set level_limited_tests {}
 
@@ -1407,6 +1494,7 @@ proc loopback_available {} {
 # options for "fossil server".
 proc test_start_server { repository {varName ""} args } {
   global fossilexe tempPath
+  test_backoffice_off $repository
   set command [list exec $fossilexe server --localhost]
   if {[string length $varName] > 0} {
     upvar 1 $varName stopArg
@@ -1649,14 +1737,23 @@ if {$nErr>0 || !$::QUIET} {
   protOut "***** Final results: $nErr errors out of $test_count tests" 1
 }
 if {$nErr>0} {
-  protOut "***** Considered failures: $bad_test" 1
+  protOut "***** Failures:" 1
+  foreach name $bad_test {
+    protOut "*****   $name" 1
+  }
 }
 set nIgnored [llength $ignored_test]
 if {$nIgnored>0 || !$::QUIET} {
   protOut "***** Ignored results: $nIgnored ignored errors out of\
       $test_count tests" 1
 }
-if {$nIgnored>0} {
+if {$nIgnored>0 && $::QUIET} {
+  set counts [list]
+  dict for {file count} $ignored_by_file {
+    lappend counts "$file $count"
+  }
+  protOut "***** Ignored failures: [join $counts {, }]" 1
+} elseif {$nIgnored>0} {
   protOut "***** Ignored failures: $ignored_test" 1
 }
 set nSkipped [llength $skipped_tests]
@@ -1674,6 +1771,9 @@ set nLimited [llength $level_limited_tests]
 if {$nLimited>0} {
   set files [expr {$nLimited==1 ? "test file" : "test files"}]
   protOut "***** Limited by -assurance $::ASSURANCE: $nLimited $files" 1
+}
+if {$::QUIET} {
+  protOut "***** Full output of this run: $quietLogName" 1
 }
 if {[llength $bad_test]>0} {
   printElapsedTime

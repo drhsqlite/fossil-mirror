@@ -640,7 +640,6 @@ fossil sql "UPDATE user SET login='nobody' WHERE login='nobody-saved'"
 # user when the "remote_user_ok" setting is on, and is ignored when it is
 # off.
 
-fossil settings backoffice-disable 1
 write_file login.ctl "repository: [file nativename $loginRepo]\n"
 proc login_cgi {user} {
   set vars [list REQUEST_METHOD GET SCRIPT_NAME "" PATH_INFO /test-env \

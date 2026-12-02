@@ -43,6 +43,83 @@
        in favor of plain <tt>docker build</tt>. Also tested with Podman 6.
   <li> Enhance the "uv export" subcommand to make it easier to bulk export
        unversioned files.
+  <li> Forum enhancements:<ol type="a">
+      <li> Forum threads may have a status.  The new
+           "[/help/forum-statuses|forum-statuses]" setting, editable on
+           the /setup_forum page, defines the allowed statuses and
+           optionally a background color for each.  Statuses can be set
+           from the thread view or the post editor, and are shown and
+           filterable (status=) on /forum and on /timeline.
+      <li> New "fossil forum new" command for creating a thread from the
+           command line.
+      <li> New "forum-max-title" setting limits the length of thread titles.
+      <li> Forum searches can be restricted to subject lines.
+      <li> New "Forum Threads" category under /reports, and a thread=HASH
+           query parameter on /timeline to show a single thread, including
+           tag changes such as close and status.
+      </ol>
+  <li> Timeline and report enhancements:<ol type="a">
+      <li> New "By Day" format for /reports, and improvements to the
+           "By Week" format and the yw= parameter to /timeline.
+      <li> The "ubg" query parameter to /timeline now colors every entry that
+           has a user, not just check-ins.  The new "statusbg" parameter
+           colors forum threads by status.
+      <li> New experimental "hide-by-user" setting hides check-ins from
+           selected users.
+      <li> The "timeline" command gains an option equivalent to the
+           "timeline-truncate-at-blank" setting.
+      <li> Improved handling of from=/ft= and d=/ft= on /timeline.
+      <li> New "remote-permalink" setting makes the "Permalink" link on the
+           "bisect" timeline refer to the most recently synced remote.
+      </ol>
+  <li> Security hardening, much of it from an audit by Dan Mestas:<ol type="a">
+      <li> Harden delta, blob, manifest, markdown, wiki-markup, and TH1
+           processing against malformed input, integer overflow, and
+           out-of-bounds reads.
+      <li> A client no longer accepts unsolicited "file", "cfile", "igot",
+           or "uv" cards in sync replies, and malformed or short sync
+           replies are errors.
+      <li> Stricter URL and HTTP header parsing.  Better quoting of
+           arguments passed to ssh and other external programs.
+      <li> Several pages now require Read permission for the artifacts they
+           list (/ambiguous, cluster pages on /info).
+      <li> New defaults: "vuln-report" is now "block",
+           "forbid-delta-manifests" is on, and "auto-shun" is off.
+      <li> The "clone" capability ("g") implies the ability to pull.
+           Setting "robot-restrict" to "*" still allows pulls.  The
+           "auto-hyperlink" setting also honors the "fossil-client-ok"
+           cookie.
+      </ol>
+  <li> Case-insensitive file systems: with "case-sensitive" off, Fossil now
+       folds Unicode case when searching and refuses to open, update, add,
+       or commit file names that differ only in case.
+  <li> Sync and network:<ol type="a">
+      <li> Sync errors produce a warning at the end of the operation, and
+           failed pull, push, and sync commands exit with a non-zero status.
+      <li> HTTP reads and writes use timeouts and non-blocking I/O, avoiding
+           hangs during clone and sync.
+      <li> Larger default SQLite page cache and content cache.
+      <li> "fossil ui --page" works when the target is a remote.
+      </ol>
+  <li> Skins and UI:<ol type="a">
+      <li> New "Refined Dark" and "Refined Light" skins.
+      <li> Accordion panels are replaced by HTML DETAILS elements.
+      <li> Fixes to the Blitz skin buttons.
+      </ol>
+  <li> Other command-line improvements:<ol type="a">
+      <li> "fossil ci" has new --wiki/-w and --wiki-mimetype/-wm options for
+           attaching a wiki page to a check-in.
+      <li> "fossil merge-info" gains -v/--verbose.
+      <li> "fossil whatis" understands ticket IDs, and there is a new
+           whatis() SQL function.
+      <li> "fossil tag add/cancel/ls" has a new --root option.
+      <li> Several fixes to stash, undo after a multi-version merge,
+           "diff --branch", "purge", "import", and "git export".
+      </ol>
+  <li> Updated the built-in SQLite (3.53), zlib (1.4), and Pikchr.  The
+       "current_checkin" TH1 variable is available in skins, and TH1
+       commands are allowed in ad-units.
+  <li> New test-suite framework with many new tests.
 </ol>
 
 <h2 id='v2_28'>Changes for version 2.28 (2026-03-11)</h2><ol>

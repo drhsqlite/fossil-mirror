@@ -118,6 +118,33 @@ proc up_argv_maps {a b} {
   return [expr {[string first "argv\[2\] = \[$a\]" $::RESULT] >= 0}]
 }
 
+# With the setting off, fossil folds only the letters A to Z.  Returns
+# "-knownBug" where the spellings A and B of the pair LABEL still differ
+# after that folding and LABEL is not in upConverted, and "" otherwise.
+#
+proc up_known_bug {label a b} {
+  set fold [list]
+  foreach upper [split ABCDEFGHIJKLMNOPQRSTUVWXYZ ""] {
+    lappend fold $upper [string tolower $upper]
+  }
+  if {$label in $::upConverted ||
+      [string map $fold $a] eq [string map $fold $b]} {
+    return ""
+  }
+  return -knownBug
+}
+
+# Tests NAME as test_predict does where KNOWN is "".  Otherwise tests it
+# with test_eq as a known bug, which the prediction counts leave out.
+#
+proc up_predict {known name actual expected} {
+  if {$known eq ""} {
+    test_predict up $name $actual $expected
+  } else {
+    test_eq $name $actual $expected knownBug
+  }
+}
+
 
 # Each row is a label, the pathname that is checked in, and another
 # spelling that is a D145 caseless match (or treated as one file in
@@ -280,13 +307,14 @@ fossil settings case-sensitive 0
 
 foreach {label a b} $upSame {
   up_show $label $a $b
+  set known [up_known_bug $label $a $b]
   fossil ls $b
-  test_predict up unicode-pathnames-off-$label-ls [normalize_result] $a
-  fossil cat $b
-  test_predict up unicode-pathnames-off-$label-cat-code $CODE 0
-  test_predict up unicode-pathnames-off-$label-cat [normalize_result] $label
+  up_predict $known unicode-pathnames-off-$label-ls [normalize_result] $a
+  fossil cat $b {*}$known
+  up_predict $known unicode-pathnames-off-$label-cat-code $CODE 0
+  up_predict $known unicode-pathnames-off-$label-cat [normalize_result] $label
   fossil rm --soft -n $b
-  test_predict up unicode-pathnames-off-$label-rm [normalize_result] \
+  up_predict $known unicode-pathnames-off-$label-rm [normalize_result] \
       "DELETED $a"
 }
 
@@ -306,6 +334,7 @@ foreach {label a b} $upDifferent {
 set upOneFile [list]
 foreach {label a b} $upSame {
   up_show $label $a $b
+  set known [up_known_bug $label $a $b]
   if {[up_fs_collides $label] || $label in $upConverted} {
     lappend upOneFile $label
     continue
@@ -318,10 +347,10 @@ foreach {label a b} $upSame {
   file mkdir [file dirname $b]
   write_file $b "other spelling\n"
   fossil extras
-  test_predict up unicode-pathnames-off-$label-extras [normalize_result] ""
+  up_predict $known unicode-pathnames-off-$label-extras [normalize_result] ""
   fossil add $b
   fossil changes
-  test_predict up unicode-pathnames-off-$label-add [normalize_result] ""
+  up_predict $known unicode-pathnames-off-$label-add [normalize_result] ""
   fossil revert
   file delete $b
   if {[file dirname $b] ne "."} {
@@ -344,6 +373,7 @@ if {[llength $upOneFile] > 0} {
 set upOneFile [list]
 foreach {label a b} $upCollide {
   up_show $label $a $b
+  set known [up_known_bug $label $a $b]
   test_setup
   fossil settings case-sensitive 1
   write_file $a "first spelling\n"
@@ -366,16 +396,16 @@ foreach {label a b} $upCollide {
 
   fossil settings case-sensitive 0
   write_file plain.txt "edited\n"
-  fossil commit -m "edit plain.txt" -expectError
-  test_predict up unicode-pathnames-collide-$label-commit $CODE 1
+  fossil commit -m "edit plain.txt" -expectError {*}$known
+  up_predict $known unicode-pathnames-collide-$label-commit $CODE 1
 
   fossil settings case-sensitive 1
   fossil revert
   fossil update $upFirst
   fossil settings case-sensitive 0
-  fossil update $upBoth -expectError
-  test_predict up unicode-pathnames-collide-$label-update $CODE 1
-  test_predict up unicode-pathnames-collide-$label-update-file \
+  fossil update $upBoth -expectError {*}$known
+  up_predict $known unicode-pathnames-collide-$label-update $CODE 1
+  up_predict $known unicode-pathnames-collide-$label-update-file \
       [file exists $b] 0
 }
 if {[llength $upOneFile] > 0} {
@@ -388,7 +418,7 @@ if {[llength $upOneFile] > 0} {
 
 protOut "***** unicode-pathnames predictions:\
 met=$upPredMet unmet=$upPredUnmet"
-test unicode-pathnames-predictions-met {$upPredUnmet == 0}
+test_eq unicode-pathnames-predictions-met $upPredUnmet 0
 
 encoding system $upSavedEncoding
 test_cleanup

@@ -2747,6 +2747,15 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
     for(i=0; i<p->nTag; i++){
       zTagUuid = p->aTag[i].zUuid;
       if( !zTagUuid ) continue;
+      zName = p->aTag[i].zName;
+      zValue = p->aTag[i].zValue;
+      if( p->nTag==1
+       && (strcmp(zName, "+status")==0 || strcmp(zName,"*status")==0)
+      ){
+        blob_appendf(&comment, " Status \"<b>%h</b>\" on "
+                     "[%!S|%S].", zValue, zTagUuid, zTagUuid);
+        continue;
+      }
       if( i==0 || fossil_strcmp(zTagUuid, p->aTag[i-1].zUuid)!=0 ){
         blob_appendf(&comment,
            " Edit [%!S|%S]:",
@@ -2760,8 +2769,6 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
           zUuid = fossil_strdup(zTagUuid);
         }
       }
-      zName = p->aTag[i].zName;
-      zValue = p->aTag[i].zValue;
       if( strcmp(zName, "*branch")==0 ){
         blob_appendf(&comment,
            " Move to branch [/timeline?r=%t&nd&dp=%!S&unhide | %h].",

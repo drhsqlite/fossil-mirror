@@ -193,6 +193,8 @@ void rebuild_schema_update_2_0(void){
 static int totalSize;          /* Total number of artifacts to process */
 static int processCnt;         /* Number processed so far */
 static int ttyOutput;          /* Do progress output */
+static int verifyArtifacts;    /* Verify hashes during rebuild */
+static int rebuildErrCnt;      /* Number of hash verification errors */
 static Bag bagDone = Bag_INIT; /* Bag of records rebuilt */
 
 static char *zFNameFormat;  /* Format string for filenames on deconstruct */
@@ -261,6 +263,14 @@ static void rebuild_step(int rid, int size, Blob *pBase){
   int nChild, i, cid;
 
   while( rid>0 ){
+    if( verifyArtifacts ){
+      char *zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rid);
+      if( !hname_verify_hash(pBase, zUuid, (int)strlen(zUuid)) ){
+        fossil_print("wrong hash on artifact %d\n", rid);
+        rebuildErrCnt++;
+      }
+      fossil_free(zUuid);
+    }
 
     /* Fix up the "blob.size" field if needed. */
     if( size!=(int)blob_size(pBase) ){
@@ -375,15 +385,18 @@ static void rebuild_tag_trunk(void){
 ** fossil repository from the blobs. This function is shared between
 ** 'rebuild_database' ('rebuild') and 'reconstruct_cmd'
 ** ('reconstruct'), both of which have to regenerate this information
-** from scratch.
+** from scratch.  If doVerify is true, verify each artifact's hash while
+** its content is available.
 */
-int rebuild_db(int doOut, int doClustering){
+int rebuild_db(int doOut, int doClustering, int doVerify){
   Stmt s, q;
   int errCnt = 0;
   int incrSize;
   Blob sql;
 
   bag_clear(&bagDone);
+  verifyArtifacts = doVerify;
+  rebuildErrCnt = 0;
   ttyOutput = doOut;
   processCnt = 0;
   if (ttyOutput && !g.fQuiet) {
@@ -496,7 +509,7 @@ int rebuild_db(int doOut, int doClustering){
     fossil_print("\n");
   }
   db_protect_pop();
-  return errCnt;
+  return errCnt + rebuildErrCnt;
 }
 
 /*
@@ -752,7 +765,7 @@ void rebuild_database(void){
   if( !compressOnlyFlag || runReindex ) search_drop_index();
   if( !compressOnlyFlag ){
     ttyOutput = 1;
-    errCnt = rebuild_db(1, doClustering);
+    errCnt = rebuild_db(1, doClustering, 0);
     reconstruct_private_table();
   }
   db_multi_exec(
@@ -1109,7 +1122,7 @@ void scrub_cmd(void){
     db_multi_exec("VACUUM;");
     db_protect_pop();
   }else{
-    rebuild_db(1, 0);
+    rebuild_db(1, 0, 0);
     db_end_transaction(0);
   }
 }
@@ -1401,7 +1414,7 @@ void reconstruct_cmd(void) {
   recon_read_dir(g.argv[3]);
   fossil_print("\nBuilding the Fossil repository...\n");
 
-  rebuild_db(1, 1);
+  rebuild_db(1, 1, 0);
 
   /* Backwards compatibility: Mark check-ins with "+private" tags as private. */
   reconstruct_private_table();

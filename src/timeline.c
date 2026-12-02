@@ -176,6 +176,26 @@ static void forum_post_content_function(
 
 
 /*
+** If the current row of pQuery is a new forum thread, and the forum-statuses
+** setting is non-empty, and the status= query parameter is omitted or "*",
+** then return the status of the thread.  Otherwise return NULL.
+** The returned object must not be freed.
+*/
+static const ForumStatus *timeline_forum_status(Stmt *pQuery, int rid){
+  const char *zStatusParam;
+  const char *zType = db_column_text(pQuery, 7);
+  if( zType[0]!='f' ) return 0;
+  if( fossil_strncmp(db_column_text(pQuery,3),"Post:",5)!=0 ) return 0;
+  zStatusParam = P("status");
+  if( zStatusParam!=0 && zStatusParam[0]!=0
+   && fossil_strcmp(zStatusParam,"*")!=0
+  ){
+    return 0;
+  }
+  return forum_thread_status(rid);
+}
+
+/*
 ** This routine generates the default "extra" text after the description
 ** in a timeline.
 **
@@ -198,6 +218,7 @@ void timeline_extra(
   const char *zTagList = db_column_text(pQuery, 8);
   int tagid = db_column_int(pQuery, 9);
   const char *zDispUser = zUser && zUser[0] ? zUser : "anonymous";
+  const ForumStatus *pStatus;
 
   if( (tmFlags & TIMELINE_INLINE)!=0 ){
     cgi_printf("(");
@@ -287,6 +308,12 @@ void timeline_extra(
     }else{
       cgi_printf(" tags:&nbsp;%h", zTagList);
     }
+  }
+
+  /* For a new forum thread, show the thread status */
+  pStatus = timeline_forum_status(pQuery, rid);
+  if( pStatus ){
+    cgi_printf(" status:&nbsp;%h", pStatus->zLabel);
   }
 
   if( tmFlags & TIMELINE_SHOWRID ){
@@ -611,6 +638,17 @@ void www_print_timeline(
       /* Make sure the user-specified background color is reasonable */
       zBgClr = reasonable_bg_color(zBgClr, 0);
     }
+    if( zType[0]=='f' && (tmFlags & TIMELINE_NOCOLOR)==0 && PB("statusbg") ){
+      /* Background color of new forum threads is determined by the status.
+      ** Use the "bgcolor" of the forum-statuses entry if it has a usable one,
+      ** otherwise a hash of the status label. */
+      const ForumStatus *pStatus = timeline_forum_status(pQuery, rid);
+      if( pStatus ){
+        const char *zClr = 0;
+        if( pStatus->zColor ) zClr = reasonable_bg_color(pStatus->zColor, 0);
+        zBgClr = zClr ? zClr : hash_color(pStatus->zLabel);
+      }
+    }
     if( zType[0]=='c'
     && (pGraph || zBgClr==0 || (tmFlags & (TIMELINE_BRCOLOR|TIMELINE_DELTA))!=0)
     ){
@@ -660,8 +698,9 @@ void www_print_timeline(
                            zBr, zBgClr, zUuid,
                            isLeaf ? isLeaf + 2 * has_closed_tag(rid) : 0);
       @ <div id="m%d(gidx)" class="tl-nodemark"></div>
-    }else if( zType[0]=='e' && pGraph && zBgClr && zBgClr[0] ){
-      /* For technotes, make a graph node with nParent==(-1).  This will
+    }else if( pGraph && zBgClr && zBgClr[0] ){
+      /* For all non-check-in entries (technotes, forum posts, wiki, tickets,
+      ** attachments, ...) make a graph node with nParent==(-1).  This will
       ** not actually draw anything on the graph, but it will set the
       ** background color of the timeline entry */
       gidx = graph_add_row(pGraph, rid, -1, 0, 0, zBr, zBgClr, zUuid, 0);
@@ -1851,7 +1890,10 @@ void timeline_test_endpoint(void){
 **    chng=GLOBLIST   Show only check-ins that involve changes to a file whose
 **                    name matches one of the comma-separated GLOBLIST
 **    brbg            Background color determined by branch name
-**    ubg             Background color determined by user
+**    ubg             Background color determined by user (all entry types)
+**    statusbg        Background color of new forum threads determined by
+**                    the "bgcolor" of the forum-statuses entry, or a hash
+**                    of the status label if the entry has no bgcolor
 **    deltabg         Background color red for delta manifests or green
 **                    for baseline manifests
 **    namechng        Show only check-ins that have filename changes

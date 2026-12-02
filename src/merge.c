@@ -1678,7 +1678,8 @@ merge_next_child:
     zName = db_column_text(&q, 1);
     zFullName = mprintf("%s%s", g.zLocalRoot, zName);
     if( file_isfile_or_link(zFullName)
-        && !db_exists("SELECT 1 FROM fv WHERE fn=%Q", zName) ){
+        && !db_exists("SELECT 1 FROM fv WHERE fn=%Q", zName)
+        && !content_same_as_file(db_column_int(&q, 2), zFullName) ){
       /* Name of backup file with Original content */
       char *zOrig = file_newname(zFullName, "original", 1);
       /* Backup previously unmanaged file before being overwritten */
