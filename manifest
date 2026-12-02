@@ -1,5 +1,5 @@
-C In\sskins/blitz/ticket.txt,\spass\sxdate\sthrough\shtmlize\sbefore\soutputting\sit\swith\shtml\sso\srendering\sa\sticket\scomment\sdoes\snot\strigger\sa\sTH1\stainted-output\serror\sunder\svuln-report=block.
-D 2026-12-02T23:10:46.508
+C In\sTh_ReportTaint(),\sappend\sa\sshort\shint\spointing\sto\slocal\sTH1\sconfiguration,\s"fossil\sconfiguration\spull",\sand\sthe\svuln-report\ssetting\swhen\sblocking\sor\saborting\sa\sweb\srequest,\sleaving\sCLI\stest-th-eval\soutput\sunchanged.
+D 2026-12-02T23:12:00.543
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -586,7 +586,7 @@ F src/terminal.c 1f497ac2f122d3fc856aac9386c064c10e10bf148467986ef73c7562f937987
 F src/th.c 0e1835070bd53fda86c6f6a27a0c245b5a1d11b07d2c5f6ebc9f7e9611541c9a
 F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
-F src/th_main.c 522738702bc652d45e34809fe0051d82fda0f43bdf20e4b84bf8397dadcd469e
+F src/th_main.c 3696e3c0fae6ee0296e499ab4ee715c4ddea3dd0234e0dfae9acc493ded65334
 F src/th_tcl.c a3d1d8f2e5e645a54a2f70c60f01c3d04a706ecad60468b3949540ba0c78242c
 F src/timeline.c 0e756c8ca1a7f6c807cf91fb5e479a09436129ffd6a5f82dc952dbe3953fa243
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
@@ -715,7 +715,7 @@ F test/th1-tcl7.txt 99d669388e668cd4da281782a96fa165895feeb6
 F test/th1-tcl8.txt 2a865ef58e16647b30545b6d970ae99e4e1576af
 F test/th1-tcl9.txt e27a24481044739c1429ff02a7b3b4b8d92d7673
 F test/th1.test 491cfc31d37bef909b877f0f8a4c3676d90edb8e9d7705eabad96f6f4bfec997
-F test/th1main.test e424d056d50d40327fb2d742dfc8a3ea2e06c0d744a646b57c259102cf76a4d1
+F test/th1main.test aca0d3ad0860afb8bd82b09f7f21cd9a2dddcf036fa2eedf444d027aef53ef1b
 F test/unicode-pathnames.test 9e93aa4ed49c4786429f6d6f51f12310f67d8e5a827f09bcb538b11bb01ce982
 F test/unversioned.test 8ba9184ae4d800a2f1684e78258b3f83c447321ac0bb8aac6cddcb55659283bd
 F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
@@ -1033,10 +1033,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 375e77609e4e67099b4d28f281184d2a2274bb34a6b1e7b1e08ed8b024e61b19
-R 9502203afa479774b9bb3171cd528361
-T *branch * small-fixes
-T *sym-small-fixes *
+P 24406715a4581475f8436adfcb6d63d762915750cc23bc24feb8ced91d977021
+R dbd71e4aec25e08a4927c266e3693a6e
 U dmestas
-Z 1623ae0fec5c8fb404837f6b92b21142
+Z bcabc5bdc7f2919b5a9fa93d0d91d5eb
 # Remove this line to create a well-formed Fossil manifest.

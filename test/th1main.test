@@ -1097,6 +1097,8 @@ set th1mainGot [th1main_taint ""]
 test th1main-taint-block {[holds_strings $th1mainGot \
     {{ERROR: tainted output string: &quot;P=&lt;i&gt;|&quot;} !P=<i>
      !went-on !|END}]}
+test th1main-taint-block-hint {[holds_strings $th1mainGot \
+    {{fossil configuration pull} {vuln-report}}]}
 test th1main-taint-block-log {[holds_strings $th1mainLogged \
     {{possible TH1 XSS vulnerability due to tainted output string: "P=<i>|"}}]}
 
@@ -1118,6 +1120,8 @@ test th1main-taint-fatal {[holds_strings $th1mainGot \
     {{Configuration Error}
      {Error in a TH1 configuration script:}
      {tainted output string: "P=&lt;i&gt;|"} !|END}]}
+test th1main-taint-fatal-hint {[holds_strings $th1mainGot \
+    {{fossil configuration pull} {/help/vuln-report}}]}
 test th1main-taint-fatal-exit {$CODE == 1}
 test th1main-taint-fatal-log {[holds_strings $th1mainLogged \
     {{tainted output string: "P=<i>|"}}]}
