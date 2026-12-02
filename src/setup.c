@@ -449,7 +449,7 @@ static void addAutoHyperlinkSettings(void){
   @
   @ <p>For maximum robot defense, "Delay" should be at least 50 milliseconds
   @ and "require a mouse event" should be turned on.  These values only come
-  @ into play when the main auto-hyperlink settings is 2 ("UserAgent and
+  @ into play when the main auto-hyperlink settings is 1 ("UserAgent and
   @ Javascript").
   @ (Properties: "auto-hyperlink-delay" and "auto-hyperlink-mouseover")</p>
   @
