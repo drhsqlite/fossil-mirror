@@ -193,16 +193,48 @@ static int add_one_file(
 }
 
 /*
+** Return non-zero if zName is the basename of a Fossil check-in comment
+** temporary file: "ci-comment-" followed by 12 hexadecimal digits and
+** ".txt".  Case sensitivity of the fixed prefix and suffix follows
+** bCaseSensitive.  Does not allocate memory.
+*/
+static int is_ci_comment_file(const char *zName, int bCaseSensitive){
+  int i;
+  if( zName==0 || strlen(zName)!=27 ){
+    return 0;
+  }
+  if( bCaseSensitive ){
+    if( strncmp(zName, "ci-comment-", 11)!=0
+     || strcmp(zName+23, ".txt")!=0 ){
+      return 0;
+    }
+  }else{
+    if( fossil_strnicmp(zName, "ci-comment-", 11)!=0
+     || fossil_stricmp(zName+23, ".txt")!=0 ){
+      return 0;
+    }
+  }
+  for(i=11; i<23; i++){
+    if( !fossil_isXdigit(zName[i]) ){
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/*
 ** Add all files in the sfile temp table.
 **
 ** Automatically exclude the repository file and any other files
 ** with reserved names. Also exclude files that are beneath an
-** existing symlink.
+** existing symlink.  When bSkipCiComment is non-zero, also exclude
+** Fossil check-in comment temporary files at the check-out root.
 */
-static int add_files_in_sfile(int vid){
+static int add_files_in_sfile(int vid, int bSkipCiComment){
   const char *zRepo;        /* Name of the repository database file */
   int nAdd = 0;             /* Number of files added */
   int i;                    /* Loop counter */
+  int bCaseSensitive;       /* Non-zero if filenames are case-sensitive */
   const char *zReserved;    /* Name of a reserved file */
   Blob repoName;            /* Treename of the repository */
   Stmt loop;                /* SQL to loop over all files to add */
@@ -214,7 +246,8 @@ static int add_files_in_sfile(int vid){
   }else{
     zRepo = blob_str(&repoName);
   }
-  if( filenames_are_case_sensitive() ){
+  bCaseSensitive = filenames_are_case_sensitive();
+  if( bCaseSensitive ){
     xCmp = fossil_strcmp;
   }else{
     xCmp = fossil_stricmp;
@@ -238,6 +271,9 @@ static int add_files_in_sfile(int vid){
         if( xCmp(zToAdd, zReserved)==0 ) break;
       }
       if( zReserved ) continue;
+      if( bSkipCiComment && is_ci_comment_file(zToAdd, bCaseSensitive) ){
+        continue;
+      }
     }
     nAdd += add_one_file(zToAdd, vid);
   }
@@ -505,7 +541,7 @@ void add_cmd(void){
                    reservedCount);
     }
   }
-  add_files_in_sfile(vid);
+  add_files_in_sfile(vid, 0);
   db_end_transaction(0);
 }
 
@@ -760,6 +796,9 @@ const char *filename_collation(void){
 ** Files and directories whose names begin with "." are ignored unless
 ** the --dotfiles option is used.
 **
+** Fossil check-in comment temporary files (ci-comment- followed by 12 hex
+** digits and .txt) at the root of the check-out are skipped.
+**
 ** The --ignore option overrides the "ignore-glob" setting, as do the
 ** --case-sensitive option with the "case-sensitive" setting and the
 ** --clean option with the "clean-glob" setting. See the documentation
@@ -857,7 +896,7 @@ void addremove_cmd(void){
   vfile_scan(&path, blob_size(&path), scanFlags, pClean, pIgnore, RepoFILE);
   glob_free(pIgnore);
   glob_free(pClean);
-  nAdd = add_files_in_sfile(vid);
+  nAdd = add_files_in_sfile(vid, 1);
 
   /* step 2: search for missing files */
   db_prepare(&q,
@@ -1159,5 +1198,5 @@ void mv_cmd(void){
 ** newly ADDED state.
 */
 int stash_add_files_in_sfile(int vid){
-  return add_files_in_sfile(vid);
+  return add_files_in_sfile(vid, 0);
 }
