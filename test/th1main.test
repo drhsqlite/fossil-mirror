@@ -1144,6 +1144,24 @@ set th1mainGot [th1main_page {<th1>redirect [getParameter u]</th1>END} \
 test th1main-taint-off-redirect {[holds_strings $th1mainGot [list \
     "HTTP/1.0 302 " "\r\nLocation: http://x/elsewhere\r\n"]]}
 
+# Rendering a ticket with a comment through the bundled blitz ticket
+# template succeeds under the default vuln-report=block setting.
+fossil unset vuln-report
+fossil test-builtin-get skins/blitz/ticket.txt blitz-ticket.th1
+fossil test-var-set ticket-viewpage --file blitz-ticket.th1
+fossil ticket add title "Blitz ticket" status Open icomment "Blitz follow-up"
+regexp {ticket add succeeded for ([0-9a-f]+)} $RESULT -> th1mainBlitzUuid
+write_file request.txt [request_get /tktview/$th1mainBlitzUuid]
+file delete reply.txt
+fossil_raw -seconds 60 http $th1mainRepo --in request.txt --out reply.txt \
+    --ipaddr 127.0.0.1 --localauth
+set th1mainGot [read_file reply.txt]
+test th1main-blitz-ticket-taint {[holds_strings $th1mainGot \
+    {{HTTP/1.0 200 OK} {tktCommentHeader} {<div class='pull-right'>}
+     {Blitz follow-up} !thmainError {!tainted output string}}]}
+fossil unset ticket-viewpage
+file delete blitz-ticket.th1
+
 ###############################################################################
 # With no check-out and no repository.
 

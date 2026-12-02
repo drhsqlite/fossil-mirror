@@ -1,5 +1,5 @@
-C In\sfossil\saddremove,\sskip\sunmanaged\sroot-level\sci-comment-\splus\s12\shex\sdigits\sand\s.txt\sfiles\s(case-sensitivity\son\sprefix/suffix)\sso\saborted\seditor\sfiles\sare\snot\sstaged,\sand\supdate\saddremove\shelp;\sadd,\sextra,\sand\sclean\s--temp\sare\sunchanged.\sSee\s[forum:be4c914a2d|forum\spost\sbe4c914a2d].
-D 2026-12-02T15:25:08.360
+C In\sskins/blitz/ticket.txt,\spass\sxdate\sthrough\shtmlize\sbefore\soutputting\sit\swith\shtml\sso\srendering\sa\sticket\scomment\sdoes\snot\strigger\sa\sTH1\stainted-output\serror\sunder\svuln-report=block.
+D 2026-12-02T23:10:46.508
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -336,7 +336,7 @@ F skins/blitz/fossil_80_reversed_darkcyan.png c053b47fc8bd5e525ecefc69307ce66b63
 F skins/blitz/fossil_80_reversed_darkcyan_text.png ea0c0176d0dd3d3e372befc160d0f081e1817a34
 F skins/blitz/header.txt 9cbbf8a2cede512b4ccf47f2bf284ef043c1acd1e6dab38b776a0140fd7fa200
 F skins/blitz/rss_20.png 7d659cf7e4378d16198ddd4e984b4073e1fac901
-F skins/blitz/ticket.txt f917613ec7b4db1892f86346299a9492ddabee264d24401d7fdd60446d9a13db
+F skins/blitz/ticket.txt 989b2ca2693a3ccacc6eb09133fcd0ae6698960581272f09cda66d1fe6c5571a
 F skins/darkmode/css.txt 7d10a53a6f1e5abfafad0dd00943e02b7b13b7d00716f9b3826a29573366a0b9
 F skins/darkmode/details.txt 143655ad0389eec5976d4b453ad9a194c72fcc430d647efe7c033c39db28b428
 F skins/darkmode/footer.txt d909e2ffcadfd595707d7cb057d654888cf45de37910137bac508651c7f6f03f
@@ -715,7 +715,7 @@ F test/th1-tcl7.txt 99d669388e668cd4da281782a96fa165895feeb6
 F test/th1-tcl8.txt 2a865ef58e16647b30545b6d970ae99e4e1576af
 F test/th1-tcl9.txt e27a24481044739c1429ff02a7b3b4b8d92d7673
 F test/th1.test 491cfc31d37bef909b877f0f8a4c3676d90edb8e9d7705eabad96f6f4bfec997
-F test/th1main.test 1987e14db4628e097db845d7b3efd60366a470426bac413c14a0bb9adf3921b5
+F test/th1main.test e424d056d50d40327fb2d742dfc8a3ea2e06c0d744a646b57c259102cf76a4d1
 F test/unicode-pathnames.test 9e93aa4ed49c4786429f6d6f51f12310f67d8e5a827f09bcb538b11bb01ce982
 F test/unversioned.test 8ba9184ae4d800a2f1684e78258b3f83c447321ac0bb8aac6cddcb55659283bd
 F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
@@ -1033,11 +1033,10 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 0c51e8b02bed23c0e404d786d3206182922fe937ac8a7a3516de0eca1946d544
-R 7f642a7f6d95a1438885dd0e50d76b6e
+P 375e77609e4e67099b4d28f281184d2a2274bb34a6b1e7b1e08ed8b024e61b19
+R 9502203afa479774b9bb3171cd528361
 T *branch * small-fixes
 T *sym-small-fixes *
-T -sym-trunk *
 U dmestas
-Z 394106e727b889f540d1449a021de50a
+Z 1623ae0fec5c8fb404837f6b92b21142
 # Remove this line to create a well-formed Fossil manifest.
