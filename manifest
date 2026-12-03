@@ -1,5 +1,5 @@
-C Add\sa\s5th\scolumn\sof\stext\sshowing\sthe\scurrent\sstatus\sof\sthe\sfile\non-disk\sto\sthe\s"merge-info\s--tk"\sGUI.
-D 2026-12-03T17:18:03.704
+C Add\sthe\sability\sto\senable/disable\seach\sof\sthe\s5\scolumns\sof\scontent\sin\sthe\n"fossil\smerge-info\s--tk"\sdisplay.\s\sThe\sset\sof\scolumns\sdisplayed\sat\sstartup\nis\sdetermine\sby\savailable\sscreen\swidth.
+D 2026-12-03T17:40:01.601
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -515,7 +515,7 @@ F src/match.c a8c5cf61c5af2dff3c82c53f5d846a27f3c8f63c99e9ffca692d2317f7540d02
 F src/md5.c 551bffce21b5e26210eb40c1df140affebe57401caa4777ba03ac4fcd012f401
 F src/menu.js 8a3650ced67d6c31241eaae42efc5796fe7bcbbd581adf5a284ea1dbf2415e23
 F src/merge.c 74639e017c278f3fe20a8ef89ac26048532697649b9ea8628e5231e54a270e54
-F src/merge.tcl 0e6132340c7acb6625724260ecaec893a24df8e781e0ca37d2e59f1e058f9ef5
+F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c cb8b95d94457517aeaa92b5147de2a05e752167b69669c17cb9116a18c98ceb6
 F src/name.c a187f6c462e393637c0c6d2f5d0ea8464b4826b48bff65594cac4879495226bd
@@ -1032,11 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c8625b4d1002949f2a39531646342ab6447bb3381211df3c526cc9e407721bbe
-R 55404c9a326fb869c7b9acd138d77499
-T *branch * merge-info-tk
-T *sym-merge-info-tk *
-T -sym-trunk *
+P aa032f3e7085f392c05baa9babb391e15262f5f6ee6be09caaffad85db1374a7
+R 8e091f1891f6f7853a51f3491d94b44c
 U drh
-Z 98d06ebd937e129e5c5b28aece74db42
+Z e0fd18e7fcd4f0667ab76a4e7b678c91
 # Remove this line to create a well-formed Fossil manifest.

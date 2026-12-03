@@ -237,6 +237,110 @@ proc eTail {last} {
   .txtE insert end "... $chng changed line(s) not shown ...\n" chng
 }
 
+# Column visibility.  show(A)..show(E) are booleans controlled by the
+# View menu.  ydrv is the side letter of the first visible column; its text
+# widget drives the shared vertical scrollbar.
+set sides {A B C D E}
+foreach s $sides {set show($s) 1}
+set ydrv A
+set gridReady 0
+
+proc visibleSides {} {
+  global show sides
+  set r {}
+  foreach s $sides {if {$show($s)} {lappend r $s}}
+  return $r
+}
+
+# The next visible text widget after W, wrapping around.
+proc nextCol {w} {
+  set v [visibleSides]
+  set i [lsearch $v [string range $w end end]]
+  return .txt[lindex $v [expr {($i+1)%[llength $v]}]]
+}
+
+# Set the width and weight of each grid column according to whether the
+# side is visible.
+proc colSizes {} {
+  global show sides
+  set i 0
+  foreach s $sides {
+    set c1 [expr {2*$i}]
+    set c2 [expr {$c1+1}]
+    incr i
+    if {$show($s)} {
+      grid columnconfigure . $c1 -weight 1 -uniform a \
+           -minsize [winfo reqwidth .ln$s]
+      grid columnconfigure . $c2 -weight 100 -uniform b
+    } else {
+      grid columnconfigure . $c1 -weight 0 -uniform {} -minsize 0
+      grid columnconfigure . $c2 -weight 0 -uniform {} -minsize 0
+    }
+  }
+}
+
+# Called when a View-menu checkbox changes.  LAST is the side whose box was
+# just toggled; it is turned back on if that would leave nothing visible.
+proc updateCols {{last {}}} {
+  global show sides ydrv gridReady
+  if {[llength [visibleSides]]==0 && $last ne ""} {set show($last) 1}
+  set ydrv [lindex [visibleSides] 0]
+  if {!$gridReady} return
+  set i 0
+  foreach s $sides {
+    set c1 [expr {2*$i}]
+    set c2 [expr {$c1+1}]
+    incr i
+    if {$show($s)} {
+      # Explicit cells, so the placement does not depend on remembered state
+      grid .ln$s -row 2 -column $c1 -sticky nsew
+      grid .txt$s -row 2 -column $c2 -sticky nsew
+      grid .name$s -row 1 -column $c2 -sticky ew
+      grid .sbx$s -row 3 -column $c2 -sticky ew
+    } else {
+      grid remove .ln$s .txt$s .name$s .sbx$s
+    }
+  }
+  colSizes
+  # Re-synchronize the scrollbar with the driving column
+  eval sync-y [.txt$ydrv yview]
+  update idletasks
+  wm geometry . {}
+}
+
+# Vertical scroll callback for a column.  Only the driving column
+# updates the other columns and the scrollbar.
+proc ysrc {c first last} {
+  global ydrv
+  if {$c eq ".txt$ydrv"} {sync-y $first $last}
+}
+proc sby-view {args} {
+  global ydrv
+  .txt$ydrv yview {*}$args
+}
+
+# Choose the initial set of visible columns based on the screen width, so
+# that the display fits on narrower screens.  The user can change the
+# selection afterwards using the View menu.
+#
+#    >= 3840 pixels     all five columns
+#    3440 - 3839        all but on-disk (E)
+#    2560 - 3439        local, merge-in, after-merge (B, C, D)
+#    < 2560             local and after-merge (B, D)
+#
+set screenWidth [winfo screenwidth .]
+if {$screenWidth>=3840} {
+  set initCols {A B C D E}
+} elseif {$screenWidth>=3440} {
+  set initCols {A B C D}
+} elseif {$screenWidth>=2560} {
+  set initCols {B C D}
+} else {
+  set initCols {B D}
+}
+foreach s $sides {set show($s) [expr {[lsearch $initCols $s]>=0}]}
+set ydrv [lindex [visibleSides] 0]
+
 proc readMerge {args} {
   global fossilexe ncontext current_file debug
   if {$ncontext=="All"} {
@@ -401,12 +505,12 @@ proc readMerge {args} {
   .lnC config -width $lnWidth
   .lnD config -width $lnWidth
   .lnE config -width $lnWidth
-  grid columnconfig . {0 2 4 6 8} -minsize $lnWidth
+  if {$::gridReady} colSizes
 }
 
 proc viewDiff {idx} {
-  .txtA yview $idx
-  .txtA xview moveto 0
+  .txt$::ydrv yview $idx
+  .txt$::ydrv xview moveto 0
 }
 
 proc cycleDiffs {{reverse 0}} {
@@ -433,11 +537,15 @@ proc xvis {col} {
 }
 
 proc scroll-x {args} {
-  set c .txt[expr {[xvis .txtA] < [xvis .txtB] ? "A" : "B"}]
-  eval $c xview $args
+  # Scroll whichever visible column has the most hidden width
+  set best {}
+  foreach s [visibleSides] {
+    if {$best eq "" || [xvis .txt$s] < [xvis .txt$best]} {set best $s}
+  }
+  eval .txt$best xview $args
 }
 
-interp alias {} scroll-y {} .txtA yview
+proc scroll-y {args} {sby-view {*}$args}
 
 proc noop {args} {}
 
@@ -525,6 +633,16 @@ foreach {label mode} {
   {after-merge vs on-disk}      45
 } {
   .bb.diff2.m add command -label $label -command [list two-way $mode]
+}
+
+# The View menu: one checkbox per column.
+::ttk::menubutton .bb.view -text View -menu .bb.view.m
+menu .bb.view.m -tearoff 0
+foreach {s label} {
+  A Baseline   B Local   C Merge-in   D After-merge   E On-disk
+} {
+  .bb.view.m add checkbutton -label $label -variable show($s) \
+       -command [list updateCols $s]
 }
 
 # Bring up a separate two-way diff between a pair of columns.  The argument
@@ -673,7 +791,8 @@ text .mkr
 
 set mxwidth [lindex [wm maxsize .] 0]
 while {$CFG(WIDTH)>=40} {
-  set wanted [expr {([winfo reqwidth .lnA]+[winfo reqwidth .txtA])*5+30}]
+  set nvis [llength [visibleSides]]
+  set wanted [expr {([winfo reqwidth .lnA]+[winfo reqwidth .txtA])*$nvis+30}]
   if {$wanted<=$mxwidth} break
   incr CFG(WIDTH) -10
   .txtA config -width $CFG(WIDTH)
@@ -687,7 +806,7 @@ foreach c [cols] {
   set keyPrefix [string toupper [colType $c]]_COL_
   if {[tk windowingsystem] eq "win32"} {$c config -font {courier 9}}
   $c config -bg $CFG(${keyPrefix}BG) -fg $CFG(${keyPrefix}FG) -borderwidth 0 \
-    -padx $CFG(PADX) -yscroll sync-y
+    -padx $CFG(PADX) -yscroll [list ysrc $c]
   $c tag config hrln -spacing1 $CFG(HR_PAD_TOP) -spacing3 $CFG(HR_PAD_BTM) \
      -foreground $CFG(HR_FG) -justify right
   $c tag config hrtxt  -spacing1 $CFG(HR_PAD_TOP) -spacing3 $CFG(HR_PAD_BTM) \
@@ -702,7 +821,7 @@ label .nameB
 label .nameC
 label .nameD -text {Merge Result}
 label .nameE -text {Current}
-::ttk::scrollbar .sby -command {.txtA yview} -orient vertical
+::ttk::scrollbar .sby -command sby-view -orient vertical
 ::ttk::scrollbar .sbxA -command {.txtA xview} -orient horizontal
 ::ttk::scrollbar .sbxB -command {.txtB xview} -orient horizontal
 ::ttk::scrollbar .sbxC -command {.txtC xview} -orient horizontal
@@ -723,7 +842,7 @@ proc searchOnOff {} {
     pack forget .bb.sframe
     focus .
   } else {
-    set ::search .txtA
+    set ::search .txt[lindex [visibleSides] 0]
     if {![winfo exists .bb.sframe]} {
       frame .bb.sframe
       ::ttk::entry .bb.sframe.e -width 10
@@ -748,13 +867,10 @@ proc searchStep {direction incr start stop} {
   if {$pattern==""} return
   set count 0
   set w $::search
-  switch $w {
-    .txtA {set other .txtB}
-    .txtB {set other .txtC}
-    .txtC {set other .txtD}
-    .txtD {set other .txtE}
-    default {set other .txtA}
+  if {!$::show([string range $w end end])} {
+    set w .txt[lindex [visibleSides] 0]
   }
+  set other [nextCol $w]
   if {[lsearch [$w mark names] search]<0} {
     $w mark set search $start
   }
@@ -791,7 +907,7 @@ proc searchStep {direction incr start stop} {
 ::ttk::button .bb.quit -text {Quit} -command exit
 ::ttk::button .bb.search -text {Search} -command searchOnOff
 pack .bb.quit -side left -fill y
-pack .bb.diff2 -side left -fill y
+pack .bb.diff2 .bb.view -side left -fill y
 if {[winfo exists .bb.files]} {
   pack .bb.files -side left -fill y
 }
@@ -816,6 +932,8 @@ grid .sbxE -row 3 -column 9 -sticky ew
 grid columnconfigure . {0 2 4 6 8} \
    -weight 1 -uniform a -minsize [winfo reqwidth .lnA]
 grid columnconfigure . {1 3 5 7 9} -weight 100 -uniform b
+set gridReady 1
+updateCols
 
-.spacer config -height [winfo height .sbxA]
+.spacer config -height [winfo height .sbx$ydrv]
 wm deiconify .
