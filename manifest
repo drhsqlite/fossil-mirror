@@ -1,5 +1,5 @@
-C Fixes\sfor\sthe\sdelta\svtab\sbased\son\sinvestigation\sof\s[https://sqlite.org/bugs/artifact/6697a7a0eb],\sa\sticket\sagainst\sSQLite's\scopy\sof\sthat\scode.\sIn\sa\sbranch\sbecause\sit's\snot\sclear\show\sto\stest\sit\s-\srebuild\sand\ssuch\suse\sthe\slower-level\sdelta\sAPIs,\snot\sthe\svtab.
-D 2026-12-03T16:32:11.015
+C Add\sa\stest\sscript\sto\sstress\sthe\snew\sdelta\svtab\spatch:\stclsh\stest/tester.tcl\s./fossil\sdeltafunc
+D 2026-12-03T17:37:08.241
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -631,6 +631,7 @@ F test/coverage-marks.txt d9ccd070f8e24fe28e272df72f2cf1f9d39a4b61b5f0ab5162e6d0
 F test/crosslink.test ef618d26a1b11c3eb76bd41fc60c2944cb68449c2b8ec2b220697d7f2c6915e2
 F test/csp1.html ed027b1032cccad2f2a2bcae4364922ba11f4b5ed648dbe71493c6de9de0ffb6
 F test/delta1.test fd2170d04277a07668dd5069d26b87984bb1b3dd2691af8a93c361877f61645e
+F test/deltafunc.test 48c8b1fde1fa320705b68aea4292fda21bcfa53c873b760f6d5c68742b5abefd
 F test/diff-test-1.wiki c62f7a5c91ad0fd43254091f748118a84d689b4d87755d0bc1ee0b006df7a24f
 F test/diff.test d46a4a32a75571f62543d4e92d9a113377bdb433d18e46d9dfccd9b6be120885
 F test/fake-editor.tcl 54099e49aa13204e5c9c72a9d32c3a46eb689be5ce4e8dd0e41a8f2754cb6dc6
@@ -1032,11 +1033,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P d2c134859cbff5ba3e142d7f47766cc0643c2f7f77fb00c5e108b4172c81d9af
-R aaa0c33739fd06b02917d5bafd22a610
-T *branch * delta-vtab-fixes
-T *sym-delta-vtab-fixes *
-T -sym-trunk * Cancelled\sby\sbranch.
+P ea19a7c796de674acfc732769341eeb3a049010f4b00fdb21339dfe50cf987f9
+R 3fd49d0b1a731894957942f0319ac918
 U stephan
-Z d3573729b295f041e18ac81a54f80246
+Z 32f73910cbb4557d6a59f76dffc955d9
 # Remove this line to create a well-formed Fossil manifest.

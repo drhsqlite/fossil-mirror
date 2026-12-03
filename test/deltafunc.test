@@ -1,0 +1,112 @@
+#
+# Copyright (c) 2026 D. Richard Hipp
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+# Author contact information:
+#   drh@hwaci.com
+#   http://www.hwaci.com/drh/
+#
+############################################################################
+#
+# Tests of the delta SQL functions and the delta_parse() table-valued
+# function, which "fossil sql" provides.
+#
+
+test_setup
+
+# Rebuild the target of delta %DELTA% from source %SRC% using only
+# the rows of delta_parse(%DELTA%).  Return the result as hex.
+#
+set rebuild {(SELECT group_concat(
+     CASE op WHEN 'COPY' THEN hex(substr(%SRC%,a2+1,a1))
+             WHEN 'INSERT' THEN hex(a2) END, '')
+   FROM (SELECT * FROM delta_parse(%DELTA%) ORDER BY rowid))}
+
+# Run SQL on an in-memory database.
+#
+proc memsql {sql} {
+  uplevel 1 [list fossil sql --no-repository :memory: $sql]
+}
+
+# A well-formed delta parses into SIZE, then zero or more COPY and
+# INSERT rows, then CHECKSUM.
+#
+memsql {SELECT group_concat(op,' ') FROM
+  (SELECT op FROM delta_parse(delta_create('abcdefghij0123456789',
+                                           'abcdefghij012345xyz789'))
+   ORDER BY rowid);}
+test deltafunc-1.1 {[regexp {^SIZE( (COPY|INSERT))* CHECKSUM$} \
+                                [normalize_result]]}
+
+# Rebuild targets from delta_parse() rows and compare them with
+# delta_apply() and with the original target.
+#
+write_file t1 [fixed_word_lines 200]
+write_file t2 [random_changes [fixed_word_lines 200] 1 1 0 0.2]
+set sql "WITH x(S,T) AS (SELECT readfile('t1'), readfile('t2')),
+  y(S,T,D) AS (SELECT S, T, delta_create(S,T) FROM x)
+  SELECT [string map {%SRC% y.S %DELTA% y.D} $rebuild]==hex(T),
+         delta_apply(S,D)==T,
+         delta_output_size(D)==length(T),
+         (SELECT op FROM delta_parse(D) ORDER BY rowid DESC LIMIT 1)
+  FROM y;"
+memsql $sql
+test deltafunc-1.2 {[normalize_result] eq "1|1|1|CHECKSUM"}
+
+# Each malformed delta must end with exactly one ERROR row, whose
+# a1 column is the offset of the error.
+#
+foreach {tn delta expected} {
+  2.1 x'310A323A41'      {0|SIZE|1|NULL 2|ERROR|4|NULL}
+  2.2 x'310A31403021'    {0|SIZE|1|NULL 2|ERROR|5|NULL}
+  2.3 x'310A313A41'      {0|SIZE|1|NULL 2|INSERT|1|X'41' 5|ERROR|5|NULL}
+  2.4 x'31'              {0|ERROR|1|NULL}
+  2.5 x'310A313A413F'    {0|SIZE|1|NULL 2|INSERT|1|X'41' 5|ERROR|5|NULL}
+} {
+  memsql "SELECT rowid, op, a1, quote(a2) FROM delta_parse($delta);"
+  test deltafunc-$tn {[normalize_result] eq [join $expected \n]}
+}
+
+# A malformed delta that follows a longer delta in a join still
+# gets its ERROR row.
+#
+memsql {SELECT x, p.rowid, op FROM
+  (SELECT 1 AS x, x'310A313A413B' AS d UNION ALL SELECT 2, x'31') AS t,
+  delta_parse(t.d) AS p ORDER BY x, p.rowid;}
+test deltafunc-2.6 {[normalize_result] eq \
+  [join {1|0|SIZE 1|2|INSERT 1|5|CHECKSUM 2|0|ERROR} \n]}
+
+# Make several check-ins of an edited file so that the repository
+# holds real deltas.  Then rebuild every one of them using the rows
+# of delta_parse().
+#
+set body [fixed_word_lines 300]
+write_file f1.txt $body
+fossil add f1.txt
+fossil commit -m c0
+for {set i 1} {$i<=5} {incr i} {
+  set body [random_changes $body 1 1 0 0.1]
+  write_file f1.txt $body
+  fossil commit -m c$i
+}
+fossil sql {SELECT count(*)>0 FROM delta;}
+test deltafunc-3.1 {[normalize_result] eq "1"}
+set sql "SELECT count(*) FROM (
+  SELECT s.uuid AS src, t.uuid AS tgt, decompress(t.content) AS z
+    FROM delta d JOIN blob t ON t.rid=d.rid JOIN blob s ON s.rid=d.srcid)
+  WHERE [string map {%SRC% content(src) %DELTA% z} $rebuild]
+        IS NOT hex(content(tgt))
+     OR EXISTS(SELECT 1 FROM delta_parse(z) WHERE op='ERROR');"
+fossil sql $sql
+test deltafunc-3.2 {[normalize_result] eq "0"}
+
+###############################################################################
+
+test_cleanup
