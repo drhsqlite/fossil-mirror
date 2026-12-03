@@ -20,62 +20,39 @@ extern "C" {
 #define MAX_UTF8_LEN 1
 
 /* No utf-8 support. 1 byte = 1 char */
-#define utf8_strlen(S, B) ((B) < 0 ? (int)strlen(S) : (B))
+#define utf8_charcount(S, B) ((B) < 0 ? (int)strlen(S) : (B))
 #define utf8_strwidth(S, B) utf8_strlen((S), (B))
 #define utf8_tounicode(S, CP) (*(CP) = (unsigned char)*(S), 1)
 #define utf8_index(C, I) (I)
-#define utf8_charlen(C) 1
- #define utf8_width(C) 1
+#define utf8_dispwidth(C) 1
+#define utf8_str_dispwidth(S) (int)strlen(S)
+#define utf8_char_bytes(S, B) 1
+#define utf8_inspect(S, CP, DW) (*(CP) = (unsigned char)*(S), *(DW) = 1, 1)
 
 #else
 
+/* Note that below the term "character" is used to refer to a grapheme cluster,
+ * which may consist of multiple unicode code points.
+ * The term "codepoint" refers to a single unicode codepoint
+ * that may have a byte length of 1 or more
+ */
+
 #define MAX_UTF8_LEN 4
+
+/* If you don't want to use the amalgamation, define UTF8_STATIC to empty
+ * to make these functions non-static and put them in a separate .c file.
+ */
+#ifndef UTF8_STATIC
+#define UTF8_STATIC static
+#endif
 
 /**
  * Converts the given unicode codepoint (0 - 0x1fffff) to utf-8
  * and stores the result at 'p'.
  *
- * Returns the number of utf-8 characters
+ * Returns the number of bytes used to store the codepoint.
  */
-int utf8_fromunicode(char *p, unsigned uc);
-
-/**
- * Returns the length of the utf-8 sequence starting with 'c'.
- *
- * Returns 1-4, or -1 if this is not a valid start byte.
- *
- * Note that charlen=4 is not supported by the rest of the API.
- */
-int utf8_charlen(int c);
-
-/**
- * Returns the number of characters in the utf-8
- * string of the given byte length.
- *
- * Any bytes which are not part of an valid utf-8
- * sequence are treated as individual characters.
- *
- * The string *must* be null terminated.
- *
- * Does not support unicode code points > \u1fffff
- */
-int utf8_strlen(const char *str, int bytelen);
-
-/**
- * Calculates the display width of the first 'charlen' characters in 'str'.
- * See utf8_width()
- */
-int utf8_strwidth(const char *str, int charlen);
-
-/**
- * Returns the byte index of the given character in the utf-8 string.
- *
- * The string *must* be null terminated.
- *
- * This will return the byte length of a utf-8 string
- * if given the char length.
- */
-int utf8_index(const char *str, int charindex);
+UTF8_STATIC int utf8_fromunicode(char p[MAX_UTF8_LEN], unsigned uc);
 
 /**
  * Returns the unicode codepoint corresponding to the
@@ -91,13 +68,66 @@ int utf8_index(const char *str, int charindex);
  *
  * Does not support unicode code points > \u1fffff
  */
-int utf8_tounicode(const char *str, int *uc);
+UTF8_STATIC int utf8_tounicode(const char *str, int *uc);
 
 /**
- * Returns the width (in characters) of the given unicode codepoint.
- * This is 1 for normal letters and 0 for combining characters and 2 for wide characters.
+ * Returns the byte length of the utf-8 sequence starting with byte 'c'.
+ *
+ * Returns 1-4, or -1 if this is not a valid start byte.
  */
-int utf8_width(int ch);
+UTF8_STATIC int utf8_bytelen(int c);
+
+/**
+ * Returns the number of characters in the string of the given byte length.
+ * If bytelen is -1, the string is assumed to be null terminated.
+ *
+ * Any bytes which are not part of an valid utf-8
+ * sequence are treated as individual characters.
+ *
+ * Does not support unicode code points > \u1fffff
+ */
+UTF8_STATIC int utf8_charcount(const char *str, int bytelen);
+
+/**
+ * Returns the display width of the given unicode codepoint.
+ * This is 1 for normal letters and 0 for combining codepoints and 2 for wide codepoints.
+ *
+ * In general, use utf8_str_dispwidth() instead of this function as
+ * by itself it does not take into account combining characters,
+ * which may be part of a grapheme cluster.
+ */
+UTF8_STATIC int utf8_dispwidth(int cp);
+
+/**
+ * Calculates the display width of the null terminates string, 'str'.
+ */
+UTF8_STATIC int utf8_str_dispwidth(const char *str);
+
+/**
+ * Returns the byte index of the given character in the utf-8 string
+ * of the given length.
+ *
+ * This will return the byte length of a utf-8 string
+ * if given the char length.
+ */
+UTF8_STATIC int utf8_index(const char *str, int charindex);
+
+/**
+ * Returns the number of bytes used to represent the first character at 'str'
+ * of length 'len' bytes. (len < 0 means null-terminated string)
+ *
+ * A character is a utf-8 encoded base codepoint followed by any number of combining characters,
+ * and possibly ZJW-joined characters.
+ *
+ * If the first character isn't valid UTF-8, it will be treated as a single byte character.
+ */
+UTF8_STATIC int utf8_char_bytes(const char *str, int len);
+
+/**
+ * Like utf8_char_bytes(), but also returns the codepoint in *c and the display width of the character
+ * in *dispwidth.
+ */
+UTF8_STATIC int utf8_inspect(const char *str, int *c, int *dispwidth);
 
 #endif
 
@@ -110,7 +140,7 @@ int utf8_width(int ch);
 /**
  * UTF-8 utility functions
  *
- * (c) 2010-2019 Steve Bennett <steveb@workware.net.au>
+ * (c) 2010-2026 Steve Bennett <steveb@workware.net.au>
  *
  * All rights reserved.
  *
@@ -140,12 +170,13 @@ int utf8_width(int ch);
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <assert.h>
 #ifndef UTF8_UTIL_H
 #include "utf8.h"
 #endif
 
 #ifdef USE_UTF8
-int utf8_fromunicode(char *p, unsigned uc)
+UTF8_STATIC int utf8_fromunicode(char p[MAX_UTF8_LEN], unsigned uc)
 {
     if (uc <= 0x7f) {
         *p = uc;
@@ -172,7 +203,7 @@ int utf8_fromunicode(char *p, unsigned uc)
     }
 }
 
-int utf8_charlen(int c)
+UTF8_STATIC int utf8_bytelen(int c)
 {
     if ((c & 0x80) == 0) {
         return 1;
@@ -190,46 +221,35 @@ int utf8_charlen(int c)
     return -1;
 }
 
-int utf8_strlen(const char *str, int bytelen)
+UTF8_STATIC int utf8_charcount(const char *str, int bytelen)
 {
-    int charlen = 0;
+    int chars = 0;
     if (bytelen < 0) {
         bytelen = strlen(str);
     }
     while (bytelen > 0) {
-        int c;
-        int l = utf8_tounicode(str, &c);
-        charlen++;
-        str += l;
-        bytelen -= l;
+        int n = utf8_char_bytes(str, bytelen);
+        if (n > bytelen) {
+            /* This is an invalid sequence, so consume what is remaining */
+            n = bytelen;
+        }
+        bytelen -= n;
+        str += n;
+        chars++;
     }
-    return charlen;
+    return chars;
 }
 
-int utf8_strwidth(const char *str, int charlen)
-{
-    int width = 0;
-    while (charlen) {
-        int c;
-        int l = utf8_tounicode(str, &c);
-        width += utf8_width(c);
-        str += l;
-        charlen--;
-    }
-    return width;
-}
-
-int utf8_index(const char *str, int index)
+UTF8_STATIC int utf8_index(const char *str, int index)
 {
     const char *s = str;
     while (index--) {
-        int c;
-        s += utf8_tounicode(s, &c);
+        s += utf8_char_bytes(s, -1);
     }
     return s - str;
 }
 
-int utf8_tounicode(const char *str, int *uc)
+UTF8_STATIC int utf8_tounicode(const char *str, int *uc)
 {
     unsigned const char *s = (unsigned const char *)str;
 
@@ -270,125 +290,201 @@ int utf8_tounicode(const char *str, int *uc)
     return 1;
 }
 
-struct utf8range {
-    int lower;     /* lower inclusive */
-    int upper;     /* upper exclusive */
-};
-
-/* From http://unicode.org/Public/UNIDATA/UnicodeData.txt */
-static const struct utf8range unicode_range_combining[] = {
-        { 0x0300, 0x0370 },     { 0x0483, 0x048a },     { 0x0591, 0x05d0 },     { 0x0610, 0x061b },
-        { 0x064b, 0x0660 },     { 0x0670, 0x0671 },     { 0x06d6, 0x06dd },     { 0x06df, 0x06e5 },
-        { 0x06e7, 0x06ee },     { 0x0711, 0x0712 },     { 0x0730, 0x074d },     { 0x07a6, 0x07b1 },
-        { 0x07eb, 0x07f4 },     { 0x0816, 0x0830 },     { 0x0859, 0x085e },     { 0x08d4, 0x0904 },
-        { 0x093a, 0x0958 },     { 0x0962, 0x0964 },     { 0x0981, 0x0985 },     { 0x09bc, 0x09ce },
-        { 0x09d7, 0x09dc },     { 0x09e2, 0x09e6 },     { 0x0a01, 0x0a05 },     { 0x0a3c, 0x0a59 },
-        { 0x0a70, 0x0a72 },     { 0x0a75, 0x0a85 },     { 0x0abc, 0x0ad0 },     { 0x0ae2, 0x0ae6 },
-        { 0x0afa, 0x0b05 },     { 0x0b3c, 0x0b5c },     { 0x0b62, 0x0b66 },     { 0x0b82, 0x0b83 },
-        { 0x0bbe, 0x0bd0 },     { 0x0bd7, 0x0be6 },     { 0x0c00, 0x0c05 },     { 0x0c3e, 0x0c58 },
-        { 0x0c62, 0x0c66 },     { 0x0c81, 0x0c85 },     { 0x0cbc, 0x0cde },     { 0x0ce2, 0x0ce6 },
-        { 0x0d00, 0x0d05 },     { 0x0d3b, 0x0d4e },     { 0x0d57, 0x0d58 },     { 0x0d62, 0x0d66 },
-        { 0x0d82, 0x0d85 },     { 0x0dca, 0x0de6 },     { 0x0df2, 0x0df4 },     { 0x0e31, 0x0e32 },
-        { 0x0e34, 0x0e3f },     { 0x0e47, 0x0e4f },     { 0x0eb1, 0x0eb2 },     { 0x0eb4, 0x0ebd },
-        { 0x0ec8, 0x0ed0 },     { 0x0f18, 0x0f1a },     { 0x0f35, 0x0f3a },     { 0x0f3e, 0x0f40 },
-        { 0x0f71, 0x0f88 },     { 0x0f8d, 0x0fbe },     { 0x0fc6, 0x0fc7 },     { 0x102b, 0x103f },
-        { 0x1056, 0x105a },     { 0x105e, 0x1065 },     { 0x1067, 0x106e },     { 0x1071, 0x1075 },
-        { 0x1082, 0x1090 },     { 0x109a, 0x109e },     { 0x135d, 0x1360 },     { 0x1712, 0x1720 },
-        { 0x1732, 0x1735 },     { 0x1752, 0x1760 },     { 0x1772, 0x1780 },     { 0x17b4, 0x17d4 },
-        { 0x17dd, 0x17e0 },     { 0x180b, 0x180e },     { 0x1885, 0x1887 },     { 0x18a9, 0x18aa },
-        { 0x1920, 0x1940 },     { 0x1a17, 0x1a1e },     { 0x1a55, 0x1a80 },     { 0x1ab0, 0x1b05 },
-        { 0x1b34, 0x1b45 },     { 0x1b6b, 0x1b74 },     { 0x1b80, 0x1b83 },     { 0x1ba1, 0x1bae },
-        { 0x1be6, 0x1bfc },     { 0x1c24, 0x1c3b },     { 0x1cd0, 0x1ce9 },     { 0x1ced, 0x1cee },
-        { 0x1cf2, 0x1cf5 },     { 0x1cf7, 0x1d00 },     { 0x1dc0, 0x1e00 },     { 0x20d0, 0x2100 },
-        { 0x2cef, 0x2cf2 },     { 0x2d7f, 0x2d80 },     { 0x2de0, 0x2e00 },     { 0x302a, 0x3030 },
-        { 0x3099, 0x309b },     { 0xa66f, 0xa67e },     { 0xa69e, 0xa6a0 },     { 0xa6f0, 0xa6f2 },
-        { 0xa802, 0xa803 },     { 0xa806, 0xa807 },     { 0xa80b, 0xa80c },     { 0xa823, 0xa828 },
-        { 0xa880, 0xa882 },     { 0xa8b4, 0xa8ce },     { 0xa8e0, 0xa8f2 },     { 0xa926, 0xa92e },
-        { 0xa947, 0xa95f },     { 0xa980, 0xa984 },     { 0xa9b3, 0xa9c1 },     { 0xa9e5, 0xa9e6 },
-        { 0xaa29, 0xaa40 },     { 0xaa43, 0xaa44 },     { 0xaa4c, 0xaa50 },     { 0xaa7b, 0xaa7e },
-        { 0xaab0, 0xaab5 },     { 0xaab7, 0xaab9 },     { 0xaabe, 0xaac2 },     { 0xaaeb, 0xaaf0 },
-        { 0xaaf5, 0xab01 },     { 0xabe3, 0xabf0 },     { 0xfb1e, 0xfb1f },     { 0xfe00, 0xfe10 },
-        { 0xfe20, 0xfe30 },
-};
-
-/* From http://unicode.org/Public/UNIDATA/EastAsianWidth.txt */
-static const struct utf8range unicode_range_wide[] = {
-        { 0x1100, 0x115f },     { 0x231a, 0x231b },     { 0x2329, 0x232a },     { 0x23e9, 0x23ec },
-        { 0x23f0, 0x23f0 },     { 0x23f3, 0x23f3 },     { 0x25fd, 0x25fe },     { 0x2614, 0x2615 },
-        { 0x2648, 0x2653 },     { 0x267f, 0x267f },     { 0x2693, 0x2693 },     { 0x26a1, 0x26a1 },
-        { 0x26aa, 0x26ab },     { 0x26bd, 0x26be },     { 0x26c4, 0x26c5 },     { 0x26ce, 0x26ce },
-        { 0x26d4, 0x26d4 },     { 0x26ea, 0x26ea },     { 0x26f2, 0x26f3 },     { 0x26f5, 0x26f5 },
-        { 0x26fa, 0x26fa },     { 0x26fd, 0x26fd },     { 0x2705, 0x2705 },     { 0x270a, 0x270b },
-        { 0x2728, 0x2728 },     { 0x274c, 0x274c },     { 0x274e, 0x274e },     { 0x2753, 0x2755 },
-        { 0x2757, 0x2757 },     { 0x2795, 0x2797 },     { 0x27b0, 0x27b0 },     { 0x27bf, 0x27bf },
-        { 0x2b1b, 0x2b1c },     { 0x2b50, 0x2b50 },     { 0x2b55, 0x2b55 },     { 0x2e80, 0x2e99 },
-        { 0x2e9b, 0x2ef3 },     { 0x2f00, 0x2fd5 },     { 0x2ff0, 0x2ffb },     { 0x3001, 0x303e },
-        { 0x3041, 0x3096 },     { 0x3099, 0x30ff },     { 0x3105, 0x312e },     { 0x3131, 0x318e },
-        { 0x3190, 0x31ba },     { 0x31c0, 0x31e3 },     { 0x31f0, 0x321e },     { 0x3220, 0x3247 },
-        { 0x3250, 0x32fe },     { 0x3300, 0x4dbf },     { 0x4e00, 0xa48c },     { 0xa490, 0xa4c6 },
-        { 0xa960, 0xa97c },     { 0xac00, 0xd7a3 },     { 0xf900, 0xfaff },     { 0xfe10, 0xfe19 },
-        { 0xfe30, 0xfe52 },     { 0xfe54, 0xfe66 },     { 0xfe68, 0xfe6b },     { 0x16fe0, 0x16fe1 },
-        { 0x17000, 0x187ec },   { 0x18800, 0x18af2 },   { 0x1b000, 0x1b11e },   { 0x1b170, 0x1b2fb },
-        { 0x1f004, 0x1f004 },   { 0x1f0cf, 0x1f0cf },   { 0x1f18e, 0x1f18e },   { 0x1f191, 0x1f19a },
-        { 0x1f200, 0x1f202 },   { 0x1f210, 0x1f23b },   { 0x1f240, 0x1f248 },   { 0x1f250, 0x1f251 },
-        { 0x1f260, 0x1f265 },   { 0x1f300, 0x1f320 },   { 0x1f32d, 0x1f335 },   { 0x1f337, 0x1f37c },
-        { 0x1f37e, 0x1f393 },   { 0x1f3a0, 0x1f3ca },   { 0x1f3cf, 0x1f3d3 },   { 0x1f3e0, 0x1f3f0 },
-        { 0x1f3f4, 0x1f3f4 },   { 0x1f3f8, 0x1f43e },   { 0x1f440, 0x1f440 },   { 0x1f442, 0x1f4fc },
-        { 0x1f4ff, 0x1f53d },   { 0x1f54b, 0x1f54e },   { 0x1f550, 0x1f567 },   { 0x1f57a, 0x1f57a },
-        { 0x1f595, 0x1f596 },   { 0x1f5a4, 0x1f5a4 },   { 0x1f5fb, 0x1f64f },   { 0x1f680, 0x1f6c5 },
-        { 0x1f6cc, 0x1f6cc },   { 0x1f6d0, 0x1f6d2 },   { 0x1f6eb, 0x1f6ec },   { 0x1f6f4, 0x1f6f8 },
-        { 0x1f910, 0x1f93e },   { 0x1f940, 0x1f94c },   { 0x1f950, 0x1f96b },   { 0x1f980, 0x1f997 },
-        { 0x1f9c0, 0x1f9c0 },   { 0x1f9d0, 0x1f9e6 },   { 0x20000, 0x2fffd },   { 0x30000, 0x3fffd },
-};
-
-#define ARRAYSIZE(A) sizeof(A) / sizeof(*(A))
-
-static int cmp_range(const void *key, const void *cm)
+UTF8_STATIC int utf8_inspect(const char *str, int *c, int *dispwidth)
 {
-    const struct utf8range *range = (const struct utf8range *)cm;
-    int ch = *(int *)key;
-    if (ch < range->lower) {
-        return -1;
-    }
-    if (ch >= range->upper) {
-        return 1;
-    }
-    return 0;
+    int n = utf8_tounicode(str, c);
+    /* Should this be utf8_str_dispwidth(str, n) instead? */
+    *dispwidth = utf8_dispwidth(*c);
+    return utf8_char_bytes(str, n);
 }
 
-static int utf8_in_range(const struct utf8range *range, int num, int ch)
+UTF8_STATIC int utf8_str_dispwidth(const char *str)
 {
-    const struct utf8range *r =
-        bsearch(&ch, range, num, sizeof(*range), cmp_range);
-
-    if (r) {
-        return 1;
+    int width = 0;
+    while (*str) {
+        int w;
+        int c;
+        int n = utf8_inspect(str, &c, &w);
+        width += w;
+        str += n;
     }
-    return 0;
+    return width;
 }
 
-int utf8_width(int ch)
+/* Note: The following functions were taken largely as-is from
+ * https://github.com/antirez/linenoise.git
+ */
+static int utf8_is_variation_selector(int cp)
 {
-    /* short circuit for common case */
-    if (isascii(ch)) {
-        return 1;
+    return cp == 0xFE0E || cp == 0xFE0F;  /* Text/emoji style */
+}
+
+/* Check if codepoint is a skin tone modifier. */
+static int isSkinToneModifier(int cp)
+{
+    return cp >= 0x1F3FB && cp <= 0x1F3FF;
+}
+
+/* Check if codepoint is Zero Width Joiner. */
+static int utf8_is_zero_width_joiner(int cp)
+{
+    return cp == 0x200D;
+}
+
+/* Check if codepoint is a Regional Indicator (for flag emoji). */
+static int utf8_is_regional_indicator(int cp)
+{
+    return cp >= 0x1F1E6 && cp <= 0x1F1FF;
+}
+
+/* Check if codepoint is a combining mark or other zero-width character. */
+static int utf8_is_combining_mark(int cp)
+{
+    return (cp >= 0x0300 && cp <= 0x036F) ||   /* Combining Diacriticals */
+           (cp >= 0x1AB0 && cp <= 0x1AFF) ||   /* Combining Diacriticals Extended */
+           (cp >= 0x1DC0 && cp <= 0x1DFF) ||   /* Combining Diacriticals Supplement */
+           (cp >= 0x20D0 && cp <= 0x20FF) ||   /* Combining Diacriticals for Symbols */
+           (cp >= 0xFE20 && cp <= 0xFE2F);     /* Combining Half Marks */
+}
+
+/* Check if codepoint extends the previous character (doesn't start a new grapheme). */
+static int utf8_is_grapheme_extend(int cp)
+{
+    return utf8_is_variation_selector(cp) || isSkinToneModifier(cp) ||
+           utf8_is_zero_width_joiner(cp) || utf8_is_combining_mark(cp);
+}
+
+/* Note: The following functions are based on code from
+ * https://github.com/antirez/linenoise.git
+ */
+UTF8_STATIC int utf8_char_bytes(const char *str, int len)
+{
+    /* First we get the current character. Then we look ahead
+     * to see if there are any combining characters that follow it, and if so we
+     * treat them as part of the same "character".
+     */
+    int total = 0;
+
+    int c;
+    int n = utf8_tounicode(str, &c);
+    total += n;
+    str += n;
+
+    if (len < 0) {
+        len = strlen(str);
     }
-    if (utf8_in_range(unicode_range_combining, ARRAYSIZE(unicode_range_combining), ch)) {
+    const char *end = str + len;
+    int is_ri = utf8_is_regional_indicator(c);
+
+    /* Consume any extending characters that follow. */
+    while (str < end) {
+        /* Check the next character. */
+        n = utf8_tounicode(str, &c);
+
+        if (utf8_is_zero_width_joiner(c) && str + n < end) {
+            /* ZWJ: include it and the following character. */
+            total += n;
+            str += n;
+            /* Get the character after ZWJ. */
+            n = utf8_tounicode(str, &c);
+            total += n;
+            str += n;
+            continue;  /* Check for more extending after the joined char. */
+        } else if (utf8_is_grapheme_extend(c)) {
+            /* Variation selector, skin tone, combining mark, etc. */
+            total += n;
+            str += n;
+            continue;
+        } else if (is_ri && utf8_is_regional_indicator(c)) {
+            /* Second regional indicator for a flag pair. */
+            total += n;
+            str += n;
+            is_ri = 0;  /* Only pair once. */
+            continue;
+        } else {
+            break;
+        }
+    }
+
+    return total;
+
+}
+
+/* Return the display width of a Unicode codepoint. This is a heuristic
+ * that works for most common cases:
+ * - Control chars and zero-width: 0 columns
+ * - Grapheme-extending chars (VS, skin tone, ZWJ): 0 columns
+ * - ASCII printable: 1 column
+ * - Wide chars (CJK, emoji, fullwidth): 2 columns
+ * - Everything else: 1 column
+ *
+ * This is not a full wcwidth() implementation, but a minimal heuristic
+ * that handles emoji and CJK characters reasonably well. */
+UTF8_STATIC int utf8_dispwidth(int cp)
+{
+    /* Control characters and combining marks: zero width. */
+    if (cp < 32 || (cp >= 0x7F && cp < 0xA0)) {
         return 0;
     }
-    if (utf8_in_range(unicode_range_wide, ARRAYSIZE(unicode_range_wide), ch)) {
-        return 2;
+    if (utf8_is_combining_mark(cp)) {
+        return 0;
     }
-    return 1;
+
+    /* Grapheme-extending characters: zero width.
+     * These modify the preceding character rather than taking space. */
+    if (utf8_is_variation_selector(cp) || utf8_is_combining_mark(cp) || utf8_is_grapheme_extend(cp)) {
+        return 0;
+    }
+
+    /* Wide character ranges - these display as 2 columns:
+     * - CJK Unified Ideographs and Extensions
+     * - Fullwidth forms
+     * - Various emoji ranges */
+    if (cp >= 0x1100 &&
+        (cp <= 0x115F ||                      /* Hangul Jamo */
+         cp == 0x2329 || cp == 0x232A ||      /* Angle brackets */
+         (cp >= 0x231A && cp <= 0x231B) ||    /* Watch, Hourglass */
+         (cp >= 0x23E9 && cp <= 0x23F3) ||    /* Various symbols */
+         (cp >= 0x23F8 && cp <= 0x23FA) ||    /* Various symbols */
+         (cp >= 0x25AA && cp <= 0x25AB) ||    /* Small squares */
+         (cp >= 0x25B6 && cp <= 0x25C0) ||    /* Play/reverse buttons */
+         (cp >= 0x25FB && cp <= 0x25FE) ||    /* Squares */
+         (cp >= 0x2600 && cp <= 0x26FF) ||    /* Misc Symbols (sun, cloud, etc) */
+         (cp >= 0x2700 && cp <= 0x27BF) ||    /* Dingbats (❤, ✂, etc) */
+         (cp >= 0x2934 && cp <= 0x2935) ||    /* Arrows */
+         (cp >= 0x2B05 && cp <= 0x2B07) ||    /* Arrows */
+         (cp >= 0x2B1B && cp <= 0x2B1C) ||    /* Squares */
+         cp == 0x2B50 || cp == 0x2B55 ||      /* Star, circle */
+         (cp >= 0x2E80 && cp <= 0xA4CF &&
+          cp != 0x303F) ||                    /* CJK ... Yi */
+         (cp >= 0xAC00 && cp <= 0xD7A3) ||    /* Hangul Syllables */
+         (cp >= 0xF900 && cp <= 0xFAFF) ||    /* CJK Compatibility Ideographs */
+         (cp >= 0xFE10 && cp <= 0xFE1F) ||    /* Vertical forms */
+         (cp >= 0xFE30 && cp <= 0xFE6F) ||    /* CJK Compatibility Forms */
+         (cp >= 0xFF00 && cp <= 0xFF60) ||    /* Fullwidth Forms */
+         (cp >= 0xFFE0 && cp <= 0xFFE6) ||    /* Fullwidth Signs */
+         (cp >= 0x1F1E6 && cp <= 0x1F1FF) ||  /* Regional Indicators (flags) */
+         (cp >= 0x1F300 && cp <= 0x1F64F) ||  /* Misc Symbols and Emoticons */
+         (cp >= 0x1F680 && cp <= 0x1F6FF) ||  /* Transport and Map Symbols */
+         (cp >= 0x1F900 && cp <= 0x1F9FF) ||  /* Supplemental Symbols */
+         (cp >= 0x1FA00 && cp <= 0x1FAFF) ||  /* Chess, Extended-A */
+         (cp >= 0x20000 && cp <= 0x2FFFF)))   /* CJK Extension B and beyond */
+        return 2;
+
+    return 1; /* Default: single width */
 }
+
 #endif
 #line 1 "stringbuf.h"
 #ifndef STRINGBUF_H
 #define STRINGBUF_H
 /**
- * resizable string buffer
+ * resizable string buffer supporting utf8 "characters" if USE_UTF8 is defined.
  *
- * (c) 2017-2020 Steve Bennett <steveb@workware.net.au>
+ * Note that here "characters" means utf8 graphemes, which may
+ * correspond to more than one codepoint.
+ *
+ * (c) 2017-2026 Steve Bennett <steveb@workware.net.au>
  *
  * See utf8.c for licence details.
  */
@@ -450,13 +546,7 @@ static inline int sb_len(stringbuf *sb) {
  * 
  * Returns 0 for both a NULL buffer and an empty buffer.
  */
-static inline int sb_chars(stringbuf *sb) {
-#ifdef USE_UTF8
-	return sb->chars;
-#else
-	return sb->last;
-#endif
-}
+int sb_chars(stringbuf *sb);
 
 /**
  * Appends a null terminated string to the stringbuf
@@ -466,9 +556,6 @@ void sb_append(stringbuf *sb, const char *str);
 /**
  * Like sb_append() except does not require a null terminated string.
  * The length of 'str' is given as 'len'
- *
- * Note that in utf8 mode, characters will *not* be counted correctly
- * if a partial utf8 sequence is added with sb_append_len()
  */
 void sb_append_len(stringbuf *sb, const char *str, int len);
 
@@ -490,18 +577,39 @@ static inline char *sb_str(const stringbuf *sb)
  * Inserts the given string *before* (zero-based) byte 'index' in the stringbuf.
  * If index is past the end of the buffer, the string is appended,
  * just like sb_append()
+ * len is the length of 'str' in bytes, or -1 to indicate a null terminated string.
+ *
+ * In utf8 mode, be careful to only insert at the start of a char.
  */
-void sb_insert(stringbuf *sb, int index, const char *str);
+void sb_insert_len(stringbuf *sb, int index, const char *str, int len);
 
 /**
- * Delete 'len' bytes in the string at the given index.
+ * Like sb_insert_len() except 'str' is null terminated.
+ */
+#define sb_insert(SB, I, STR) sb_insert_len(SB, I, STR, -1)
+
+/**
+ * Like sb_insert_len() except position is given as a character index instead of a byte index.
+ */
+void sb_insert_chars(stringbuf *sb, int charindex, const char *str, int len);
+
+/**
+ * Delete 'len' bytes in the string at the given byte index.
  *
  * Any bytes past the end of the buffer are ignored.
  * The buffer remains null terminated.
  *
  * If len is -1, deletes to the end of the buffer.
+ *
+ * In utf8 mode, be careful to only delete whole chars.
  */
 void sb_delete(stringbuf *sb, int index, int len);
+
+/**
+ * Like sb_delete(), except position and length are given
+ * as characters instead of bytes.
+ */
+void sb_delete_chars(stringbuf *sb, int charindex, int nchars);
 
 /**
  * Clear to an empty buffer.
@@ -572,6 +680,42 @@ static void sb_realloc(stringbuf *sb, int newlen)
 	sb->remaining = newlen - sb->last;
 }
 
+/* Returns the character count, recalculating it if necessary.
+ */
+#ifdef USE_UTF8
+static int sb_get_charlen(stringbuf *sb)
+{
+	if (sb->chars < 0) {
+		sb->chars = utf8_charcount(sb->data, sb->last);
+	}
+	return sb->chars;
+}
+#endif
+
+/* Mark the char count as invalid so it can be recalculated when needed. */
+static void sb_invalidate_charlen(stringbuf *sb)
+{
+#ifdef USE_UTF8
+	sb->chars = -1;
+#else
+	(void)sb;
+#endif
+}
+
+/**
+ * Returns the utf8 character length of the buffer.
+ *
+ * Returns 0 for both a NULL buffer and an empty buffer.
+ */
+int sb_chars(stringbuf *sb)
+{
+#ifdef USE_UTF8
+	return sb_get_charlen(sb);
+#else
+	return sb->last;
+#endif
+}
+
 void sb_append(stringbuf *sb, const char *str)
 {
 	sb_append_len(sb, str, strlen(str));
@@ -587,9 +731,7 @@ void sb_append_len(stringbuf *sb, const char *str, int len)
 
 	sb->last += len;
 	sb->remaining -= len;
-#ifdef USE_UTF8
-	sb->chars += utf8_strlen(str, len);
-#endif
+	sb_invalidate_charlen(sb);
 }
 
 char *sb_to_string(stringbuf *sb)
@@ -611,7 +753,7 @@ char *sb_to_string(stringbuf *sb)
 /* Moves up all the data at position 'pos' and beyond by 'len' bytes
  * to make room for new data
  *
- * Note: Does *not* update sb->chars
+ * Note: Does *not* recalc char count
  */
 static void sb_insert_space(stringbuf *sb, int pos, int len)
 {
@@ -632,15 +774,13 @@ static void sb_insert_space(stringbuf *sb, int pos, int len)
 /**
  * Move down all the data from pos + len, effectively
  * deleting the data at position 'pos' of length 'len'
+ *
+ * Note: Does *not* recalc char count
  */
 static void sb_delete_space(stringbuf *sb, int pos, int len)
 {
 	assert(pos < sb->last);
 	assert(pos + len <= sb->last);
-
-#ifdef USE_UTF8
-	sb->chars -= utf8_strlen(sb->data + pos, len);
-#endif
 
 	/* Now move it up */
 	memmove(sb->data + pos, sb->data + pos + len, sb->last - pos - len);
@@ -650,21 +790,35 @@ static void sb_delete_space(stringbuf *sb, int pos, int len)
 	sb->data[sb->last] = 0;
 }
 
-void sb_insert(stringbuf *sb, int index, const char *str)
+void sb_insert_len(stringbuf *sb, int index, const char *str, int len)
 {
+	if (len < 0) {
+		len = strlen(str);
+	}
 	if (index >= sb->last) {
 		/* Inserting after the end of the list appends. */
-		sb_append(sb, str);
+		sb_append_len(sb, str, len);
 	}
 	else {
-		int len = strlen(str);
-
 		sb_insert_space(sb, index, len);
 		memcpy(sb->data + index, str, len);
-#ifdef USE_UTF8
-		sb->chars += utf8_strlen(str, len);
-#endif
 	}
+	sb_invalidate_charlen(sb);
+}
+
+/**
+ * Like sb_insert_len() except position is given as a character index instead of a byte index.
+ */
+void sb_insert_chars(stringbuf *sb, int charindex, const char *str, int len)
+{
+	/* Find the byte position of the char index */
+#ifdef USE_UTF8
+	int pos = utf8_index(sb->data, charindex);
+#else
+	int pos = charindex;
+#endif
+	/* And insert the string at that position */
+	sb_insert_len(sb, pos, str, len);
 }
 
 /**
@@ -680,7 +834,25 @@ void sb_delete(stringbuf *sb, int index, int len)
 		}
 
 		sb_delete_space(sb, pos - sb->data, len);
+		sb_invalidate_charlen(sb);
 	}
+}
+
+void sb_delete_chars(stringbuf *sb, int charpos, int nchars)
+{
+#ifdef USE_UTF8
+	if (charpos < sb_get_charlen(sb)) {
+		/* Find the byte position of the char index */
+		int pos = utf8_index(sb->data, charpos);
+		/* Now calculate the byte length of 'nchars' chars at this position */
+		int bytelen = utf8_index(sb->data + pos, nchars);
+		/* And delete them */
+		sb_delete(sb, pos, bytelen);
+	}
+#else
+	/* If we don't have UTF-8 support then just delete the bytes */
+	sb_delete(sb, charpos, nchars);
+#endif
 }
 
 void sb_clear(stringbuf *sb)
@@ -852,8 +1024,8 @@ void sb_clear(stringbuf *sb)
 
 /* ctrl('A') -> 0x01 */
 #define ctrl(C) ((C) - '@')
-/* meta('a') ->  0xe1 */
-#define meta(C) ((C) | 0x80)
+/* meta('a') ->  -0xe1 */
+#define meta(C) -((C) | 0x80)
 
 /* Use -ve numbers here to co-exist with normal unicode chars */
 enum {
@@ -893,7 +1065,8 @@ struct current {
     stringbuf *capture; /* capture buffer, or NULL for none. Always null terminated */
     stringbuf *output;  /* used only during refreshLine() - output accumulator */
 #if defined(USE_TERMIOS)
-    int fd;     /* Terminal fd */
+    int fdin;      /* Terminal input fd */
+    int fdout;     /* Terminal output fd */
     int pending; /* pending char fd_read_char() */
 #elif defined(USE_WINCONSOLE)
     HANDLE outh; /* Console output handle */
@@ -924,7 +1097,7 @@ static void set_current(struct current *current, const char *str);
 static int fd_isatty(struct current *current)
 {
 #ifdef USE_TERMIOS
-    return isatty(current->fd);
+    return isatty(current->fdin);
 #else
     (void)current;
     return 0;
@@ -1038,7 +1211,8 @@ donedigits:
 #define DRL(ARGS...) fprintf(dfh, ARGS)
 static FILE *dfh;
 
-static void DRL_CHAR(int ch)
+/* debug output - codepoint or control char */
+static void DRL_CODEPOINT(int ch)
 {
     if (ch < ' ') {
         DRL("^%c", ch + '@');
@@ -1050,19 +1224,35 @@ static void DRL_CHAR(int ch)
         DRL("%c", ch);
     }
 }
+
+/* debug output - null terminated string */
 static void DRL_STR(const char *str)
 {
     while (*str) {
         int ch;
         int n = utf8_tounicode(str, &ch);
         str += n;
-        DRL_CHAR(ch);
+        DRL_CODEPOINT(ch);
+    }
+}
+
+/* debug output - first character (grapheme cluster) of str */
+static void DRL_CHAR(const char *str)
+{
+    int bytes = utf8_char_bytes(str, -1);
+    while (bytes) {
+        int ch;
+        int n = utf8_tounicode(str, &ch);
+        DRL_CODEPOINT(ch);
+        bytes -= n;
+        str += n;
     }
 }
 #else
 #define DRL(...)
-#define DRL_CHAR(ch)
+#define DRL_CODEPOINT(ch)
 #define DRL_STR(str)
+#define DRL_CHAR(str)
 #endif
 
 #if defined(USE_WINCONSOLE)
@@ -1094,11 +1284,19 @@ static int isUnsupportedTerm(void) {
 static int enableRawMode(struct current *current) {
     struct termios raw;
 
-    current->fd = STDIN_FILENO;
+    current->fdin = STDIN_FILENO;
+    current->fdout = STDOUT_FILENO;
     current->cols = 0;
 
-    if (!isatty(current->fd) || isUnsupportedTerm() ||
-        tcgetattr(current->fd, &orig_termios) == -1) {
+    if (getenv("LINENOISE_ASSUME_TTY")) {
+        /* Set no buffering on stdout */
+        setvbuf(stdout, NULL, _IONBF, 0);
+        rawmode = 2;
+        return 0;
+    }
+
+    if (!isatty(current->fdin) || isUnsupportedTerm() ||
+        tcgetattr(current->fdin, &orig_termios) == -1) {
 fatal:
         errno = ENOTTY;
         return -1;
@@ -1128,7 +1326,7 @@ fatal:
      * settings we don't need to use TCSADRAIN and I have seen that hang on
      * OpenBSD when running under a pty
      */
-    if (tcsetattr(current->fd,TCSANOW,&raw) < 0) {
+    if (tcsetattr(current->fdin,TCSANOW,&raw) < 0) {
         goto fatal;
     }
     rawmode = 1;
@@ -1137,13 +1335,15 @@ fatal:
 
 static void disableRawMode(struct current *current) {
     /* Don't even check the return value as it's too late. */
-    if (rawmode && tcsetattr(current->fd,TCSANOW,&orig_termios) != -1)
-        rawmode = 0;
+    if (rawmode == 1) {
+        tcsetattr(current->fdin,TCSANOW,&orig_termios);
+    }
+    rawmode = 0;
 }
 
 /* At exit we'll try to fix the terminal to the initial conditions. */
 static void linenoiseAtExit(void) {
-    if (rawmode) {
+    if (rawmode == 1) {
         tcsetattr(STDIN_FILENO, TCSANOW, &orig_termios);
     }
     linenoiseHistoryFree();
@@ -1167,7 +1367,7 @@ static void outputChars(struct current *current, const char *buf, int len)
         sb_append_len(current->output, buf, len);
     }
     else {
-        IGNORE_RC(write(current->fd, buf, len));
+        IGNORE_RC(write(current->fdout, buf, len));
     }
 }
 
@@ -1253,14 +1453,14 @@ static int fd_read_char(struct current *current, int timeout)
         return c;
     }
 
-    p.fd = current->fd;
+    p.fd = current->fdin;
     p.events = POLLIN;
 
     if (poll(&p, 1, timeout) == 0) {
         /* timeout */
         return -1;
     }
-    if (read(current->fd, &c, 1) != 1) {
+    if (read(current->fdin, &c, 1) != 1) {
         return -1;
     }
     return c;
@@ -1282,15 +1482,15 @@ static int fd_read(struct current *current)
         buf[0] = current->pending;
         current->pending = 0;
     }
-    else if (read(current->fd, &buf[0], 1) != 1) {
+    else if (read(current->fdin, &buf[0], 1) != 1) {
         return -1;
     }
-    n = utf8_charlen(buf[0]);
+    n = utf8_bytelen(buf[0]);
     if (n < 1) {
         return -1;
     }
     for (i = 1; i < n; i++) {
-        if (read(current->fd, &buf[i], 1) != 1) {
+        if (read(current->fdin, &buf[i], 1) != 1) {
             return -1;
         }
     }
@@ -1357,6 +1557,13 @@ static int queryCursor(struct current *current, int* cols)
 static int getWindowSize(struct current *current)
 {
     struct winsize ws;
+
+    const char *linenoise_cols = getenv("LINENOISE_COLS");
+    if (linenoise_cols) {
+        /* Just trust what we are given for testing */
+        current->cols = atoi(linenoise_cols);
+        return 0;
+    }
 
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col != 0) {
         current->cols = ws.ws_col;
@@ -1504,30 +1711,37 @@ static int utf8_getchars(char *buf, int c)
 }
 #endif
 
-/**
- * Returns the unicode character at the given offset,
- * or -1 if none.
+/* Returns the length (in bytes) of the character at the given character position in current->buf,
+ * and stores the byte offset in *offset. If there is no character at that position, returns -1.
+ * and *offset is unchanged.
  */
-static int get_char(struct current *current, int pos)
+static int get_char_offset(struct current *current, int pos, int *offset)
 {
     if (pos >= 0 && pos < sb_chars(current->buf)) {
-        int c;
         int i = utf8_index(sb_str(current->buf), pos);
-        (void)utf8_tounicode(sb_str(current->buf) + i, &c);
-        return c;
+        int n = utf8_char_bytes(sb_str(current->buf) + i, -1);
+        *offset = i;
+        return n;
     }
     return -1;
 }
 
-static int char_display_width(int ch)
+/**
+ * Returns the unicode character at the given character position in current->buf,
+ * or -1 if none.
+ *
+ * Note that this only returns the first codepoint of a grapheme cluster (character)
+ *
+ */
+static int get_char(struct current *current, int pos)
 {
-    if (ch < ' ') {
-        /* control chars take two positions */
-        return 2;
+    int offset;
+    if (get_char_offset(current, pos, &offset) >= 0) {
+        int c;
+        (void)utf8_tounicode(sb_str(current->buf) + offset, &c);
+        return c;
     }
-    else {
-        return utf8_width(ch);
-    }
+    return -1;
 }
 
 #ifndef NO_COMPLETION
@@ -1565,8 +1779,8 @@ static int completeLine(struct current *current) {
         while(!stop) {
             /* Show completion or original buffer */
             if (i < lc.len) {
-                int chars = utf8_strlen(lc.cvec[i], -1);
-                refreshLineAlt(current, current->prompt, lc.cvec[i], chars);
+                int display_cols = utf8_str_dispwidth(lc.cvec[i]);
+                refreshLineAlt(current, current->prompt, lc.cvec[i], display_cols);
             } else {
                 refreshLine(current);
             }
@@ -1631,6 +1845,22 @@ void linenoiseSetFreeHintsCallback(linenoiseFreeHintsCallback *callback)
 
 #endif
 
+/* Like utf8_str_dispwidth, but only for the first charlen characters of str.
+ */
+static int utf8_str_dispwidth_len(const char *str, int charlen)
+{
+    int width = 0;
+    while (*str && charlen) {
+        int w;
+        int c;
+        int n = utf8_inspect(str, &c, &w);
+        width += w;
+        str += n;
+        charlen--;
+    }
+    return width;
+}
+
 
 static const char *reduceSingleBuf(const char *buf, int availcols, int *cursor_pos)
 {
@@ -1638,55 +1868,59 @@ static const char *reduceSingleBuf(const char *buf, int availcols, int *cursor_p
      * If necessary, strip chars off the front of buf until *cursor_pos
      * fits within availcols
      */
-    int needcols = 0;
-    int pos = 0;
     int new_cursor_pos = *cursor_pos;
-    const char *pt = buf;
+    const char *pt;
 
     DRL("reduceSingleBuf: availcols=%d, cursor_pos=%d\n", availcols, *cursor_pos);
-
-    while (*pt) {
-        int ch;
-        int n = utf8_tounicode(pt, &ch);
+    /* Debug print the initial state */
+    int col = 0;
+    int pos = 0;
+    for (pt = buf; *pt; ) {
+        int w;
+        int c;
+        if (pos == *cursor_pos) {
+            DRL("<cursor>");
+        }
+        DRL_CHAR(pt);
+        int n = utf8_inspect(pt, &c, &w);
+        if (col < availcols && col + w >= availcols) {
+            DRL("<avail>");
+        }
+        col += w;
         pt += n;
+    }
+    DRL("\n");
 
-        needcols += char_display_width(ch);
-
-        /* If we need too many cols, strip
-         * chars off the front of buf to make it fit.
-         * We keep 3 extra cols to the right of the cursor.
-         * 2 for possible wide chars, 1 for the last column that
-         * can't be used.
-         */
-        while (needcols >= availcols - 3) {
-            n = utf8_tounicode(buf, &ch);
-            buf += n;
-            needcols -= char_display_width(ch);
-            DRL_CHAR(ch);
-
+    pt = buf;
+    while (*pt) {
+        /* Find the column of the cursor position */
+        int cursor_col = utf8_str_dispwidth_len(buf, new_cursor_pos);
+        DRL("cursor_col of pos=%d is %d vs availcols=%d\n", new_cursor_pos, cursor_col, availcols);
+        if (cursor_col > availcols) {
+            /* Cursor is not visible, so strip one char off the beginning */
+            int w;
+            int c;
+            int n = utf8_inspect(pt, &c, &w);
+            DRL("remove char from front of buffer: ");
+            DRL_CHAR(pt);
+            DRL("\n");
+            pt += n;
             /* and adjust the apparent cursor position */
             new_cursor_pos--;
-
-            if (buf == pt) {
-                /* can't remove more than this */
-                break;
-            }
+            continue;
         }
-
-        if (pos++ == *cursor_pos) {
-            break;
-        }
-
+        /* done */
+        break;
     }
     DRL("<snip>");
-    DRL_STR(buf);
-    DRL("\nafter reduce, needcols=%d, new_cursor_pos=%d\n", needcols, new_cursor_pos);
+    DRL_STR(pt);
+    DRL("\nafter reduce, new_cursor_pos=%d\n", new_cursor_pos);
 
     /* Done, now new_cursor_pos contains the adjusted cursor position
      * and buf points to he adjusted start
      */
     *cursor_pos = new_cursor_pos;
-    return buf;
+    return pt;
 }
 
 static int mlmode = 0;
@@ -1720,15 +1954,15 @@ static int refreshShowHints(struct current *current, const char *buf, int availc
                 DRL("<hint bold=%d,color=%d>", bold, color);
                 pt = hint;
                 while (*pt) {
-                    int ch;
-                    int n = utf8_tounicode(pt, &ch);
-                    int width = char_display_width(ch);
+                    int width;
+                    int c;
+                    int n = utf8_inspect(pt, &c, &width);
 
                     if (width >= availcols) {
                         DRL("<hinteol>");
                         break;
                     }
-                    DRL_CHAR(ch);
+                    DRL_CHAR(pt);
 
                     availcols -= width;
                     outputChars(current, pt, n);
@@ -1756,7 +1990,7 @@ static void refreshStart(struct current *current)
 static void refreshEnd(struct current *current)
 {
     /* Output everything at once */
-    IGNORE_RC(write(current->fd, sb_str(current->output), sb_len(current->output)));
+    IGNORE_RC(write(current->fdout, sb_str(current->output), sb_len(current->output)));
     sb_free(current->output);
     current->output = NULL;
 }
@@ -1769,7 +2003,7 @@ static void refreshStartChars(struct current *current)
 static void refreshNewline(struct current *current)
 {
     DRL("<nl>");
-    outputChars(current, "\n", 1);
+    outputChars(current, "\r\n", 2);
 }
 
 static void refreshEndChars(struct current *current)
@@ -1841,7 +2075,7 @@ static void refreshLineAlt(struct current *current, const char *prompt, const ch
     while (*pt) {
         int width;
         int ch;
-        int n = utf8_tounicode(pt, &ch);
+        int n = utf8_inspect(pt, &ch, &width);
 
         if (visible && ch == CHAR_ESCAPE) {
             /* The start of an escape sequence, so not visible */
@@ -1857,7 +2091,9 @@ static void refreshLineAlt(struct current *current, const char *prompt, const ch
             displayrow++;
         }
         else {
-            width = visible * utf8_width(ch);
+            if (!visible) {
+                width = 0;
+            }
 
             displaycol += width;
             if (displaycol >= current->cols) {
@@ -1869,7 +2105,7 @@ static void refreshLineAlt(struct current *current, const char *prompt, const ch
                 displayrow++;
             }
 
-            DRL_CHAR(ch);
+            DRL_CHAR(pt);
 #ifdef USE_WINCONSOLE
             if (visible) {
                 outputChars(current, pt, n);
@@ -1914,16 +2150,21 @@ static void refreshLineAlt(struct current *current, const char *prompt, const ch
     notecursor = -1;
 
     while (*pt) {
-        int ch;
-        int n = utf8_tounicode(pt, &ch);
-        int width = char_display_width(ch);
+        int width;
+        int c;
+        int n = utf8_inspect(pt, &c, &width);
+        if (c < ' ') {
+            /* Control chars take up 2 spaces since we show them as ^X */
+            width = 2;
+        }
 
         if (currentpos == cursor_pos) {
             /* (e') wherever we output this character is where we want the cursor */
+            DRL("<cn>");
             notecursor = 1;
         }
 
-        if (displaycol + width >= current->cols) {
+        if (displaycol + width > current->cols) {
             if (mlmode == 0) {
                 /* In single line mode stop once we print as much as we can on one line */
                 DRL("<slmode>");
@@ -1943,15 +2184,15 @@ static void refreshLineAlt(struct current *current, const char *prompt, const ch
             DRL("<cursor>");
         }
 
-        displaycol += width;
-
-        if (ch < ' ') {
-            outputControlChar(current, ch + '@');
+        if (c < ' ') {
+            outputControlChar(current, c + '@');
         }
         else {
             outputChars(current, pt, n);
         }
-        DRL_CHAR(ch);
+        displaycol += width;
+
+        DRL_CHAR(pt);
         if (width != 1) {
             DRL("<w=%d>", width);
         }
@@ -2075,21 +2316,25 @@ static int remove_char(struct current *current, int pos)
 }
 
 /**
- * Insert 'ch' at position 'pos'
+ * Insert character 'ch' of length 'chbytes' at position 'pos'
+ *
+ * Note that ch must contain no more than one character
+ * (i.e. consume no more than one character position).
  *
  * Returns 1 if the line needs to be refreshed, 2 if not
  * and 0 if nothing was inserted (no room)
  */
-static int insert_char(struct current *current, int pos, int ch)
+static int insert_char(struct current *current, int pos, const char *ch, int chbytes)
 {
+    int rc = 0;
     if (pos >= 0 && pos <= sb_chars(current->buf)) {
-        char buf[MAX_UTF8_LEN + 1];
-        int offset = utf8_index(sb_str(current->buf), pos);
-        int n = utf8_getchars(buf, ch);
-        int rc = 1;
+        /* Verify that it is a single character */
+        int c;
+        int width;
+        int n = utf8_inspect(ch, &c, &width);
+        assert(n == chbytes);
 
-        /* null terminate since sb_insert() requires it */
-        buf[n] = 0;
+        rc = 1;
 
         /* Now we try to optimise in the simple but very common case that:
          * - outputChars() can be used directly (not win32)
@@ -2098,7 +2343,6 @@ static int insert_char(struct current *current, int pos, int ch)
          * - no hints are being shown
          */
         if (current->output && pos == current->pos && pos == sb_chars(current->buf)) {
-            int width = char_display_width(ch);
             if (current->colsright > width) {
                 /* Yes, can optimise */
                 current->colsright -= width;
@@ -2106,8 +2350,12 @@ static int insert_char(struct current *current, int pos, int ch)
                 rc = 2;
             }
         }
-        sb_insert(current->buf, offset, buf);
-        if (current->pos >= pos) {
+        /* Remember the old character count in case this does not increase
+         * the character count
+         */
+        int oldchars = sb_chars(current->buf);
+        sb_insert_chars(current->buf, pos, ch, chbytes);
+        if (current->pos >= pos && oldchars != sb_chars(current->buf)) {
             current->pos++;
         }
         if (rc == 2) {
@@ -2117,12 +2365,22 @@ static int insert_char(struct current *current, int pos, int ch)
             }
             else {
                 /* optimised output */
-                outputChars(current, buf, n);
+                outputChars(current, ch, n);
             }
         }
-        return rc;
     }
-    return 0;
+    return rc;
+}
+
+/* Like insert_char but takes a unicode codepoint and converts it to utf-8 before inserting.
+ * Returns the same as insert_char()
+ */
+static int insert_codepoint(struct current *current, int pos, int c)
+{
+    char buf[MAX_UTF8_LEN];
+    int n = utf8_getchars(buf, c);
+    int ret = insert_char(current, pos, buf, n);
+    return ret;
 }
 
 /**
@@ -2169,20 +2427,23 @@ static int remove_chars(struct current *current, int pos, int n)
  * Inserts the characters (string) 'chars' at the cursor position 'pos'.
  *
  * Returns 0 if no chars were inserted or non-zero otherwise.
+ *
  */
 static int insert_chars(struct current *current, int pos, const char *chars)
 {
     int inserted = 0;
 
+    /* We insert one "character" at a time, which may include multiple codepoints */
+
     while (*chars) {
-        int ch;
-        int n = utf8_tounicode(chars, &ch);
-        if (insert_char(current, pos, ch) == 0) {
+        /* Get a whole character */
+        int bytes = utf8_char_bytes(chars, -1);
+        if (insert_char(current, pos, chars, bytes) == 0) {
             break;
         }
         inserted++;
         pos++;
-        chars += n;
+        chars += bytes;
     }
     return inserted;
 }
@@ -2190,6 +2451,7 @@ static int insert_chars(struct current *current, int pos, const char *chars)
 static int skip_space_nonspace(struct current *current, int dir, int check_is_space)
 {
     int moved = 0;
+    /* need to reimplement this taking into account glyths/grapheme clusters */
     int checkoffset = (dir < 0) ? -1 : 0;
     int limit = (dir < 0) ? 0 : sb_chars(current->buf);
     while (current->pos != limit && (get_char(current, current->pos + checkoffset) == ' ') == check_is_space) {
@@ -2323,7 +2585,7 @@ static int reverseIncrementalSearch(struct current *current)
                 /* Copy the matching line and set the cursor position */
                 history_index = history_len - 1 - searchpos;
                 set_current(current,history[searchpos]);
-                current->pos = utf8_strlen(history[searchpos], p - history[searchpos]);
+                current->pos = utf8_charcount(history[searchpos], p - history[searchpos]);
                 break;
             }
         }
@@ -2474,15 +2736,24 @@ static int linenoiseEdit(struct current *current) {
             if (current->pos > 0 && current->pos <= sb_chars(current->buf)) {
                 /* If cursor is at end, transpose the previous two chars */
                 int fixer = (current->pos == sb_chars(current->buf));
-                c = get_char(current, current->pos - fixer);
-                remove_char(current, current->pos - fixer);
-                insert_char(current, current->pos - 1, c);
-                refreshLine(current);
+                int offset;
+                int n = get_char_offset(current, current->pos - fixer, &offset);
+                assert(n > 0);
+                /* We need to copy this char before we remove it so we can reinsert it
+                 * This size should be good enough for all practical purposes. If not, do nothing
+                 */
+                char buf[32];
+                if (n <= (int)sizeof(buf)) {
+                    memcpy(buf, sb_str(current->buf) + offset, n);
+                    remove_char(current, current->pos - fixer);
+                    insert_char(current, current->pos - 1, buf, n);
+                    refreshLine(current);
+                }
             }
             break;
         case ctrl('V'):    /* ctrl-v */
             /* Insert the ^V first */
-            if (insert_char(current, current->pos, c)) {
+            if (insert_codepoint(current, current->pos, c)) {
                 refreshLine(current);
                 /* Now wait for the next char. Can insert anything except \0 */
                 c = fd_read(current);
@@ -2491,7 +2762,7 @@ static int linenoiseEdit(struct current *current) {
                 remove_char(current, current->pos - 1);
                 if (c > 0) {
                     /* Insert the actual char, can't be error or null */
-                    insert_char(current, current->pos, c);
+                    insert_codepoint(current, current->pos, c);
                 }
                 refreshLine(current);
             }
@@ -2563,7 +2834,7 @@ static int linenoiseEdit(struct current *current) {
             }
             /* Only tab is allowed without ^V */
             if (c == '\t' || c >= ' ') {
-                if (insert_char(current, current->pos, c) == 1) {
+                if (insert_codepoint(current, current->pos, c) == 1) {
                     refreshLine(current);
                 }
             }
