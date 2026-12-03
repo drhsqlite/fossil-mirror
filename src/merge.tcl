@@ -1,6 +1,8 @@
 # Show details of a 3-way merge operation.  The left-most column is the
 # common ancestor.  The next two columns are edits of that common ancestor.
-# The right-most column is the result of the merge.
+# The fourth column is the (suggested) result of the merge.  The fifth
+# column is the content of the file as it currently exists on disk, shown
+# as a diff against the second (local) column and line-aligned with it.
 #
 # Several variables will have been initialized:
 #
@@ -90,12 +92,149 @@ proc dehtml {x} {
 }
 
 proc cols {} {
-  return [list .lnA .txtA .lnB .txtB .lnC .txtC .lnD .txtD]
+  return [list .lnA .txtA .lnB .txtB .lnC .txtC .lnD .txtD .lnE .txtE]
 }
 
 proc colType {c} {
   regexp {[a-z]+} $c type
   return $type
+}
+
+# Load the diff between the local (pre-merge) file and the file as it is on
+# disk now into these arrays:
+#
+#    eKind(K)   com, edit, or del for local line K (1-based)
+#    eText(K)   text of the current line corresponding to local line K
+#    eIns(K)    list of current-file lines inserted after local line K
+#               (K==0 means before the first local line)
+#
+proc loadCurrent {fn} {
+  global fossilexe debug eKind eText eIns eOK
+  array unset eKind
+  array unset eText
+  array unset eIns
+  set eOK 0
+  set cmd "| $fossilexe merge-info --diff25"
+  lappend cmd $fn --tcl $fn -c -1
+  if {$debug} {
+    regsub {^\| +} $cmd {} cmd2
+    puts $cmd2
+    flush stdout
+  }
+  if {[catch {
+    set in [open $cmd r]
+    fconfigure $in -encoding utf-8
+    set data [read $in]
+    close $in
+  } msg]} {
+    return
+  }
+  set k 0
+  foreach line [split $data \n] {
+    if {[catch {llength $line}] || $line eq ""} continue
+    switch -- [lindex $line 0] {
+      COM  {incr k; set eKind($k) com; set eText($k) [lindex $line 1]}
+      DEL  {incr k; set eKind($k) del; set eText($k) {}}
+      EDIT {
+        incr k
+        set eKind($k) edit
+        set n [expr {[llength $line]-1}]
+        set t {}
+        for {set i 1} {$i+2<=$n} {incr i 3} {
+          append t [lindex $line $i] [lindex $line [expr {$i+2}]]
+        }
+        if {$i<=$n} {append t [lindex $line $i]}
+        set eText($k) $t
+      }
+      INS  {lappend eIns($k) [lindex $line 1]}
+    }
+  }
+  set eOK 1
+}
+
+proc eBlank {{tag -}} {
+  .lnE insert end \n -
+  .txtE insert end \n $tag
+}
+proc eLine {text tag} {
+  global lnE
+  .lnE insert end $lnE\n -
+  incr lnE
+  .txtE insert end $text\n $tag
+}
+# Emit the E-column content for local line K.
+proc eLocal {k} {
+  global eKind eText
+  if {![info exists eKind($k)]} {eBlank; return}
+  switch $eKind($k) {
+    com  {eLine $eText($k) -}
+    edit {eLine $eText($k) chng}
+    del  {eBlank rm}
+  }
+}
+# Emit lines inserted after local line K.  These need new rows in all
+# five columns.
+proc eExtras {k} {
+  global eIns
+  if {![info exists eIns($k)]} return
+  foreach t $eIns($k) {
+    foreach x {A B C D} {
+      .ln$x insert end \n -
+      .txt$x insert end \n -
+    }
+    eLine $t add
+  }
+}
+# Handle a skipped region of N local lines starting at local line START.
+proc eSkip {n start} {
+  global eKind eIns lnE
+  if {$n<=0} {
+    .lnE insert end \n hrln
+    .txtE insert end \n hrtxt
+    return
+  }
+  set chng 0
+  set lines 0
+  for {set k $start} {$k<$start+$n} {incr k} {
+    if {[info exists eKind($k)]} {
+      if {$eKind($k) ne "com"} {incr chng}
+      if {$eKind($k) ne "del"} {incr lines}
+    } else {
+      incr lines
+    }
+    if {[info exists eIns($k)]} {
+      incr chng [llength $eIns($k)]
+      incr lines [llength $eIns($k)]
+    }
+  }
+  if {$chng==0} {
+    .lnE insert end ...\n hrln
+    .txtE insert end [string repeat . 30]\n hrtxt
+  } else {
+    .lnE insert end ...\n hrln
+    .txtE insert end "... $chng changed line(s) not shown ...\n" {hrtxt chng}
+  }
+  incr lnE $lines
+}
+
+# Local lines after LAST are not shown by the other four columns.  If there
+# are changes in them, add one row saying so.
+proc eTail {last} {
+  global eKind eIns
+  set chng 0
+  foreach k [array names eKind] {
+    if {$k>$last} {
+      if {$eKind($k) ne "com"} {incr chng}
+      if {[info exists eIns($k)]} {incr chng [llength $eIns($k)]}
+    }
+  }
+  if {$chng==0} return
+  foreach x {A B C D} {
+    .ln$x insert end \n -
+    .txt$x insert end \n -
+  }
+  .lnE insert end \n -
+  .txtE insert end "... $chng changed line(s) not shown ...\n" chng
 }
 
 proc readMerge {args} {
@@ -131,10 +270,16 @@ proc readMerge {args} {
   set lnB 1
   set lnC 1
   set lnD 1
+  set lastLoc 0
+  global lnE eOK
+  set lnE 1
+  if {[info exists current_file]} {loadCurrent $fn} else {set eOK 0}
   foreach {A B C D} $mergetxt {
+    set curLocal 0
     set key1 [string index $A 0]
     if {$key1=="S"} {
       scan [string range $A 1 end] "%d %d %d %d" nA nB nC nD
+      set startB $lnB
       foreach x {A B C D} {
         set N [set n$x]
         incr ln$x $N
@@ -146,6 +291,8 @@ proc readMerge {args} {
           .txt$x insert end \n hrtxt
         }
       }
+      eSkip $nB $startB
+      if {$nB>0} {set lastLoc [expr {$startB+$nB-1}]}
       continue
     }
     set key2 [string index $B 0]
@@ -172,6 +319,7 @@ proc readMerge {args} {
       .nameB config -text [string range $B 1 end]
     } else {
       .lnB insert end $lnB\n -
+      set curLocal $lnB
       incr lnB
       if {$key4=="2"} {set tag chng} {set tag -}
       if {$key2=="1"} {
@@ -221,7 +369,19 @@ proc readMerge {args} {
         .txtD insert end [string range $D 1 end]\n -
       }
     }
+    if {$key1=="N"} {
+      if {[info exists fn]} {set tl [file tail $fn]} else {set tl {(file)}}
+      .nameE config -text "$tl (on-disk)"
+      eExtras 0
+    } elseif {$curLocal>0} {
+      eLocal $curLocal
+      eExtras $curLocal
+      set lastLoc $curLocal
+    } else {
+      eBlank
+    }
   }
+  if {$eOK} {eTail $lastLoc}
   foreach c [cols] {
     set type [colType $c]
     if {$type ne "txt"} {
@@ -233,13 +393,15 @@ proc readMerge {args} {
   if {$lnB>$mx} {set mx $lnB}
   if {$lnC>$mx} {set mx $lnC}
   if {$lnD>$mx} {set mx $lnD}
+  if {$lnE>$mx} {set mx $lnE}
   global lnWidth
   set lnWidth [string length [format +%d $mx]]
   .lnA config -width $lnWidth
   .lnB config -width $lnWidth
   .lnC config -width $lnWidth
   .lnD config -width $lnWidth
-  grid columnconfig . {0 2 4 6} -minsize $lnWidth
+  .lnE config -width $lnWidth
+  grid columnconfig . {0 2 4 6 8} -minsize $lnWidth
 }
 
 proc viewDiff {idx} {
@@ -350,18 +512,25 @@ foreach {key axis args} {
 frame .bb
 ::ttk::menubutton .bb.diff2 -text {2-way diff} -menu .bb.diff2.m
 menu .bb.diff2.m -tearoff 0
-.bb.diff2.m add command -label {baseline vs local} -command {two-way 12}
-.bb.diff2.m add command -label {baseline vs merge-in} -command {two-way 13}
-.bb.diff2.m add command -label {baseline vs current} -command {two-way 14}
-.bb.diff2.m add command -label {local vs merge-in} -command {two-way 23}
-.bb.diff2.m add command -label {local vs current} -command {two-way 24}
-.bb.diff2.m add command -label {merge-in vs current} -command {two-way 34}
+foreach {label mode} {
+  {baseline vs local}           12
+  {baseline vs merge-in}        13
+  {baseline vs after-merge}     14
+  {baseline vs on-disk}         15
+  {local vs merge-in}           23
+  {local vs after-merge}        24
+  {local vs on-disk}            25
+  {merge-in vs after-merge}     34
+  {merge-in vs on-disk}         35
+  {after-merge vs on-disk}      45
+} {
+  .bb.diff2.m add command -label $label -command [list two-way $mode]
+}
 
-# Bring up a separate two-way diff between a pair of columns
-# the argument is one of:
-#    12       Baseline versus Local
-#    13       Baseline versus Merge-in
-#    23       Local versus Merge-in
+# Bring up a separate two-way diff between a pair of columns.  The argument
+# is two digits naming the left and right content:
+#    1 baseline   2 local   3 merge-in   4 after-merge   5 on-disk
+# For example 25 is "local vs on-disk".
 #
 proc two-way {mode} {
   global current_file fossilexe debug darkmode ncontext
@@ -483,7 +652,7 @@ if {$tcl_platform(os)=="Darwin" || $useOptionMenu} {
   }
 }
 
-foreach {side syncCol} {A .txtA B .txtB C .txtC D .txtD} {
+foreach {side syncCol} {A .txtA B .txtB C .txtC D .txtD E .txtE} {
   set ln .ln$side
   text $ln -width 6
   $ln tag config - -justify right
@@ -504,13 +673,14 @@ text .mkr
 
 set mxwidth [lindex [wm maxsize .] 0]
 while {$CFG(WIDTH)>=40} {
-  set wanted [expr {([winfo reqwidth .lnA]+[winfo reqwidth .txtA])*4+30}]
+  set wanted [expr {([winfo reqwidth .lnA]+[winfo reqwidth .txtA])*5+30}]
   if {$wanted<=$mxwidth} break
   incr CFG(WIDTH) -10
   .txtA config -width $CFG(WIDTH)
   .txtB config -width $CFG(WIDTH)
   .txtC config -width $CFG(WIDTH)
   .txtD config -width $CFG(WIDTH)
+  .txtE config -width $CFG(WIDTH)
 }
 
 foreach c [cols] {
@@ -531,11 +701,13 @@ label .nameA
 label .nameB
 label .nameC
 label .nameD -text {Merge Result}
+label .nameE -text {Current}
 ::ttk::scrollbar .sby -command {.txtA yview} -orient vertical
 ::ttk::scrollbar .sbxA -command {.txtA xview} -orient horizontal
 ::ttk::scrollbar .sbxB -command {.txtB xview} -orient horizontal
 ::ttk::scrollbar .sbxC -command {.txtC xview} -orient horizontal
 ::ttk::scrollbar .sbxD -command {.txtD xview} -orient horizontal
+::ttk::scrollbar .sbxE -command {.txtE xview} -orient horizontal
 frame .spacer
 
 update idletasks
@@ -547,6 +719,7 @@ proc searchOnOff {} {
     .txtB tag remove search 1.0 end
     .txtC tag remove search 1.0 end
     .txtD tag remove search 1.0 end
+    .txtE tag remove search 1.0 end
     pack forget .bb.sframe
     focus .
   } else {
@@ -579,6 +752,7 @@ proc searchStep {direction incr start stop} {
     .txtA {set other .txtB}
     .txtB {set other .txtC}
     .txtC {set other .txtD}
+    .txtD {set other .txtE}
     default {set other .txtA}
   }
   if {[lsearch [$w mark names] search]<0} {
@@ -626,20 +800,22 @@ pack .bb.search -side left -fill y
 grid rowconfigure . 1 -weight 1 -minsize [winfo reqheight .nameA]
 grid rowconfigure . 2 -weight 100
 readMerge
-grid .bb -row 0 -columnspan 8
+grid .bb -row 0 -columnspan 10
 grid .nameA -row 1 -column 1 -sticky ew
 grid .nameB -row 1 -column 3 -sticky ew
 grid .nameC -row 1 -column 5 -sticky ew
 grid .nameD -row 1 -column 7 -sticky ew
+grid .nameE -row 1 -column 9 -sticky ew
 eval grid [cols] -row 2 -sticky nsew
-grid .sby -row 2 -column 8 -sticky ns
+grid .sby -row 2 -column 10 -sticky ns
 grid .sbxA -row 3 -column 1 -sticky ew
 grid .sbxB -row 3 -column 3 -sticky ew
 grid .sbxC -row 3 -column 5 -sticky ew
 grid .sbxD -row 3 -column 7 -sticky ew
-grid columnconfigure . {0 2 4 6} \
+grid .sbxE -row 3 -column 9 -sticky ew
+grid columnconfigure . {0 2 4 6 8} \
    -weight 1 -uniform a -minsize [winfo reqwidth .lnA]
-grid columnconfigure . {1 3 5 7} -weight 100 -uniform b
+grid columnconfigure . {1 3 5 7 9} -weight 100 -uniform b
 
 .spacer config -height [winfo height .sbxA]
 wm deiconify .

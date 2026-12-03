@@ -145,10 +145,14 @@ static void merge_info_tk(int bDark, int bAll, int nContext){
 **     0       Standard 3-way diff
 **     12      2-way diff between baseline and local
 **     13      2-way diff between baseline and merge-in
-**     14      2-way diff from baseline to checkout
+**     14      2-way diff from baseline to after-merge
+**     15      2-way diff from baseline to on-disk
 **     23      2-way diff between local and merge-in
-**     24      2-way diff from local to checkout
-**     34      2-way diff from merge-in to checkout
+**     24      2-way diff from local to after-merge
+**     25      2-way diff from local to on-disk
+**     34      2-way diff from merge-in to after-merge
+**     35      2-way diff from merge-in to on-disk
+**     45      2-way diff from after-merge to on-disk
 **
 ** For non-zero values of diffMode the two digits represent the left
 ** and right content for a two-way merge, with these meanings:
@@ -156,13 +160,17 @@ static void merge_info_tk(int bDark, int bAll, int nContext){
 **     1       The baseline or pivot of the 3-way           (baseline)
 **     2       The local value of the file prior to merge   (local)
 **     3       The file content being merged in             (merge-in)
-**     4       The file content currently in the checkout   (current)
+**     4       The text that the merge produced             (after-merge)
+**     5       The file content currently on disk           (on-disk)
 */
 static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   const char *zTreename;   /* Name of the file in the tree */
   Stmt q;                  /* To query the MERGESTAT table */
   MergeBuilder mb;         /* The merge builder object */
-  Blob pivot,v1,v2,cx,out; /* Blobs for holding content */
+  Blob pivot,v1,v2,cx,am,out; /* Blobs for holding content */
+  int dL = diffMode/10;    /* Left content of a 2-way diff */
+  int dR = diffMode%10;    /* Right content of a 2-way diff */
+  int needBase, needLocal, needMerge, needDisk, needAfter;
   const char *zFN;         /* A filename */
   int rid;                 /* RID value */
   int sz;                  /* File size value */
@@ -182,10 +190,15 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   }
   mergebuilder_init_tcl(&mb);
   mb.nContext = nContext;
+  needAfter = dL==4 || dR==4;
+  needBase  = diffMode==0 || dL==1 || needAfter;
+  needLocal = diffMode==0 || dL==2 || dR==2 || needAfter;
+  needMerge = diffMode==0 || dL==3 || dR==3 || needAfter;
+  needDisk  = dR==5;
 
   blob_zero(&pivot);
-  if( diffMode<=14 ){
-    /* For modes 0, 12, 13, and 14, load the baseline content in pivot */
+  if( needBase ){
+    /* Load the baseline content in pivot */
     zFN = db_column_text(&q, 0);
     if( zFN==0 ){
       /* No pivot because the file was added */
@@ -201,9 +214,8 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   }
 
   blob_zero(&cx);
-  if( (diffMode % 10)==4 ){
-    /* For modes 14, 24, and 34, read current value of the file from
-    ** disk into out. */
+  if( needDisk ){
+    /* Read the current value of the file from disk into cx. */
     char *zFile;
     zFN = db_column_text(&q, 7);
     zFile = mprintf("%s%s", g.zLocalRoot, zFN);
@@ -214,8 +226,8 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   }
 
   blob_zero(&v2);
-  if( diffMode==0 || diffMode==34 || (diffMode % 10)==3 ){
-    /* For modes 0, 13, 23, and 34 read the merge-in content into v2 */
+  if( needMerge ){
+    /* Read the merge-in content into v2 */
     zFN = db_column_text(&q, 5);
     if( zFN==0 ){
       /* File deleted in the merged-in branch */
@@ -231,8 +243,8 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   }
 
   blob_zero(&v1);
-  if( diffMode==0 || diffMode==12 || (diffMode/10)==2 ){
-    /* For modes 0, 12, 23, and 24, read the local content into v1 */
+  if( needLocal ){
+    /* Read the local content into v1 */
     zFN = db_column_text(&q, 2);
     if( zFN==0 ){
       /* File added by merge */
@@ -278,6 +290,28 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   **    24     v1       cx       local    vs current
   **    34     v2       cx       merge-in vs current
   */
+  blob_zero(&am);
+  if( needAfter ){
+    /* Compute the text that the merge produces, in the same way that the
+    ** merge command does, from private copies of the three inputs. */
+    MergeBuilder mb2;
+    Blob p2, a2, b2;
+    blob_copy(&p2, &pivot);
+    blob_copy(&a2, &v1);
+    blob_copy(&b2, &v2);
+    blob_materialize(&p2);
+    blob_materialize(&a2);
+    blob_materialize(&b2);
+    mergebuilder_init_text(&mb2);
+    mb2.pPivot = &p2;
+    mb2.pV1 = &a2;
+    mb2.pV2 = &b2;
+    mb2.pOut = &am;
+    merge_three_blobs(&mb2);
+    blob_reset(&p2);
+    blob_reset(&a2);
+    blob_reset(&b2);
+  }
   blob_zero(&out);
   if( diffMode==0 ){
     /* Set up the output and do a 3-way diff */
@@ -297,41 +331,17 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
     memset(&cfg, 0, sizeof(cfg));
     cfg.diffFlags = DIFF_TCL;
     cfg.nContext = mb.nContext;
-    switch( diffMode/10 ){
-      case 1: {
-        pLeft = &pivot;
-        zTagLeft = "baseline";
-        break;
-      }
-      case 2: {
-        pLeft = &v1;
-        zTagLeft = "local";
-        break;
-      }
-      default:
-      case 3: {
-        pLeft = &v2;
-        zTagLeft = "merge-in";
-        break;
-      }
+    switch( dL ){
+      case 1:  pLeft = &pivot;  zTagLeft = "baseline";    break;
+      case 2:  pLeft = &v1;     zTagLeft = "local";       break;
+      case 3:  pLeft = &v2;     zTagLeft = "merge-in";    break;
+      default: pLeft = &am;     zTagLeft = "after-merge"; break;
     }
-    switch( diffMode % 10 ){
-      case 2: {
-        pRight = &v1;
-        zTagRight = "local";
-        break;
-      }
-      case 3: {
-        pRight = &v2;
-        zTagRight = "merge-in";
-        break;
-      }
-      default:
-      case 4: {
-        pRight = &cx;
-        zTagRight = "current";
-        break;
-      }
+    switch( dR ){
+      case 2:  pRight = &v1;    zTagRight = "local";       break;
+      case 3:  pRight = &v2;    zTagRight = "merge-in";    break;
+      case 4:  pRight = &am;    zTagRight = "after-merge"; break;
+      default: pRight = &cx;    zTagRight = "on-disk";     break;
     }
     cfg.azLabel[0] = mprintf("%s (%s)", zFName, zTagLeft);
     cfg.azLabel[1] = mprintf("%s (%s)", zFName, zTagRight);
@@ -346,6 +356,7 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
   blob_reset(&v1);
   blob_reset(&v2);
   blob_reset(&cx);
+  blob_reset(&am);
   blob_reset(&out);
   db_finalize(&q);
 }
@@ -416,14 +427,26 @@ void merge_info_cmd(void){
   if( (zDiff2 = find_option("diff14", 0, 1))!=0 ){
     diffMode = 14;
   }else
+  if( (zDiff2 = find_option("diff15", 0, 1))!=0 ){
+    diffMode = 15;
+  }else
   if( (zDiff2 = find_option("diff23", 0, 1))!=0 ){
     diffMode = 23;
   }else
   if( (zDiff2 = find_option("diff24", 0, 1))!=0 ){
     diffMode = 24;
   }else
+  if( (zDiff2 = find_option("diff25", 0, 1))!=0 ){
+    diffMode = 25;
+  }else
   if( (zDiff2 = find_option("diff34", 0, 1))!=0 ){
     diffMode = 34;
+  }else
+  if( (zDiff2 = find_option("diff35", 0, 1))!=0 ){
+    diffMode = 35;
+  }else
+  if( (zDiff2 = find_option("diff45", 0, 1))!=0 ){
+    diffMode = 45;
   }
 
   if( zCnt ){
