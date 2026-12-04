@@ -1,5 +1,5 @@
-C Enhancements\sto\sthe\s"fossil\smerge-info\s--tk"\sGUI:\s(1)\sAdd\sa\s5th\scolumn\sof\ntext\swhich\sis\sthe\scurrent\sfile\scontent\son\sdisk.\s\s(2)\sAdd\sthe\sability\sto\nhide/show\sindividual\scolumns.
-D 2026-12-03T17:41:58.648
+C Restore\scorrect\scalloc()\sargument\sorder\sin\slinenoise\s-\sreported\supstream\safter\scompiler\swarnings\sand\sfixed\sthere.\sThis\smakes\slinenoise\sup-to-date\sas\sof\s2026-12-04.
+D 2026-12-04T08:29:11.832
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -268,7 +268,7 @@ F configure 6de06807819a3edd2a59b771050b9212afaf15004e33fa0de61a2424b0259e14 x
 F extsrc/cson_amalgamation.c 6244638c0b9d0c8f5dc832aa4601739250e4d3243728dae984d5dadb085d0567
 F extsrc/cson_amalgamation.h 3903869fccd066d54ce9716125e5d0fade48bc106b82a3c5f370160dcedc7551
 F extsrc/linenoise-win32.c bedc0921a43c17eb1a636fe83b91058cb0f1661a7c964e72801ff047b7c3dcaa
-F extsrc/linenoise.c 8202fe32018c58ed183e3643f769aea1ceff9c954b318870d0b06d347cb7a663
+F extsrc/linenoise.c ab2984f70f899b3821e6d27a7233f1d048efea1ea12c158d10015ac5891bb2a5
 F extsrc/linenoise.h 8f20fae1acd1ca76c4632c882249827410246f1045ebd800edeeea6b17905e00
 F extsrc/pikchr-worker.js 3eb34cda523e2cc003a6cd9faa9b1daf0552c9245c0d544435bf09e71c77bf87
 F extsrc/pikchr.c 080044411bbd03956d8e488e56fe2ea135c06e96b3bc7fe148740f2e7cbe70ba
@@ -1032,9 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c8625b4d1002949f2a39531646342ab6447bb3381211df3c526cc9e407721bbe 71f35c3be4ab4fbb0d1cd92e53ac96c69714b9360973df25b7a62767cba6a9a2
-R 8e091f1891f6f7853a51f3491d94b44c
-T +closed 71f35c3be4ab4fbb0d1cd92e53ac96c69714b9360973df25b7a62767cba6a9a2
-U drh
-Z 0f2ed628d8a1e744f4eefaa55ad1ecb6
+P 219461e4f319f2573c0b76dfc2d37fb04bfe61f85dd9d33dc5143ab68bacfe63
+R c1f1f9b78c0175cefc34055c866da969
+U danield
+Z 1a7585d9a780e7c25ab61b8ac85becad
 # Remove this line to create a well-formed Fossil manifest.
