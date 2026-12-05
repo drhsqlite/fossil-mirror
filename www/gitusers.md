@@ -563,21 +563,28 @@ switched to the tip of that branch, so subsequent commits don’t need the
 “`--branch`” option. You simply say `fossil commit` again to continue
 adding commits to the tip of that branch.
 
-To switch back to the parent branch, say something like:
+The closest Git equivalent is this confusing incantation:
+
+    git switch --create my-branch
+
+While it’s nice that Git has a single-command create-and-switch option,
+we think making it part of the commit is more sensible.
+
+To switch back to the parent branch in Fossil, say something like:
 
     fossil update trunk
 
-(This is approximately equivalent to `git checkout master`.)
+(This is approximately equivalent to `git checkout master`/`main`.)
 
-Fossil does also support the Git style, creating the branch ahead of
-need:
+Fossil does also support the more verbose Git style, creating the branch
+ahead of need:
 
     fossil branch new my-branch
     fossil up my-branch
     ...work on first commit...
     fossil commit
 
-This is more verbose, giving the same overall effect though the initial
+This gives the same overall effect though the initial
 actions are inverted: create a new branch for the first commit, switch
 the check-out directory to that branch, and make that first commit. As
 above, subsequent commits are descendants of that initial branch commit.

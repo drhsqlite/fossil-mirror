@@ -1,5 +1,5 @@
-C Made\squoting\sconsistent\sin\sthe\sGit\sto\sFossil\sTranslation\sGuide.
-D 2026-12-05T09:56:25.227
+C Added\sthe\s`git\sswitch\s--create\smy-branch`\salternative\sto\sthe\sgitusers\sdoc.
+D 2026-12-05T10:01:42.280
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -911,7 +911,7 @@ F www/fossil_logo_small2.gif 2a25c3c9b9f266b884e98fe0f73da2341e6fe733
 F www/fossil_logo_small3.gif 6c2768dcb62988ab402a8b0a3d9bd290cbe6c132
 F www/fossil_prompt.sh a19d50edded1cf7d088e5741aa16f4b0c91a50673669a1f816477c4771deea3d
 F www/fossil_prompt.wiki 1aa5ff0096c0d861d15472d58bb27427c0e44ce86316edcd0fd58cc1cb24b346
-F www/gitusers.md 64b1382601084e2a607945778b783f639d650037017ea8b2c4738058f032da9d
+F www/gitusers.md 8f89b7e1aee9fd06c674715775049f6666511e388083bf86246cac782725e631
 F www/globs.md 175382629ad5c9a69e951583b63bae9940c925cd186a21b834ca207fc806aeaa
 F www/glossary.md 656cbf8816502d7495c2ae16954f84c566214a88caca840e672b1a55317f7617
 F www/grep.md 376986dc5b6583971610042a8527648a2c9f36a8f6cbbcca8a28bc3e25c6a996
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b535f4c21ab195d8f8b94b7635a79bc57843f1219e06307b26fb9287d9c58e8d
-R d6455f4c489a6041eea3a76bf9b7d1ea
+P 5b568d7c7431789fca53fa3c1ae605850be20071b5fdcb06609938c711bccf3c
+R ade721b566b2711925ebf2b33c83725e
 U wyoung
-Z b8088216d3d01a3ccd5f1a52d4cf10e9
+Z a1b5af15b6f955cc1f186f23562a0472
 # Remove this line to create a well-formed Fossil manifest.
