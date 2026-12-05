@@ -1,5 +1,5 @@
-C Added\sthe\s`git\sswitch\s--create\smy-branch`\salternative\sto\sthe\sgitusers\sdoc.
-D 2026-12-05T10:01:42.280
+C Small\stweaks\sto\sthe\sCheck-Out\sWorkflows\sdoc.
+D 2026-12-05T10:09:39.413
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -858,7 +858,7 @@ F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
 F www/childprojects.wiki b9e85fab11f4fe1559182a24952be845062b33bb50d1ec8904b9289eeac60209
 F www/chroot.md aa30c06d3459077ae0ece24034226a7f4b874548d489c70b49aea6a173834894
-F www/ckout-workflows.md ccf327ca7123d7a98f948ab4548f4e2e977b95d1ed09c37cf7e7ae82ca08048e
+F www/ckout-workflows.md cfbe36f3f68e7d116af06183f721f3b344aae7bff62e84cec27af09b2788b7b6
 F www/co-vs-up.md 61850e6fc11a282121928647d8d38b64286459150e02a1e98adbf044707293bd
 F www/collisions.ipynb bc571b6a2764c04ea365f4ec72a644c02beb42855b4eb1b753141e77b174f225 x
 F www/colordiff.md 6f16b0907fb766bf6de861f65727b7ac314f39c903fab72f1cb83f48f4fafce1
@@ -1032,8 +1032,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 5b568d7c7431789fca53fa3c1ae605850be20071b5fdcb06609938c711bccf3c
-R ade721b566b2711925ebf2b33c83725e
+P 30fa1c592a4fa6ca3fe2306b6f1e5b743cd4a433478d0c1841e386498bed159a
+R 5cdc7a30b2369e8231da6be90a611d90
 U wyoung
-Z a1b5af15b6f955cc1f186f23562a0472
+Z ca0fd8d5dae152d7646fd2334a7ee13f
 # Remove this line to create a well-formed Fossil manifest.
