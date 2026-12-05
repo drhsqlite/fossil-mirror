@@ -1746,7 +1746,9 @@ static void qrfEscape(
   /* Make space to hold the escapes.  Copy the original text to the end
   ** of the available space. */
   if( eEsc==QRF_ESC_Symbol ) nCtrl *= 2;
-  sqlite3_str_appendchar(pStr, nCtrl, ' ');
+  if( nCtrl>0x7fffffff ) nCtrl = 0x7fffffff;
+  sqlite3_str_appendchar(pStr, (int)nCtrl, ' ');
+  if( sqlite3_str_errcode(pStr) ) return;
   zOut = (unsigned char*)sqlite3_str_value(pStr);
   if( zOut==0 ) return;
   zOut += iStart;
@@ -1949,6 +1951,49 @@ static void qrfEncodeText(Qrf *p, sqlite3_str *pOut, const char *zTxt){
       sqlite3_str_appendall(pOut, zTxt);
       break;
     }
+  }
+  if( p->spec.eEsc!=QRF_ESC_Off ){
+    qrfEscape(p->spec.eEsc, pOut, iStart);
+  }
+}
+
+/*
+** Append the n-byte BLOB a[] to pOut as a CSV field.  The rules for
+** quoting are the same as for text in qrfEncodeText(), except that
+** zero bytes are kept rather than ending the value.
+*/
+static void qrfEncodeCsvBlob(
+  Qrf *p,                    /* The formatter */
+  sqlite3_str *pOut,         /* Append the field here */
+  const unsigned char *a,    /* The BLOB content */
+  int n                      /* Number of bytes in a[] */
+){
+  int iStart = sqlite3_str_length(pOut);
+  const char *zSep = p->spec.zColumnSep;
+  int nSep = (int)strlen(zSep);
+  int bQuote = 0;
+  int i, j;
+  for(i=0; i<n && !bQuote; i++){
+    if( qrfCsvQuote[a[i]]
+     || (i+nSep<=n && memcmp(&a[i], zSep, nSep)==0)
+    ){
+      bQuote = 1;
+    }
+  }
+  if( !bQuote ){
+    sqlite3_str_append(pOut, (const char*)a, n);
+  }else{
+    sqlite3_str_append(pOut, "\"", 1);
+    for(i=j=0; i<n; i++){
+      if( a[i]=='"' ){
+        /* Write through the quote, then start the next run on that
+        ** same quote so that it comes out twice. */
+        sqlite3_str_append(pOut, (const char*)&a[j], i+1-j);
+        j = i;
+      }
+    }
+    sqlite3_str_append(pOut, (const char*)&a[j], n-j);
+    sqlite3_str_append(pOut, "\"", 1);
   }
   if( p->spec.eEsc!=QRF_ESC_Off ){
     qrfEscape(p->spec.eEsc, pOut, iStart);
@@ -2192,6 +2237,11 @@ static void qrfRenderValue(Qrf *p, sqlite3_str *pOut, int iCol){
           if( p->spec.eBlob==QRF_BLOB_Auto && p->spec.eStyle==QRF_STYLE_Html ){
             const char *zTxt = (const char*)sqlite3_column_text(p->pStmt,iCol);
             qrfEncodeText(p, pOut, zTxt);
+          }else if( p->spec.eText==QRF_TEXT_Csv ){
+            /* Unquoted CSV output of a BLOB cannot always be read back */
+            const unsigned char *a = sqlite3_column_blob(p->pStmt,iCol);
+            int nBlob = sqlite3_column_bytes(p->pStmt,iCol);
+            qrfEncodeCsvBlob(p, pOut, a, nBlob);
           }else{
             const void *pBlob = sqlite3_column_blob(p->pStmt,iCol);
             int nBlob = sqlite3_column_bytes(p->pStmt,iCol);
@@ -5980,8 +6030,8 @@ static void sha1QueryFunc(
             break;
           }
           case SQLITE_BLOB: {
-            int n2 = sqlite3_column_bytes(pStmt, i);
             const unsigned char *z2 = sqlite3_column_blob(pStmt, i);
+            int n2 = sqlite3_column_bytes(pStmt, i);
             hash_step_vformat(&cx,"B%d:",n2);
             hash_step(&cx, z2, n2);
             break;
@@ -6352,6 +6402,7 @@ static Decimal *decimal_new(
 
     case SQLITE_FLOAT: {
       p = decimalFromDouble(sqlite3_value_double(pIn));
+      if( p==0 ) goto new_failed;
       break;
     }
 
@@ -6363,11 +6414,13 @@ static Decimal *decimal_new(
 
       if( sqlite3_value_bytes(pIn)!=sizeof(r) ) break;
       x = sqlite3_value_blob(pIn);
+      if( x==0 ) goto new_failed;
       for(i=0; i<sizeof(r); i++){
         v = (v<<8) | x[i];
       }
       memcpy(&r, &v, sizeof(r));
       p = decimalFromDouble(r);
+      if( p==0 ) goto new_failed;
       break;
     }
 
@@ -6792,6 +6845,7 @@ static Decimal *decimalPow2(int N){
     N >>= 1;
     if( N==0 ) break;
     decimalMul(pX, pX);
+    if( pX->oom ) goto pow2_fault;
   }
   decimal_free(pX);
   return pA;
@@ -6804,6 +6858,8 @@ pow2_fault:
 
 /*
 ** Use an IEEE754 binary64 ("double") to generate a new Decimal object.
+** A NaN or an Infinity yields a Decimal that holds a NULL.  Return NULL
+** only if a memory allocation fails.
 */
 static Decimal *decimalFromDouble(double r){
   sqlite3_int64 m, a;
@@ -6837,7 +6893,13 @@ static Decimal *decimalFromDouble(double r){
     if( isNeg ) m = -m;
     e = e - 1075;
     if( e>971 ){
-      return 0;  /* A NaN or an Infinity */
+      /* A NaN or an Infinity */
+      pA = sqlite3_malloc64( sizeof(*pA) );
+      if( pA ){
+        memset(pA, 0, sizeof(*pA));
+        pA->isNull = 1;
+      }
+      return pA;
     }
   }
 
@@ -6845,6 +6907,7 @@ static Decimal *decimalFromDouble(double r){
   sqlite3_snprintf(sizeof(zNum), zNum, "%lld", m);
   pA = decimalNewFromText(zNum, (int)strlen(zNum));
   pX = decimalPow2(e);
+  if( pA && pX==0 ) pA->oom = 1;
   decimalMul(pA, pX);
   decimal_free(pX);
   return pA;
@@ -8149,6 +8212,10 @@ static void ieee754func(
       const unsigned char *x = sqlite3_value_blob(argv[0]);
       unsigned int i;
       sqlite3_uint64 v = 0;
+      if( x==0 ){
+        sqlite3_result_error_nomem(context);
+        return;
+      }
       for(i=0; i<sizeof(r); i++){
         v = (v<<8) | x[i];
       }
@@ -8274,6 +8341,10 @@ static void ieee754func_from_blob(
     const unsigned char *x = sqlite3_value_blob(argv[0]);
     unsigned int i;
     sqlite3_uint64 v = 0;
+    if( x==0 ){
+      sqlite3_result_error_nomem(context);
+      return;
+    }
     for(i=0; i<sizeof(r); i++){
       v = (v<<8) | x[i];
     }
@@ -8545,7 +8616,15 @@ struct ReCompiled {
   unsigned nState;            /* Number of entries in aOp[] and aArg[] */
   unsigned nAlloc;            /* Slots allocated for aOp[] and aArg[] */
   unsigned mxAlloc;           /* Complexity limit */
+  unsigned nDepth;            /* Current nesting depth of "(...)" */
 };
+
+/* Maximum nesting depth of "(...)" in a pattern.  This bounds the
+** recursion in re_subcompile_re() and re_subcompile_string().
+*/
+#ifndef RE_MAX_DEPTH
+# define RE_MAX_DEPTH 1000
+#endif
 
 /* Add a state to the given state set if it is not already there */
 static void re_add_state(ReStateSet *pSet, int newState){
@@ -8918,7 +8997,10 @@ static const char *re_subcompile_string(ReCompiled *p){
         return 0;
       }
       case '(': {
+        if( p->nDepth>=RE_MAX_DEPTH ) return "REGEXP pattern nested too deep";
+        p->nDepth++;
         zErr = re_subcompile_re(p);
+        p->nDepth--;
         if( zErr ) return zErr;
         if( rePeek(p)!=')' ) return "unmatched '('";
         p->sIn.i++;
@@ -9913,7 +9995,7 @@ static int seriesFilter(
         double r = sqlite3_value_double(argv[iArg++]);
         if( r==seriesCeil(r)
          && r>=(double)SMALLEST_INT64
-         && r<=(double)LARGEST_INT64
+         && r<(double)LARGEST_INT64
         ){
           iMin = iMax = seriesRealToI64(r);
         }else{
@@ -9928,9 +10010,12 @@ static int seriesFilter(
           goto series_no_rows;
         }else if( sqlite3_value_numeric_type(argv[iArg])==SQLITE_FLOAT ){
           double r = sqlite3_value_double(argv[iArg++]);
-          if( r<=(double)SMALLEST_INT64 ){
+          /* (double)LARGEST_INT64 is 2**63, which is larger than any
+          ** integer.  (double)SMALLEST_INT64 is exactly -2**63 and is
+          ** handled by the general case. */
+          if( r<(double)SMALLEST_INT64 ){
             iMin = SMALLEST_INT64;
-          }else if( r>(double)LARGEST_INT64 ){
+          }else if( r>=(double)LARGEST_INT64 ){
             goto series_no_rows;
           }else{
             iMin = seriesRealToI64(seriesCeil(r));
@@ -9957,7 +10042,7 @@ static int seriesFilter(
           double r = sqlite3_value_double(argv[iArg++]);
           if( r>=(double)LARGEST_INT64 ){
             iMax = LARGEST_INT64;
-          }else if( r<=(double)SMALLEST_INT64 ){
+          }else if( r<(double)SMALLEST_INT64 ){
             goto series_no_rows;
           }else{
             iMax = seriesRealToI64(seriesFloor(r));
@@ -10420,8 +10505,18 @@ static void tryEvalFunc(
   int rc;                 /* Result from sqlite3 API calls */
   int i;                  /* Loop counter */
   int bFail = 0;          /* True if "FAIL" seen */
+  int depth;              /* Recursion depth */
+  int *pDepth;            /* Prior depth */
+  static const char zDepth[] = "tryeval-extension-depth";
 
   db = sqlite3_context_db_handle(context);
+  pDepth = (int*)sqlite3_get_clientdata(db, zDepth);
+  depth = pDepth ? 1+*pDepth : 1;
+  if( depth>10 ){
+    sqlite3_result_error(context, "tryeval() nested too deep", -1);
+    return;
+  }
+  sqlite3_set_clientdata(db, zDepth, &depth, 0);
   for(i=0; !bDone && i<argc; i++){
     zSql = (const char*)sqlite3_value_text(argv[i]);
     if( zSql==0 ) continue;
@@ -10450,6 +10545,7 @@ static void tryEvalFunc(
       break;
     }
   }
+  sqlite3_set_clientdata(db, zDepth, pDepth, 0);
 }
 
 /* SQL function:   expire(v,n)
@@ -12636,6 +12732,32 @@ static const sqlite3_io_methods apnd_io_methods = {
   apndUnfetch                     /* xUnfetch */
 };
 
+/* Methods for a file whose underlying VFS has no shared-memory methods.
+** Leaving xShmMap NULL tells SQLite not to use WAL mode on this file,
+** just as it would for the underlying VFS.
+*/
+static const sqlite3_io_methods apnd_noshm_io_methods = {
+  3,                              /* iVersion */
+  apndClose,                      /* xClose */
+  apndRead,                       /* xRead */
+  apndWrite,                      /* xWrite */
+  apndTruncate,                   /* xTruncate */
+  apndSync,                       /* xSync */
+  apndFileSize,                   /* xFileSize */
+  apndLock,                       /* xLock */
+  apndUnlock,                     /* xUnlock */
+  apndCheckReservedLock,          /* xCheckReservedLock */
+  apndFileControl,                /* xFileControl */
+  apndSectorSize,                 /* xSectorSize */
+  apndDeviceCharacteristics,      /* xDeviceCharacteristics */
+  0,                              /* xShmMap */
+  0,                              /* xShmLock */
+  0,                              /* xShmBarrier */
+  0,                              /* xShmUnmap */
+  apndFetch,                      /* xFetch */
+  apndUnfetch                     /* xUnfetch */
+};
+
 /*
 ** Close an apnd-file.
 */
@@ -12836,14 +12958,21 @@ static int apndFetch(
     return SQLITE_IOERR; /* Cannot read what is not yet there. */
   }
   pFile = ORIGFILE(pFile);
-  return pFile->pMethods->xFetch(pFile, iOfst+p->iPgOne, iAmt, pp);
+  if( pFile->pMethods->iVersion>2 && pFile->pMethods->xFetch ){
+    return pFile->pMethods->xFetch(pFile, iOfst+p->iPgOne, iAmt, pp);
+  }
+  *pp = 0;
+  return SQLITE_OK;
 }
 
 /* Release a memory-mapped page */
 static int apndUnfetch(sqlite3_file *pFile, sqlite3_int64 iOfst, void *pPage){
   ApndFile *p = (ApndFile *)pFile;
   pFile = ORIGFILE(pFile);
-  return pFile->pMethods->xUnfetch(pFile, iOfst+p->iPgOne, pPage);
+  if( pFile->pMethods->iVersion>2 && pFile->pMethods->xUnfetch ){
+    return pFile->pMethods->xUnfetch(pFile, iOfst+p->iPgOne, pPage);
+  }
+  return SQLITE_OK;
 }
 
 /*
@@ -12954,6 +13083,9 @@ static int apndOpen(
   if( rc ){
     pFile->pMethods = 0;
     return rc;
+  }
+  if( pBaseFile->pMethods->iVersion<2 || pBaseFile->pMethods->xShmMap==0 ){
+    pFile->pMethods = &apnd_noshm_io_methods;
   }
   if( apndIsOrdinaryDatabaseFile(sz, pBaseFile) ){
     /* The file being opened appears to be just an ordinary DB. Copy
@@ -14926,7 +15058,10 @@ static int zipfileUpdate(
   if( rc==SQLITE_OK && (pOld || pOld2) ){
     ZipfileCsr *pCsr;
     for(pCsr=pTab->pCsrList; pCsr; pCsr=pCsr->pCsrNext){
-      if( pCsr->pCurrent && (pCsr->pCurrent==pOld || pCsr->pCurrent==pOld2) ){
+      /* Loop because pOld2 may directly follow pOld in the list. */
+      while( pCsr->pCurrent
+          && (pCsr->pCurrent==pOld || pCsr->pCurrent==pOld2)
+      ){
         pCsr->pCurrent = pCsr->pCurrent->pNext;
         pCsr->bNoop = 1;
       }
@@ -16168,10 +16303,23 @@ static int expertConnect(
 ){
   sqlite3expert *pExpert = (sqlite3expert*)pAux;
   ExpertVtab *p = 0;
+  IdxTable *pTab = 0;
   int rc;
 
+  /* Find the table that this virtual table stands in for.  There is none
+  ** if the CREATE VIRTUAL TABLE statement was copied from the user's
+  ** schema.  Report that as a missing module, so that the statement is
+  ** skipped like any other virtual table whose module is unavailable. */
+  if( argc==4 ){
+    for(pTab=pExpert->pTable; pTab; pTab=pTab->pNext){
+      if( sqlite3_stricmp(pTab->zName, argv[2])==0 ) break;
+    }
+  }
   if( argc!=4 ){
     *pzErr = sqlite3_mprintf("internal error!");
+    rc = SQLITE_ERROR;
+  }else if( pTab==0 ){
+    *pzErr = sqlite3_mprintf("no such module: %s", argv[0]);
     rc = SQLITE_ERROR;
   }else{
     char *zCreateTable = expertDequote(argv[3]);
@@ -16182,8 +16330,7 @@ static int expertConnect(
       }
       if( rc==SQLITE_OK ){
         p->pExpert = pExpert;
-        p->pTab = pExpert->pTable;
-        assert( sqlite3_stricmp(p->pTab->zName, argv[2])==0 );
+        p->pTab = pTab;
       }
       sqlite3_free(zCreateTable);
     }else{
@@ -18391,15 +18538,34 @@ static void intckSaveKey(sqlite3_intck *p){
   assert( p->pCheck );
   assert( p->zKey==0 );
 
-  pXinfo = intckPrepareFmt(p, 
-      "SELECT group_concat(desc, '') FROM %Q.sqlite_schema s, "
-      "pragma_index_xinfo(%Q, %Q) "
-      "WHERE s.type='index' AND s.name=%Q",
-      p->zDb, p->zObj, p->zDb, p->zObj
+  /* For an index, set zDir to one '0' or '1' (DESC) for each key value:
+  ** first the indexed columns, then either the rowid or every column of
+  ** a WITHOUT ROWID primary key, in that order.  The primary key columns
+  ** have the same sort order in the index as in the primary key.  */
+  pXinfo = intckPrepareFmt(p,
+      "WITH x AS (SELECT * FROM pragma_index_xinfo(%Q, %Q)) "
+      "SELECT group_concat(d, '') FROM ("
+      "  SELECT x.desc AS d, 0 AS g, x.seqno AS o FROM x WHERE x.key"
+      "  UNION ALL"
+      "  SELECT '0', 1, 0 FROM x WHERE x.cid=-1"
+      "  UNION ALL"
+      "  SELECT k.desc, 1, k.seqno"
+      "    FROM %Q.sqlite_schema s, pragma_index_list(s.tbl_name, %Q) l,"
+      "         pragma_index_xinfo(l.name, %Q) k"
+      "   WHERE s.type='table' AND s.name=(SELECT tbl_name FROM"
+      "           %Q.sqlite_schema WHERE type='index' AND name=%Q)"
+      "     AND l.origin='pk' AND k.key"
+      "     AND NOT EXISTS(SELECT 1 FROM x WHERE x.cid=-1)"
+      "  ORDER BY 2, 3"
+      ") WHERE EXISTS(SELECT 1 FROM %Q.sqlite_schema"
+      "               WHERE type='index' AND name=%Q)",
+      p->zObj, p->zDb, p->zDb, p->zDb, p->zDb, p->zDb, p->zObj,
+      p->zDb, p->zObj
   );
   if( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXinfo) ){
     zDir = (const char*)sqlite3_column_text(pXinfo, 0);
   }
+  assert( zDir==0 || (int)strlen(zDir)==p->nKeyVal );
 
   if( zDir==0 ){
     /* Object is a table, not an index. This is the easy case,as there are 
@@ -20560,9 +20726,13 @@ static void diskusedReset(DiskUsed *p){
 /*
 ** Report an error using formatted text.  If zFormat==NULL then report
 ** an OOM error.
+**
+** The DiskUsed object is reset after the error is reported.  Only the
+** first error is reported.  Later calls are harmless no-ops.
 */
 static void diskusedError(DiskUsed *p, const char *zFormat, ...){
   char *zErr;
+  if( p->context==0 ) return;
   if( zFormat ){
     va_list ap;
     va_start(ap, zFormat);
@@ -20696,24 +20866,19 @@ static int diskusedSqlInt(
 */
 static void diskusedTitle(DiskUsed *p, const char *zFormat, ...){
   char *zFirst;
-  char *zTitle;
-  size_t nTitle;
+  int nTitle;
   va_list ap;
-  va_start(ap, zFormat);
-  zTitle = sqlite3_vmprintf(zFormat, ap);
-  va_end(ap);
-  if( zTitle==0 ){
-    diskusedError(p, 0);
-    return;
-  }
   zFirst = sqlite3_str_length(p->pOut)==0 ? "/" : "\n*";
-  nTitle = strlen(zTitle);
+  sqlite3_str_appendf(p->pOut, "%s** ", zFirst);
+  nTitle = sqlite3_str_length(p->pOut);
+  va_start(ap, zFormat);
+  sqlite3_str_vappendf(p->pOut, zFormat, ap);
+  va_end(ap);
+  nTitle = sqlite3_str_length(p->pOut) - nTitle;
   if( nTitle>=75 ){
-    sqlite3_str_appendf(p->pOut, "%s** %z\n\n", zFirst, zTitle);
+    sqlite3_str_appendf(p->pOut, "\n\n");
   }else{
-    int nExtra = 74 - (int)nTitle;
-    sqlite3_str_appendf(p->pOut, "%s** %z %.*c\n\n", zFirst, zTitle,
-                        nExtra, '*');
+    sqlite3_str_appendf(p->pOut, " %.*c\n\n", 74 - nTitle, '*');
   }
 }
 
@@ -20728,23 +20893,18 @@ static void diskusedLine(
   const char *zFormat,     /* Argument to the description */
   ...
 ){
-  char *zTxt;
   size_t nDesc;
   va_list ap;
-  va_start(ap, zFormat);
-  zTxt = sqlite3_vmprintf(zFormat, ap);
-  va_end(ap);
-  if( zTxt==0 ){
-    diskusedError(p, 0);
-    return;
-  }
   nDesc = zDesc ? strlen(zDesc) : 0;
   if( nDesc>=50 ){
-    sqlite3_str_appendf(p->pOut, "%s %z", zDesc, zTxt);
+    sqlite3_str_appendf(p->pOut, "%s ", zDesc);
   }else{
     int nExtra = 50 - (int)nDesc;
-    sqlite3_str_appendf(p->pOut, "%s%.*c %z", zDesc, nExtra, '.', zTxt);
+    sqlite3_str_appendf(p->pOut, "%s%.*c ", zDesc, nExtra, '.');
   }
+  va_start(ap, zFormat);
+  sqlite3_str_vappendf(p->pOut, zFormat, ap);
+  va_end(ap);
 }
 
 /*
@@ -20972,7 +21132,8 @@ static void diskusedFunc(
   ii = 0;
   rc = diskusedSqlInt(&s,&ii,"SELECT 1 FROM pragma_database_list"
                              " WHERE name=%Q COLLATE nocase",s.zSchema);
-  if( rc || ii==0 ){
+  if( rc ) return;
+  if( ii==0 ){
     diskusedReset(&s);
     sqlite3_result_text(context,"no such database",-1,SQLITE_STATIC);
     return;
@@ -21336,6 +21497,10 @@ static void diskusedFunc(
   sqlite3_str_appendf(s.pOut,";\nCOMMIT;");
   sqlite3_finalize(pStmt);
 
+  if( sqlite3_str_errcode(s.pOut) ){
+    diskusedError(&s, 0);
+    return;
+  }
   if( sqlite3_str_length(s.pOut) ){
     sqlite3_result_text(context, sqlite3_str_finish(s.pOut), -1,
                         sqlite3_free);
@@ -23522,6 +23687,13 @@ static void recoverPageIsUsed(
   sqlite3_recover *p = (sqlite3_recover*)sqlite3_user_data(pCtx);
   i64 pgno = sqlite3_value_int64(apArg[0]);
   assert( nArg==1 );
+  if( p->laf.pUsed==0 ){
+    /* The function was called from SQL in the schema being recovered
+    ** (for example, from a DEFAULT clause) before the lost-and-found
+    ** bitmap was allocated.  Return NULL rather than an error, so that
+    ** recovery of the rest of the database can continue. */
+    return;
+  }
   sqlite3_result_int(pCtx, recoverBitmapQuery(p->laf.pUsed, pgno));
 }
 
@@ -26457,7 +26629,9 @@ static char *shell_fgets(ShellState *p, char *zOut, int nOut, FILE *in){
   }
   zIn = p->zInput;
   for(i=0, j=p->nInputUsed; i<nOut-1 && zIn[j] && zIn[j]!='\n'; i++, j++){}
-  if( zIn[j] ){ i++; }
+  if( zIn[j]=='\n' && i<nOut-1 ){
+    i++;  /* Include the newline, if it fits, as fgets() would */
+  }
   memcpy(zOut, &zIn[p->nInputUsed], i);
   zOut[i] = 0;
   p->nInputUsed += i;

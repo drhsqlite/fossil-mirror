@@ -1,5 +1,5 @@
-C Bring\sthe\sdelta\sSQL\sfunctions\sinto\salignment\swith\sthe\ssources\sat\sSQLite.
-D 2026-12-05T15:03:40.245
+C Update\sthe\sbuilt-in\sSQLite\sto\sthe\slatest\s3.55.0\sbeta\sfor\stesting
+D 2026-12-05T19:50:34.346
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -275,9 +275,9 @@ F extsrc/pikchr.c 080044411bbd03956d8e488e56fe2ea135c06e96b3bc7fe148740f2e7cbe70
 F extsrc/pikchr.js e4808790ff38ede2acad784cfab62acd25caf41d23ace454c0190b637934f031
 F extsrc/pikchr.wasm 023299eec760d3c7addba21b415dfb07ca2172afcb46be4b13e95f4e0fcbbfcf
 F extsrc/qrf.h b04e50048695aa4a5a41577fb4a56c1feed0bef816354995713116780a4bdacb
-F extsrc/shell.c 28d77da93800115abc11c6f1e51490a984d728d9c38a551151b1b8a5f048426e
-F extsrc/sqlite3.c 76e6d7f4b7cab44896731f28f10c5e9270e6ef669e9849e0c106f3ab1e4a5150
-F extsrc/sqlite3.h ceb77bbf3fb7cfad57c9b1d4191d947c0a93161ef11ca7ef1431d2f98d4ca18e
+F extsrc/shell.c 25417a9a5b9a90a080673ec4e6b616519f694863bf8085eea8e3622904da5fdf
+F extsrc/sqlite3.c 2c3e710d4447c7cf887e4aa535948a75cedb73260854c30d3dd8249c6a531674
+F extsrc/sqlite3.h 35912930efabe0811ad70eb1a122b0186172c55e9c7bfbd96f9b55bd983bf7b7
 F fossil.1 6d60e2730db24b0edb145d45374065c3b0f65c78449e4551a972eca7ba416191
 F setup/fossil.iss b3a33fb693933cd55cb36761ef3f6634a3daab6b8697a9cd316e64de11dec7f3
 F setup/fossil.nsi 806b01761d5d42543d1c90b95b927c0ea8b251bf
@@ -1033,8 +1033,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 15c4b7f2f2e07926a50518b94c38607e76966cc35602ee7c79a8c775a00f2d21
-R 2c240923d61661346727685950423384
+P 293735e701de2acae9f986a05f9ebb284479211806876b00df2f9ab6d8890a5b
+R 084abefa29a43c112ae6c59f6292d560
 U drh
-Z c87fea31538ad6f72ef80110c2d1333e
+Z 52e333ffaa5b7e06d93604680a013720
 # Remove this line to create a well-formed Fossil manifest.
