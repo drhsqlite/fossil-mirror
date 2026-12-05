@@ -1,5 +1,5 @@
-C Merge\sin\sthe\sdelta-vtab-fixes\sbranch\s-\sdelta\svtab\sfixes\spulled\sover\sfrom\ssqlite's\scopy\sof\sthat\scode.
-D 2026-12-05T10:15:18.720
+C Tightened\sthe\shome\spage\sbullet\spoints
+D 2026-12-05T10:16:13.702
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -927,7 +927,7 @@ F www/hundredandone.md cb682fb835f3674b01843e8ff2b25a7cac996446d68351c7b8743d201
 F www/image-format-vs-repo-size.ipynb 2ee9c47dfdcaaf360878b6f17e06781a095430a984648472b5c61fedc38ef5d2
 F www/image-format-vs-repo-size.md 308008689b50f1b0989387afe80285910ac3f42e4b80b5e1122181534bdbb425
 F www/image-format-vs-repo-size.svg 3f678d0adc459421e7b6a815f435afb0d937f0377c2182a5a1ca314491015ff3
-F www/index.wiki ea3cc032c864030987832b23743bd2b30382b3fc216d5086d1c22bf1cf288b4c
+F www/index.wiki b21108de13d0af5ff5158b42bb929412c0370aae3ec680dab75a66a230cfe841
 F www/inout.wiki 4da592c97797a0bb4f02c849aa0eb3baad5e709014ad5e7cd8c073ecc648ca5a
 F www/interwiki.md 027f698ad84e76a09aa95eeb1868d84b0d1078a0fa7191c1edd4af6db9bd8eeb
 F www/javascript.md 52ab7eecc1a6d65dcf51fc0da42646d7bc1523ca1a14a218d40d506efbc8c182
@@ -1033,9 +1033,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P aa8a0d358d2510e82b722b20edd8388fbbda96894829c7b2ef6df03be8adf3e0 5011d0beedcfef014f95457d3b1202b3c838d4817ce07e82111012228a7ff017
-R c364a3b8e0d3bd1932cdbe9e71ffc5e6
-T +closed 5011d0beedcfef014f95457d3b1202b3c838d4817ce07e82111012228a7ff017 Closed\sby\sintegrate-merge.
-U stephan
-Z 362b286d9d2b26d400be9fb240a3e583
+P e2d09f92daa055c3e7690b445809d8ba36c90d7ff944ee63a565f36d842e434e
+R 5ccff4c17379e94f3e06d7d55ef40c7a
+U wyoung
+Z dbb60584f172d53352a6c55a7cc00c45
 # Remove this line to create a well-formed Fossil manifest.

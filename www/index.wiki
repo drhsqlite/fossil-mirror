@@ -26,7 +26,7 @@ system with these advanced features:
   1.  <b>Project Management</b> —
       In addition to doing [./concepts.wiki | distributed version control]
       like Git and Mercurial,
-      Fossil also supports [./bugtheory.wiki | bug tracking],
+      Fossil also includes [./bugtheory.wiki | bug tracking],
       [./wikitheory.wiki | wiki], [./forum.wiki | forum],
       [./alerts.md|email alerts], [./chat.md | chat], and
       [./event.wiki | technotes].
@@ -37,7 +37,6 @@ system with these advanced features:
       with a rich variety of information pages
       ([./webpage-ex.md|examples]) promoting situational awareness.
       <br><br>
-      This entire website is just a running instance of Fossil.
       The pages you see here are all [./wikitheory.wiki | wiki] or
       [./embeddeddoc.wiki | embedded documentation] or (in the case of
       the [/uv/download.html|download] page)
@@ -52,7 +51,6 @@ system with these advanced features:
       [/uv/download.html | precompiled binary]
       for Linux, Mac, or Windows and put it on your $PATH.
       [./build.wiki | Easy-to-compile source code] is also available.
-
 
   4.  <b>Self-host Friendly</b> — Stand up a project website
       in minutes using [./server/ | a variety of techniques].
@@ -70,8 +68,8 @@ system with these advanced features:
       used comfortably over dial-up, weak 3G, or airliner Wifi.
 
   6.  <b>Autosync</b> —
-      Fossil supports [./concepts.wiki#workflow | "autosync" mode]
-      which helps to keep projects moving
+      Fossil's default [./concepts.wiki#workflow | "autosync" mode]
+      helps to keep projects moving
       forward by reducing the amount of needless
       [./branching.wiki | forking and merging] often
       associated with distributed projects.
