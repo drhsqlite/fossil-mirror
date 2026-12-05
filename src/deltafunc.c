@@ -24,7 +24,7 @@
 /*
 ** SQL functions:  delta_create(X,Y)
 **
-** Return a delta that will transform X into Y.
+** Return a delta for carrying X into Y.
 */
 static void deltaCreateFunc(
   sqlite3_context *context,
@@ -38,11 +38,15 @@ static void deltaCreateFunc(
   assert( argc==2 );
   if( sqlite3_value_type(argv[0])==SQLITE_NULL ) return;
   if( sqlite3_value_type(argv[1])==SQLITE_NULL ) return;
-  nOrig = sqlite3_value_bytes(argv[0]);
   aOrig = (const char*)sqlite3_value_blob(argv[0]);
-  nNew = sqlite3_value_bytes(argv[1]);
+  nOrig = sqlite3_value_bytes(argv[0]);
   aNew = (const char*)sqlite3_value_blob(argv[1]);
-  if( aNew==0 && nNew==0 ) aNew = "";
+  nNew = sqlite3_value_bytes(argv[1]);
+  if( (aOrig==0 && nOrig>0) || (aNew==0 && nNew>0) ){
+    /* An OOM occurred while expanding a zeroblob */
+    sqlite3_result_error_nomem(context);
+    return;
+  }
   aOut = sqlite3_malloc64(nNew+70);
   if( aOut==0 ){
     sqlite3_result_error_nomem(context);
@@ -74,12 +78,12 @@ static void deltaApplyFunc(
   assert( argc==2 );
   if( sqlite3_value_type(argv[0])==SQLITE_NULL ) return;
   if( sqlite3_value_type(argv[1])==SQLITE_NULL ) return;
-  nOrig = sqlite3_value_bytes(argv[0]);
   aOrig = (const char*)sqlite3_value_blob(argv[0]);
-  if( aOrig==0 && nOrig==0 ) aOrig = "";
-  nDelta = sqlite3_value_bytes(argv[1]);
+  nOrig = sqlite3_value_bytes(argv[0]);
   aDelta = (const char*)sqlite3_value_blob(argv[1]);
-  if( aDelta==0 && nDelta>0 ){
+  nDelta = sqlite3_value_bytes(argv[1]);
+  if( (aOrig==0 && nOrig>0) || (aDelta==0 && nDelta>0) ){
+    /* An OOM occurred while expanding a zeroblob */
     sqlite3_result_error_nomem(context);
     return;
   }
@@ -90,7 +94,7 @@ static void deltaApplyFunc(
     sqlite3_result_error(context, "corrupt fossil delta", -1);
     return;
   }
-  if( nOut>0x7fffffff ){
+  if( nOut > 0x7fffffff ){
     sqlite3_result_error_toobig(context);
     return;
   }
@@ -103,7 +107,7 @@ static void deltaApplyFunc(
       sqlite3_free(aOut);
       sqlite3_result_error(context, "corrupt fossil delta", -1);
     }else{
-      sqlite3_result_blob(context, aOut, nOut2, sqlite3_free);
+      sqlite3_result_blob(context, aOut, nOut, sqlite3_free);
     }
   }
 }
@@ -123,9 +127,10 @@ static void deltaOutputSizeFunc(
   sqlite3_int64 nOut;                    /* Size of output */
   assert( argc==1 );
   if( sqlite3_value_type(argv[0])==SQLITE_NULL ) return;
-  nDelta = sqlite3_value_bytes(argv[0]);
   aDelta = (const char*)sqlite3_value_blob(argv[0]);
+  nDelta = sqlite3_value_bytes(argv[0]);
   if( aDelta==0 && nDelta>0 ){
+    /* An OOM occurred while expanding a zeroblob */
     sqlite3_result_error_nomem(context);
     return;
   }
