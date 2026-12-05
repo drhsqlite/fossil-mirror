@@ -1,5 +1,5 @@
-C Small\stweaks\sto\sthe\sCheck-Out\sWorkflows\sdoc.
-D 2026-12-05T10:09:39.413
+C Merge\sin\sthe\sdelta-vtab-fixes\sbranch\s-\sdelta\svtab\sfixes\spulled\sover\sfrom\ssqlite's\scopy\sof\sthat\scode.
+D 2026-12-05T10:15:18.720
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -425,7 +425,7 @@ F src/db.c f992ef4eb4d8954adad2e25190138c4783689fbcc812f31e237837f7df9649d2
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
-F src/deltafunc.c 921e81e2d19e9d55126e3d550ee9220e25e93b4a6eea88e4f07ae762669b174f
+F src/deltafunc.c ecf9a419760a895b4fc55e120af0e7106e3a8ff8c82bd50a682f50a1cce45291
 F src/descendants.c 4bb7fb447369984f041da4a5ec05c201383bde3a59d18c537293d520712a1b09
 F src/diff.c 0e73597446742981449a1dd1a823e0036f876f2b33f44527c3e5b6d66b004e12
 F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
@@ -631,6 +631,7 @@ F test/coverage-marks.txt d9ccd070f8e24fe28e272df72f2cf1f9d39a4b61b5f0ab5162e6d0
 F test/crosslink.test ef618d26a1b11c3eb76bd41fc60c2944cb68449c2b8ec2b220697d7f2c6915e2
 F test/csp1.html ed027b1032cccad2f2a2bcae4364922ba11f4b5ed648dbe71493c6de9de0ffb6
 F test/delta1.test fd2170d04277a07668dd5069d26b87984bb1b3dd2691af8a93c361877f61645e
+F test/deltafunc.test 48c8b1fde1fa320705b68aea4292fda21bcfa53c873b760f6d5c68742b5abefd
 F test/diff-test-1.wiki c62f7a5c91ad0fd43254091f748118a84d689b4d87755d0bc1ee0b006df7a24f
 F test/diff.test d46a4a32a75571f62543d4e92d9a113377bdb433d18e46d9dfccd9b6be120885
 F test/fake-editor.tcl 54099e49aa13204e5c9c72a9d32c3a46eb689be5ce4e8dd0e41a8f2754cb6dc6
@@ -1032,8 +1033,9 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 30fa1c592a4fa6ca3fe2306b6f1e5b743cd4a433478d0c1841e386498bed159a
-R 5cdc7a30b2369e8231da6be90a611d90
-U wyoung
-Z ca0fd8d5dae152d7646fd2334a7ee13f
+P aa8a0d358d2510e82b722b20edd8388fbbda96894829c7b2ef6df03be8adf3e0 5011d0beedcfef014f95457d3b1202b3c838d4817ce07e82111012228a7ff017
+R c364a3b8e0d3bd1932cdbe9e71ffc5e6
+T +closed 5011d0beedcfef014f95457d3b1202b3c838d4817ce07e82111012228a7ff017 Closed\sby\sintegrate-merge.
+U stephan
+Z 362b286d9d2b26d400be9fb240a3e583
 # Remove this line to create a well-formed Fossil manifest.
