@@ -572,10 +572,15 @@ int ssl_open_client(UrlData *pUrlData){
 #endif
 
   if( BIO_do_handshake(iBio)<=0 ){
+    unsigned long iErr = ERR_get_error();
+    const char *zReason = iErr ? ERR_reason_error_string(iErr) : 0;
+    if( zReason==0 ){
+      zReason = errno ? strerror(errno) : "the server closed the connection";
+    }
     ssl_set_errmsg("Error establishing SSL connection %s:%d (%s)",
         zRemoteHost,
         pUrlData->useProxy ? pUrlData->proxyOrigPort : pUrlData->port,
-        ERR_reason_error_string(ERR_get_error()));
+        zReason);
     ssl_close_client();
     return 1;
   }
