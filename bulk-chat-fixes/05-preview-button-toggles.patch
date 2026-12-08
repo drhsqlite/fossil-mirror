@@ -1,0 +1,38 @@
+--- a/src/fossil.page.chat.js
++++ b/src/fossil.page.chat.js
+@@ -2686,12 +2686,21 @@
+         Chat.inputFocus();
+       }, false);
+     let previewPending = false;
++    /* The input text of the preview on display, or undefined if the
++       last preview request failed. */
++    let lastPreviewText;
+     const elemsToEnable = [btnPreview, Chat.e.btnSubmit, Chat.e.inputFields];
+     const submit = function(ev){
+       ev.preventDefault();
+       ev.stopPropagation();
+       if(previewPending) return false;
+       const txt = Chat.inputValue();
++      if( Chat.e.currentView===Chat.e.viewPreview
++          && (!txt || txt===lastPreviewText) ){
++        Chat.setCurrentView(Chat.e.viewMessages);
++        Chat.inputFocus();
++        return false;
++      }
+       if(!txt){
+         Chat.setPreviewText('');
+         previewPending = false;
+@@ -2706,11 +2715,13 @@
+         payload: fd,
+         onload: function(html){
+           reportConnectionOkay('ajax/preview-text');
++          lastPreviewText = txt;
+           Chat.setPreviewText(html);
+           F.pikchr.addSrcView(Chat.e.viewPreview.querySelectorAll('svg.pikchr'));
+         },
+         onerror: function(e){
+           F.fetch.onerror(e);
++          lastPreviewText = undefined;
+           Chat.setPreviewText("ERROR: "+(
+             e.message || 'Unknown error fetching preview!'
+           ));

@@ -1,0 +1,92 @@
+--- a/src/fossil.page.chat.js
++++ b/src/fossil.page.chat.js
+@@ -301,6 +301,50 @@
+         }
+       },
+       /**
++         Returns the current input field's text without trimming it,
++         or an empty string if that text is only whitespace, such as
++         the newline which an empty-looking contenteditable element
++         can contain.
++      */
++      _rawInputValue: function(){
++        const e = this.inputElement();
++        const rc = e.isContentEditable ? e.innerText : e.value;
++        return (rc && rc.trim()) ? rc : '';
++      },
++      /* The sessionStorage key of the draft, the unsent text of the
++         input field. sessionStorage is per browser tab, so two /chat
++         tabs have separate drafts. */
++      _draftKey: F.storage.storageKeyPrefix + 'chat-draft',
++      /* False until the settings listeners have run at startup. They
++         move the input text from one field to another with
++         inputValue(), which would remove the stored draft. */
++      _draftReady: false,
++      /**
++         Stores the given text as the draft, or the input field's text
++         if called with no arguments. Removes the stored draft if that
++         text is empty. Does nothing in the search view, where the
++         input field contains search terms.
++      */
++      saveDraft: function(text){
++        if( !this._draftReady
++            || this.e.currentView===this.e.viewSearch ) return;
++        try{
++          const v = (arguments.length ? text : this._rawInputValue()) || '';
++          if( v.trim() ) window.sessionStorage.setItem(this._draftKey, v);
++          else window.sessionStorage.removeItem(this._draftKey);
++        }catch(e){
++          /* sessionStorage is unavailable or full. */
++        }
++      },
++      /** Returns the stored draft, or an empty string if there is none. */
++      loadDraft: function(){
++        try{
++          return window.sessionStorage.getItem(this._draftKey) || '';
++        }catch(e){
++          return '';
++        }
++      },
++      /**
+          Gets (no args) or sets (1 arg) the current input text field
+          value, taking into account single- vs multi-line input. The
+          getter returns a trim()'d string and the setter returns this
+@@ -313,12 +357,14 @@
+         if(arguments.length && 'boolean'!==typeof arguments[0]){
+           if(e.isContentEditable) e.innerText = arguments[0];
+           else e.value = arguments[0];
++          this.saveDraft(arguments[0]);
+           return this;
+         }
+         const rc = e.isContentEditable ? e.innerText : e.value;
+         if( true===arguments[0] ){
+           if(e.isContentEditable) e.innerText = '';
+           else e.value = '';
++          this.saveDraft('');
+         }
+         return rc && rc.trim();
+       },
+@@ -2222,9 +2268,10 @@
+       return false;
+     }
+   };
+-  Chat.e.inputFields.forEach(
+-    (e)=>e.addEventListener('keydown', inputWidgetKeydown, false)
+-  );
++  Chat.e.inputFields.forEach(function(e){
++    e.addEventListener('keydown', inputWidgetKeydown, false);
++    e.addEventListener('input', ()=>Chat.saveDraft(), false);
++  });
+   Chat.e.btnSubmit.addEventListener('click',(e)=>{
+     e.preventDefault();
+     Chat.submitMessage();
+@@ -2618,6 +2665,9 @@
+       /* fires event listeners so that the Config area checkboxes
+          get in sync */;
+     });
++    const savedDraft = Chat.loadDraft();
++    if( savedDraft && !Chat.inputValue() ) Chat.inputValue(savedDraft);
++    Chat._draftReady = true;
+   })();
+ 
+   (function(){/*set up message preview*/

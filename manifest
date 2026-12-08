@@ -1,5 +1,5 @@
-C Merge\sin\sold\sleaf
-D 2026-12-08T08:55:53.017
+C Add\srefactored\sfixes\sfrom\sKarl\sLehenbauer\sfor\sStephan\sBeal\sreview
+D 2026-12-08T09:58:23.896
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -36,6 +36,14 @@ F autosetup/pkg-config.tcl 4e635bf39022ff65e0d5434339dd41503ea48fc53822c9c5bde88
 F autosetup/system.tcl 3a39d6e0b3bfba526fd39afe07c1d0d325e5a31925013a1ba7c671e1128e31bb
 F autosetup/tmake.auto eaebc74ad538dfdd3c817c27eefc31930c20510c4f3a3704071f6cb0629ed71f
 F autosetup/tmake.tcl a275793ec1b6f8708179af0acef1f6f10d46c2920739743f7a8720c6d700c7a9
+F bulk-chat-fixes/01-focus-after-view-change.patch d521fb0ef910941777b0c28919a5cb7b0981f2729058b0aa306b865d0473f1a9
+F bulk-chat-fixes/02-back-closes-search.patch b92ab630f600f13f542eff05ea8f972801cc7da07a7b263e7ff51cbe64eaad7b
+F bulk-chat-fixes/03-keep-unsent-text.patch 8fe539ef678fc44647cda1dd71933666fe15dfce3fe984536b7ef7b6ca421c2c
+F bulk-chat-fixes/04-restore-text-after-search.patch 34cd68d7f555bd208dc95845d8a76f4d3e07d28498febe6db415e161b7229211
+F bulk-chat-fixes/05-preview-button-toggles.patch 98c8889c0e84098d3f0fc490ad01940d0a46d52530aafe58ce9e85b0d165f1bc
+F bulk-chat-fixes/README.md 4c0ea6e8fd1e5f3055531bc04207e704d60ed95bcf445bf70d678412362e9ce4
+F bulk-chat-fixes/test/chat-test.mjs 056bc4941676aacea87c85420726b55ec6499b4913f8df697a06efeb29298aaa
+F bulk-chat-fixes/test/run-chat-test.sh 3dff57723128fc1840610dea153233cfbf9a90dfe8f08125d33ae42cbb26191e
 F compat/tcl-8.6/generic/tcl.h 3e49f8e5404fd60181c69b6d0ad075e12c4fbd4d
 F compat/tcl-8.6/generic/tclDecls.h 9f431aa5c9a819efa078fadecf3fb1214137455d
 F compat/tcl-8.6/generic/tclPlatDecls.h 05f8965cb99af1c9bb78ff437e991f49a598f7b7
@@ -1034,8 +1042,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 4d70838eccea28c02886af834409065ffb57e7019244a44908295022f2895561 4c79b9069c02059bbb00bda3ac3d99ae99367890b27a82db82291a106a2b0d3e
-R 5081320ad6bc0a6229aa554f997cbef1
+P f701b4d47ef8b55c223315ff59194c687ec5726e23b3ab7815e89ccb3590f39c
+R 2ad4430a45f42b5d55aaa31e821d9deb
 U danshearer
-Z c6c4cb875124c6e3ef5456d6288e05d7
+Z 95e4c7f09a2c4dd0c8e0312061339e6e
 # Remove this line to create a well-formed Fossil manifest.
