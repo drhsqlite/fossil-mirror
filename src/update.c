@@ -466,9 +466,9 @@ void update_cmd(void){
         /* Name of backup file with Original content */
         char *zOrig = file_newname(zFullPath, "original", 1);
         /* Backup previously unmanaged file before being overwritten */
-        file_copy(zFullPath, zOrig);
         fossil_print("ADD %s - overwrites an unmanaged file", zName);
         if( !dryRunFlag ){
+          file_copy(zFullPath, zOrig);
           fossil_print(", original copy backed up as \"%s\"", zOrig);
           file_delete(zFullPath);
         }

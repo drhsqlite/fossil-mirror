@@ -1991,6 +1991,8 @@ static void create_manifest(
     if( pFile==0
       || (cmp = fossil_strcmp(pFile->zName,zName))!=0
       || fossil_strcmp(pFile->zUuid, zUuid)!=0
+      || manifest_file_mperm(pFile)!=(isExe ? PERM_EXE :
+                                       isLink ? PERM_LNK : PERM_REG)
     ){
       if( zOrig && !isSelected ){ zName = zOrig; zOrig = 0; }
       if( zOrig==0 || fossil_strcmp(zOrig,zName)==0 ){

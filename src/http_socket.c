@@ -44,10 +44,19 @@
 #  include <arpa/inet.h>
 #  include <sys/socket.h>
 #  include <netdb.h>
+#  include <sys/time.h>
 #endif
 #include <assert.h>
 #include <sys/types.h>
 #include <signal.h>
+
+/*
+** The number of seconds that a client waits for data from the server
+** before it gives up on the connection.
+*/
+#ifndef FOSSIL_RECEIVE_TIMEOUT
+# define FOSSIL_RECEIVE_TIMEOUT 300
+#endif
 
 /*
 ** There can only be a single socket connection open at a time.
@@ -143,6 +152,21 @@ void socket_close(void){
 }
 
 /*
+** Make a receive on the open socket fail when no data arrives for
+** FOSSIL_RECEIVE_TIMEOUT seconds.
+*/
+static void socket_set_receive_timeout(void){
+#if defined(_WIN32)
+  DWORD tv = FOSSIL_RECEIVE_TIMEOUT*1000;
+#else
+  struct timeval tv;
+  tv.tv_sec = FOSSIL_RECEIVE_TIMEOUT;
+  tv.tv_usec = 0;
+#endif
+  setsockopt(iSocket, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
+}
+
+/*
 ** Open a socket connection.  The identify of the server is determined
 ** by pUrlData
 **
@@ -189,6 +213,7 @@ int socket_open(UrlData *pUrlData){
       goto end_socket_open;
     }
     g.zIpAddr = fossil_strdup(zRemote);
+    socket_set_receive_timeout();
     break;
   }
   if( p==0 ){

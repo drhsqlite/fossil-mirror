@@ -40,6 +40,7 @@
 #include <openssl/x509v3.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <sys/types.h>
 
 /*
@@ -571,10 +572,15 @@ int ssl_open_client(UrlData *pUrlData){
 #endif
 
   if( BIO_do_handshake(iBio)<=0 ){
+    unsigned long iErr = ERR_get_error();
+    const char *zReason = iErr ? ERR_reason_error_string(iErr) : 0;
+    if( zReason==0 ){
+      zReason = errno ? strerror(errno) : "the server closed the connection";
+    }
     ssl_set_errmsg("Error establishing SSL connection %s:%d (%s)",
         zRemoteHost,
         pUrlData->useProxy ? pUrlData->proxyOrigPort : pUrlData->port,
-        ERR_reason_error_string(ERR_get_error()));
+        zReason);
     ssl_close_client();
     return 1;
   }
@@ -745,7 +751,9 @@ size_t ssl_receive(void *NotUsed, void *pContent, size_t N){
   while( N>0 ){
     int got = BIO_read(iBio, pContent, N);
     if( got<=0 ){
-      if( BIO_should_retry(iBio) ){
+      /* A receive that timed out fails with EAGAIN or EWOULDBLOCK, which
+      ** BIO_should_retry() reports as a reason to retry. */
+      if( BIO_should_retry(iBio) && errno!=EAGAIN && errno!=EWOULDBLOCK ){
         continue;
       }
       break;

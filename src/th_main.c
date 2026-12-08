@@ -3089,6 +3089,18 @@ int Th_ReportTaint(
     char *z = mprintf("tainted %s: \"", zWhere);
     Th_ErrorMessage(interp, z, zStr, nStr);
     fossil_free(z);
+    if( g.cgiOutput && interp ){
+      static const char zHint[] =
+        " (check local TH1 configuration, "
+        "\"fossil configuration pull\", or the vuln-report setting)";
+      int nRes = 0;
+      const char *zRes = Th_GetResult(interp, &nRes);
+      if( zRes!=0 ){
+        char *zFull = mprintf("%.*s%s", TH1_LEN(nRes), zRes, zHint);
+        Th_SetResult(interp, zFull, -1);
+        fossil_free(zFull);
+      }
+    }
   }else{
     char *z = mprintf("%#h", nStr, zStr);
     zDisp = "off";
@@ -3097,7 +3109,10 @@ int Th_ReportTaint(
     style_set_current_feature("error");
     style_header("Configuration Error");
     @ <p>Error in a TH1 configuration script: 
-    @ tainted %h(zWhere): "%z(z)"
+    @ tainted %h(zWhere): "%z(z)"</p>
+    @ <p>Check local TH1 configuration (for example via
+    @ <code>fossil configuration pull</code>) or the
+    @ <a href="%R/help/vuln-report">vuln-report</a> setting.</p>
     style_finish_page();
     cgi_reply();
     fossil_exit(1);

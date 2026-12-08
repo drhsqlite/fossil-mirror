@@ -1,0 +1,148 @@
+#
+# Copyright (c) 2026 D. Richard Hipp
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+# Author contact information:
+#   drh@hwaci.com
+#   http://www.hwaci.com/drh/
+#
+############################################################################
+#
+# Tests for fossil addremove.
+#
+
+test_setup
+
+###############################################################################
+#
+# An aborted commit editor leaves a ci-comment-<12 hex>.txt file at the
+# check-out root.  addremove skips it, while extra --temp and clean --temp
+# still see and remove it.
+#
+
+write_file base.txt "base\n"
+fossil add base.txt
+fossil commit -m "initial"
+
+write_file base.txt "modified\n"
+fossil settings editor [fake_editor_command]
+set ::env(FAKE_EDITOR_SCRIPT) "exit 1"
+fossil commit -expectError
+unset ::env(FAKE_EDITOR_SCRIPT)
+fossil unset editor
+
+set ciFiles [glob -nocomplain ci-comment-*.txt]
+test addremove-aborted-editor-exists {[llength $ciFiles] == 1}
+
+fossil addremove -n
+test_eq addremove-aborted-editor-dryrun [normalize_result] \
+    "added 0 files, deleted 0 files\nDry-run mode: no changes were made."
+
+fossil addremove
+test_eq addremove-aborted-editor-run [normalize_result] \
+    "added 0 files, deleted 0 files"
+
+fossil extra --temp
+test_eq addremove-aborted-editor-extra-temp [normalize_result] \
+    [lindex $ciFiles 0]
+
+fossil clean --temp --force
+test addremove-aborted-editor-clean-temp {![file exists [lindex $ciFiles 0]]}
+
+###############################################################################
+#
+# addremove skips root-level ci-comment-<12 hex>.txt files (both uppercase
+# and lowercase hex), while still adding look-alike names, subdirectory
+# matches, and other temporary-name patterns.
+#
+
+write_file ci-comment-05E93A2FE218.txt "upper hex\n"
+write_file ci-comment-0123456789ab.txt "lower hex\n"
+write_file ci-comment-instructions.txt "non-hex 12 chars\n"
+write_file ci-comment-05E93A2FE21.txt "11 hex chars\n"
+write_file ci-comment-05E93A2FE2180.txt "13 hex chars\n"
+write_file ci-comment-05E93A2FE218.md "different extension\n"
+write_file my-baseline "user baseline\n"
+write_file my-output "user output\n"
+write_file normal.txt "normal\n"
+file mkdir sub
+write_file sub/ci-comment-05E93A2FE218.txt "in subdir\n"
+
+fossil addremove -n
+test_eq addremove-filter-dryrun [normalize_result] \
+{ADDED  ci-comment-05E93A2FE21.txt
+ADDED  ci-comment-05E93A2FE218.md
+ADDED  ci-comment-05E93A2FE2180.txt
+ADDED  ci-comment-instructions.txt
+ADDED  my-baseline
+ADDED  my-output
+ADDED  normal.txt
+ADDED  sub/ci-comment-05E93A2FE218.txt
+added 8 files, deleted 0 files
+Dry-run mode: no changes were made.}
+
+fossil addremove
+test_eq addremove-filter-run [normalize_result] \
+{ADDED  ci-comment-05E93A2FE21.txt
+ADDED  ci-comment-05E93A2FE218.md
+ADDED  ci-comment-05E93A2FE2180.txt
+ADDED  ci-comment-instructions.txt
+ADDED  my-baseline
+ADDED  my-output
+ADDED  normal.txt
+ADDED  sub/ci-comment-05E93A2FE218.txt
+added 8 files, deleted 0 files}
+
+fossil extra
+test_eq addremove-filter-extra [normalize_result] \
+{ci-comment-0123456789ab.txt
+ci-comment-05E93A2FE218.txt}
+
+###############################################################################
+#
+# Case sensitivity of the fixed prefix and suffix follows --case-sensitive.
+#
+
+write_file CI-COMMENT-AABBCCDDEEFF.TXT "uppercase prefix and suffix\n"
+
+fossil addremove -n --case-sensitive 1
+test_eq addremove-case-sensitive [normalize_result] \
+{ADDED  CI-COMMENT-AABBCCDDEEFF.TXT
+added 1 files, deleted 0 files
+Dry-run mode: no changes were made.}
+
+fossil addremove -n --case-sensitive 0
+test_eq addremove-case-insensitive [normalize_result] \
+{added 0 files, deleted 0 files
+Dry-run mode: no changes were made.}
+
+file delete CI-COMMENT-AABBCCDDEEFF.TXT
+
+###############################################################################
+#
+# Explicit fossil add still adds a ci-comment-<12 hex>.txt file, and once
+# tracked, deleting it from disk causes addremove to mark it DELETED.
+#
+
+fossil add ci-comment-05E93A2FE218.txt
+test_eq addremove-explicit-add [normalize_result] \
+    "ADDED  ci-comment-05E93A2FE218.txt"
+
+fossil commit -m "track ci-comment file explicitly"
+file delete ci-comment-05E93A2FE218.txt
+
+fossil addremove
+test_eq addremove-delete-tracked [normalize_result] \
+{DELETED  ci-comment-05E93A2FE218.txt
+added 0 files, deleted 1 files}
+
+###############################################################################
+
+test_cleanup
