@@ -1,5 +1,5 @@
-C No\slonger\sgive\san\sempty\sreason\s"()"\swhen\sTLS\shandshake\sfails\swithout\san\nOpenSSL\serror.\sReport\sstrerror(errno)\sinstead.
-D 2026-12-08T14:07:52.716
+C Fix\stestsuite\s"http-rfc-relative-redirect"\sknownBug\sfailure.\sNow\swe\sfollow\sa\nredirect\sto\san\sabsolute\spath\son\sthe\ssame\sserver,\sas\sper\sRFC\s9110.
+D 2026-12-08T14:09:49.324
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -485,7 +485,7 @@ F src/hbmenu.js 1b46625447424257946f4743fe792b71ed9e233c772d3233c643a807f3c626ae
 F src/hname.c a40c637ebad60edc30b99d7307c4f95a55753be20862267787cdf6cd9146f53c
 F src/hook.c 622578a5156b42001f583e8446e6418f6419b8a27670c2d5530b91975ff1b35a
 F src/href.js 97641963c7127a0c000c5a90ad2e2b3b2d216614b6f552737b552aa68feb0f21
-F src/http.c fe42d4869a870210daf6440cb0898af09f5c7157ee7d4e8618277c52bbfaebc4
+F src/http.c 808237fa701977971f7225341314f4387ff4b8cda76ce26afa89f74cdf6b013d
 F src/http_socket.c d2ce2d6a398530b4aa3c48ffe5a52afb8f663931847f4b58ded42d63b01ae1c6
 F src/http_ssl.c b8825ecf93f1ca2b16cec92ce00a62df557e8bb1a362acb117f044e6529dd4eb
 F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880216b51c
@@ -1042,8 +1042,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 55716a671d945793d545bc175b1432e67bae9211eb6e20f3f323fe7874038687
-R 32b6aede7054765ebb11489d767ad767
+P 5cc8634e1b3ae147aaa53118a4b3a0e9900171dcd026151feacbc5a75d3557f3
+R b9a35ae35683223baa8cff0771c821f5
 U danshearer
-Z 798d1276c082371f235874e45bada0e9
+Z 246d917bfff6ff4f2189366015cf6d3e
 # Remove this line to create a well-formed Fossil manifest.

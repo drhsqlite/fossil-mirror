@@ -739,6 +739,7 @@ int http_exchange(
       int wasProxy;
       int priorUrlFlags;
       UrlData target;
+      char *zTarget;
 
       if ( --maxRedirect == 0){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
@@ -769,7 +770,16 @@ int http_exchange(
       wasHttps = g.url.isHttps;
       wasProxy = g.url.useProxy;
       priorUrlFlags = g.url.flags;
-      url_parse_local(&zLine[i], 0, &target);
+      if( zLine[i]=='/' && zLine[i+1]!='/' ){
+        /* RFC 9110 section 10.2.2 allows a relative reference.  This is
+        ** an absolute path on the same server. */
+        zTarget = mprintf("%s://%s%s", g.url.isHttps ? "https" : "http",
+                          g.url.hostname, &zLine[i]);
+      }else{
+        zTarget = fossil_strdup(&zLine[i]);
+      }
+      url_parse_local(zTarget, 0, &target);
+      fossil_free(zTarget);
       if( wasHttps && !target.isHttps ){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
           fossil_warning("cannot redirect from HTTPS to HTTP");
