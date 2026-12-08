@@ -40,6 +40,7 @@
 #include <openssl/x509v3.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <sys/types.h>
 
 /*
@@ -745,7 +746,9 @@ size_t ssl_receive(void *NotUsed, void *pContent, size_t N){
   while( N>0 ){
     int got = BIO_read(iBio, pContent, N);
     if( got<=0 ){
-      if( BIO_should_retry(iBio) ){
+      /* A receive that timed out fails with EAGAIN or EWOULDBLOCK, which
+      ** BIO_should_retry() reports as a reason to retry. */
+      if( BIO_should_retry(iBio) && errno!=EAGAIN && errno!=EWOULDBLOCK ){
         continue;
       }
       break;
