@@ -898,7 +898,7 @@ int http_exchange(
         fossil_warning("chunked reply: invalid chunk size");
         goto write_err;
       }
-      if( !http_chunk_ext_ok(&zChunk[j]) ){
+      if( !http_chunk_ext_ok(&zChunk[j]) || transport_line_has_nul() ){
         fossil_warning("chunked reply: malformed chunk size line");
         goto write_err;
       }
