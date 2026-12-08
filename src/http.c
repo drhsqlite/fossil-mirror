@@ -170,6 +170,15 @@ static void http_build_header(
   if( g.url.subpath ){
     /* The subpath is already percent-encoded. */
     blob_append(pHdr, g.url.subpath, -1);
+  }else if( g.url.useProxy && !g.url.isHttps ){
+    /* Append absolute target name with no user/password
+     * for proxies. See RFC 9112 section 3.2.2. */
+    blob_appendf(pHdr, "http://%s", g.url.hostname);
+    if( g.url.proxyUrlPath==0 || g.url.proxyUrlPath[0]==0 ){
+      blob_append_char(pHdr, '/');
+    }else{
+      http_append_request_target(pHdr, g.url.proxyUrlPath);
+    }
   }else if( g.url.path==0 || g.url.path[0]==0 ){
     blob_append_char(pHdr, '/');
   }else{

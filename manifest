@@ -1,5 +1,5 @@
-C Make\stest-httpmsg\sexit\swith\san\serror\sif\sthe\srequest\sfails
-D 2026-12-08T13:54:14.905
+C In\sthe\scase\sof\sproxies,\sbuild\sheader\swith\sno\susername/pass.\sAlso\sfix\sa\ndouble-%\sescaping\sbug.
+D 2026-12-08T13:58:15.043
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -485,7 +485,7 @@ F src/hbmenu.js 1b46625447424257946f4743fe792b71ed9e233c772d3233c643a807f3c626ae
 F src/hname.c a40c637ebad60edc30b99d7307c4f95a55753be20862267787cdf6cd9146f53c
 F src/hook.c 622578a5156b42001f583e8446e6418f6419b8a27670c2d5530b91975ff1b35a
 F src/href.js 97641963c7127a0c000c5a90ad2e2b3b2d216614b6f552737b552aa68feb0f21
-F src/http.c 5e1c2bebe06c7c2aa6414e5ca53aaf8c87f37f7614fab8967362605abb867ad1
+F src/http.c 9d3a18a546984f9206b2a3d05e3eed8f1bb6eab4a5825f2680ac6d750a992c2d
 F src/http_socket.c 0c1acae4ddcd1d78d2863ee0c8906173c1bab975670fe5ba10a36c741efce2f6
 F src/http_ssl.c b9bd1777f4deb22f6c951d88505c64d4845e75ad38b2e4eaca4b7a0ee1a4ec78
 F src/http_transport.c 9807d10c3982294591ef9d81155d08ae7f58a97462d7f25891188937d5e398c6
@@ -1042,8 +1042,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 39f6645590672327fec89f44549615329e94b96efb32dcb39b47b01c26a115ca
-R fde5e84257bf7c6151232f61e94aba81
+P bd1adc8d0c75283be7f480ddd0cfea4a9f9736a6843163ae06d096bf021a40af
+R 63b46e2faa6c5a23db2d46b4b12507ff
 U danshearer
-Z 5cf5e52eef12961b42c44bdb0b35071d
+Z ca4fb8d6cf614daa1c460d327d0e0e77
 # Remove this line to create a well-formed Fossil manifest.
