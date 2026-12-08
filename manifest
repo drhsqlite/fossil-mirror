@@ -1,5 +1,5 @@
-C Fix\sbug\sin\s"fossil\scommit\s--delta"\swhere\sa\schange\sin\sexecute\spermission\sis\nlost\sif\sthe\scontents\sof\sthe\sfile\sare\sthe\ssame\sas\sin\sthe\sbaseline\smanifest.\nNow\swe\salso\swrite\san\sF-card\swhen\sonly\sthe\spermission\shas\schanged,\sor\sthe\sfile\nhas\sflipped\sto/from\sbeing\sa\ssymbolic\slink.\sAdd\stests\sto\smanifest.test\sto\scatch\nregressions\sin\sthe\spermission\sloss\scase.
-D 2026-12-08T14:19:50.301
+C Move\s[39f66455]'s\sdiffs\sinto\stheir\starget\sfile\sand\sremove\sits\stemp\sdir.\s/chat\sQoL\stweaks:\spreview\sand\ssearch\sUX\simprovements,\suse\sa\slocal\sstash\sof\sin-progress\smessages\sto\savoid\slosing\sthem\son\spage\sreload.\sContributed\sby\sKarl\sLehenbauer.
+D 2026-12-08T14:55:35.736
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -36,14 +36,6 @@ F autosetup/pkg-config.tcl 4e635bf39022ff65e0d5434339dd41503ea48fc53822c9c5bde88
 F autosetup/system.tcl 3a39d6e0b3bfba526fd39afe07c1d0d325e5a31925013a1ba7c671e1128e31bb
 F autosetup/tmake.auto eaebc74ad538dfdd3c817c27eefc31930c20510c4f3a3704071f6cb0629ed71f
 F autosetup/tmake.tcl a275793ec1b6f8708179af0acef1f6f10d46c2920739743f7a8720c6d700c7a9
-F bulk-chat-fixes/01-focus-after-view-change.patch d521fb0ef910941777b0c28919a5cb7b0981f2729058b0aa306b865d0473f1a9
-F bulk-chat-fixes/02-back-closes-search.patch b92ab630f600f13f542eff05ea8f972801cc7da07a7b263e7ff51cbe64eaad7b
-F bulk-chat-fixes/03-keep-unsent-text.patch 8fe539ef678fc44647cda1dd71933666fe15dfce3fe984536b7ef7b6ca421c2c
-F bulk-chat-fixes/04-restore-text-after-search.patch 34cd68d7f555bd208dc95845d8a76f4d3e07d28498febe6db415e161b7229211
-F bulk-chat-fixes/05-preview-button-toggles.patch 98c8889c0e84098d3f0fc490ad01940d0a46d52530aafe58ce9e85b0d165f1bc
-F bulk-chat-fixes/README.md 4c0ea6e8fd1e5f3055531bc04207e704d60ed95bcf445bf70d678412362e9ce4
-F bulk-chat-fixes/test/chat-test.mjs 056bc4941676aacea87c85420726b55ec6499b4913f8df697a06efeb29298aaa
-F bulk-chat-fixes/test/run-chat-test.sh 3dff57723128fc1840610dea153233cfbf9a90dfe8f08125d33ae42cbb26191e
 F compat/tcl-8.6/generic/tcl.h 3e49f8e5404fd60181c69b6d0ad075e12c4fbd4d
 F compat/tcl-8.6/generic/tclDecls.h 9f431aa5c9a819efa078fadecf3fb1214137455d
 F compat/tcl-8.6/generic/tclPlatDecls.h 05f8965cb99af1c9bb78ff437e991f49a598f7b7
@@ -461,7 +453,7 @@ F src/fossil.dom.js 280859f99ac73bb46acf657fcd02d32e3865cc26f15ba10ccbfaf49c98b3
 F src/fossil.fetch.js bff54b7ae16bd22f4a38a91030c128092c6915d390205f714e585bf8ab06d5d8
 F src/fossil.numbered-lines.js 9b6958161e7724c8e6006583866a0b17f062cb2ac148d9cefb981de12143285d
 F src/fossil.page.brlist.js 4246e4a86ca63f55f83dc6fc79942b05e9b78beba0442b3f8f51b3c8c9267720
-F src/fossil.page.chat.js 5885f9dbcfd086ebf413eb23171968a2060a7d5b634b535a5db158a93b979624
+F src/fossil.page.chat.js a9ea45a822be979171d840088c24747befd739949d68ec466dae57a834dd7f4e
 F src/fossil.page.fileedit.js a9a4e279cf24af5532f0f93c7e508208d98aa62b4302a86b8bc19f9b6a363d2f
 F src/fossil.page.forumpost.js 75d99c04400ef8a94495c25c3f39f5dab9cbcdd375ae0fa87bb861f27a956e79
 F src/fossil.page.pikchrshow.js cdc726e195ae6455a8efe3cf30c6e74cb9ac82e2d2fe076a85e2e680a9c94114
@@ -1042,8 +1034,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c02ad18abeb44f9a68801ae38c145702546e6a67efb67e4ea95218153e8aac05
-R 801ec4b97f1dfca8e705c37c303ebe89
-U danshearer
-Z 21e09a6d63d2a6e7137da9fdafa41f3a
+P 14952bb86dd33cab880070da45a33b10b23506c7146333c82a7c4513e98bb7d7
+R 1fcc6b6d503b4d4fd4788178113a17d1
+U stephan
+Z a8604544c45f0fc4aca0e3ddc5a0a26a
 # Remove this line to create a well-formed Fossil manifest.

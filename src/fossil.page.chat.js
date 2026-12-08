@@ -301,6 +301,50 @@ window.fossil.onPageLoad(function(){
         }
       },
       /**
+         Returns the current input field's text without trimming it,
+         or an empty string if that text is only whitespace, such as
+         the newline which an empty-looking contenteditable element
+         can contain.
+      */
+      _rawInputValue: function(){
+        const e = this.inputElement();
+        const rc = e.isContentEditable ? e.innerText : e.value;
+        return rc?.trim?.() ? rc : '';
+      },
+      /* The sessionStorage key of the draft, the unsent text of the
+         input field. sessionStorage is per browser tab, so two /chat
+         tabs have separate drafts. */
+      _draftKey: F.storage.storageKeyPrefix + 'chat-draft',
+      /* False until the settings listeners have run at startup. They
+         move the input text from one field to another with
+         inputValue(), which would remove the stored draft. */
+      _draftReady: false,
+      /**
+         Stores the given text as the draft, or the input field's text
+         if called with no arguments. Removes the stored draft if that
+         text is empty. Does nothing in the search view, where the
+         input field contains search terms.
+      */
+      saveDraft: function(text){
+        if( !this._draftReady
+            || this.e.currentView===this.e.viewSearch ) return;
+        try{
+          const v = (arguments.length ? text : this._rawInputValue()) || '';
+          if( v.trim() ) window.sessionStorage.setItem(this._draftKey, v);
+          else window.sessionStorage.removeItem(this._draftKey);
+        }catch(e){
+          /* sessionStorage is unavailable or full. */
+        }
+      },
+      /** Returns the stored draft, or an empty string if there is none. */
+      loadDraft: function(){
+        try{
+          return window.sessionStorage.getItem(this._draftKey) || '';
+        }catch(e){
+          return '';
+        }
+      },
+      /**
          Gets (no args) or sets (1 arg) the current input text field
          value, taking into account single- vs multi-line input. The
          getter returns a trim()'d string and the setter returns this
@@ -313,12 +357,14 @@ window.fossil.onPageLoad(function(){
         if(arguments.length && 'boolean'!==typeof arguments[0]){
           if(e.isContentEditable) e.innerText = arguments[0];
           else e.value = arguments[0];
+          this.saveDraft(arguments[0]);
           return this;
         }
         const rc = e.isContentEditable ? e.innerText : e.value;
         if( true===arguments[0] ){
           if(e.isContentEditable) e.innerText = '';
           else e.value = '';
+          this.saveDraft('');
         }
         return rc && rc.trim();
       },
@@ -637,11 +683,25 @@ window.fossil.onPageLoad(function(){
           this.zoomMessage(null, e);
           return this.e.currentView;
         }
+        const prevView = this.e.currentView;
         this.e.views.forEach(function(E){
           if(e!==E) D.addClass(E,'hidden');
         });
         this.e.currentView = e;
         D.removeClass(e,'hidden');
+        /* The search view has its own history entry, so that the
+           browser's Back button closes it. Leaving the search view
+           any other way removes that entry with history.back(), and
+           window.onpopstate ignores the popstate event of that call. */
+        const inSearchEntry = !!window.history.state?.chatSearch;
+        if( e===this.e.viewSearch ){
+          if( !inSearchEntry ){
+            window.history.pushState({chatSearch: true}, "");
+          }
+        }else if( prevView===this.e.viewSearch && inSearchEntry ){
+          this.skipNextPopState = true;
+          window.history.back();
+        }
         this.animate(this.e.currentView, 'anim-fade-in-fast');
         return this.e.currentView;
       },
@@ -1186,8 +1246,26 @@ window.fossil.onPageLoad(function(){
      An experiment in history navigation: when a message numtag is
      clicked, we push the origin message onto the history and
      set up the back button to return to that message.
+
+     The search view also has a history entry, pushed by
+     Chat.setCurrentView(): Back from that entry closes the search
+     view and Forward to it reopens the search view.
   */
   window.onpopstate = function(event){
+    if( Chat.skipNextPopState ){
+      Chat.skipNextPopState = false;
+      return;
+    }
+    const toSearch = !!event.state?.chatSearch;
+    const inSearch = Chat.e.currentView===Chat.e.viewSearch;
+    if( toSearch || inSearch ){
+      if( toSearch!==inSearch ){
+        Chat.setCurrentView(toSearch ? Chat.e.viewSearch
+                            : Chat.e.viewMessages);
+        Chat.inputFocus();
+      }
+      return;
+    }
     const msgid = Chat.numtagHistoryStack.pop();
     if(msgid){
       const e = Chat.setCurrentView(Chat.e.viewMessages).
@@ -2124,6 +2202,7 @@ window.fossil.onPageLoad(function(){
       }
     });
     BlobXferState.clear();
+    Chat._setSearchRestoreText('');
     Chat.inputValue("").inputFocus();
   };
 
@@ -2190,9 +2269,10 @@ window.fossil.onPageLoad(function(){
       return false;
     }
   };
-  Chat.e.inputFields.forEach(
-    (e)=>e.addEventListener('keydown', inputWidgetKeydown, false)
-  );
+  Chat.e.inputFields.forEach(function(e){
+    e.addEventListener('keydown', inputWidgetKeydown, false);
+    e.addEventListener('input', ()=>Chat.saveDraft(), false);
+  });
   Chat.e.btnSubmit.addEventListener('click',(e)=>{
     e.preventDefault();
     Chat.submitMessage();
@@ -2586,6 +2666,9 @@ window.fossil.onPageLoad(function(){
       /* fires event listeners so that the Config area checkboxes
          get in sync */;
     });
+    const savedDraft = Chat.loadDraft();
+    if( savedDraft && !Chat.inputValue() ) Chat.inputValue(savedDraft);
+    Chat._draftReady = true;
   })();
 
   (function(){/*set up message preview*/
@@ -2598,14 +2681,26 @@ window.fossil.onPageLoad(function(){
       this.inputFocus();
     };
     Chat.e.viewPreview.querySelector('button.action-close').
-      addEventListener('click', ()=>Chat.setCurrentView(Chat.e.viewMessages), false);
+      addEventListener('click', ()=>{
+        Chat.setCurrentView(Chat.e.viewMessages);
+        Chat.inputFocus();
+      }, false);
     let previewPending = false;
+    /* The input text of the preview on display, or undefined if the
+       last preview request failed. */
+    let lastPreviewText;
     const elemsToEnable = [btnPreview, Chat.e.btnSubmit, Chat.e.inputFields];
     const submit = function(ev){
       ev.preventDefault();
       ev.stopPropagation();
       if(previewPending) return false;
       const txt = Chat.inputValue();
+      if( Chat.e.currentView===Chat.e.viewPreview
+          && (!txt || txt===lastPreviewText) ){
+        Chat.setCurrentView(Chat.e.viewMessages);
+        Chat.inputFocus();
+        return false;
+      }
       if(!txt){
         Chat.setPreviewText('');
         previewPending = false;
@@ -2620,11 +2715,13 @@ window.fossil.onPageLoad(function(){
         payload: fd,
         onload: function(html){
           reportConnectionOkay('ajax/preview-text');
+          lastPreviewText = txt;
           Chat.setPreviewText(html);
           F.pikchr.addSrcView(Chat.e.viewPreview.querySelectorAll('svg.pikchr'));
         },
         onerror: function(e){
           F.fetch.onerror(e);
+          lastPreviewText = undefined;
           Chat.setPreviewText("ERROR: "+(
             e.message || 'Unknown error fetching preview!'
           ));
@@ -2648,6 +2745,31 @@ window.fossil.onPageLoad(function(){
 
   (function(){/*Set up #chat-search and related bits */
     const btn = document.querySelector('#chat-button-search');
+    const btnBar = Chat.e.viewSearch.querySelector('.button-bar');
+    const btnClose = btnBar.querySelector('button.action-close');
+    const btnRestore = D.attr(
+      D.addClass(D.button("Restore to input"), 'action-restore', 'hidden'),
+      'title', "Put the text which the search replaced back in the input field"
+    );
+    btnBar.insertBefore(btnRestore, btnClose);
+    /* The input field's text at the time the search button turned it
+       into a search term, or an empty string. */
+    let restoreText = '';
+    /* Sets restoreText and shows the restore button if it is not
+       empty, else hides the button. */
+    Chat._setSearchRestoreText = function(txt){
+      restoreText = txt || '';
+      btnRestore.classList[restoreText ? 'remove' : 'add']('hidden');
+    };
+    btnRestore.addEventListener('click', function(ev){
+      ev.preventDefault();
+      ev.stopPropagation();
+      const txt = restoreText;
+      Chat._setSearchRestoreText('');
+      Chat.setCurrentView(Chat.e.viewMessages);
+      Chat.inputValue(txt).inputFocus();
+      return false;
+    }, false);
     D.attr(btn, 'role', 'button').addEventListener('click', function(ev){
       ev.preventDefault();
       ev.stopPropagation();
@@ -2657,21 +2779,29 @@ window.fossil.onPageLoad(function(){
         else Chat.setCurrentView(Chat.e.viewMessages);
       }else{
         Chat.setCurrentView(Chat.e.viewSearch);
-        if( msg ) Chat.submitSearch();
+        if( msg ){
+          Chat._setSearchRestoreText(Chat._rawInputValue());
+          Chat.submitSearch();
+        }
       }
+      Chat.inputFocus();
       return false;
     }, false);
     Chat.e.viewSearch.querySelector('button.action-clear').addEventListener('click', function(ev){
       ev.preventDefault();
       ev.stopPropagation();
+      Chat._setSearchRestoreText('');
       Chat.clearSearch(true);
       Chat.setCurrentView(Chat.e.viewMessages);
+      Chat.saveDraft();
+      Chat.inputFocus();
       return false;
     }, false);
-    Chat.e.viewSearch.querySelector('button.action-close').addEventListener('click', function(ev){
+    btnClose.addEventListener('click', function(ev){
       ev.preventDefault();
       ev.stopPropagation();
       Chat.setCurrentView(Chat.e.viewMessages);
+      Chat.inputFocus();
       return false;
     }, false);
   })()/*search view setup*/;
