@@ -1706,7 +1706,7 @@ merge_next_child:
       /* Name of backup file with Original content */
       char *zOrig = file_newname(zFullName, "original", 1);
       /* Backup previously unmanaged file before being overwritten */
-      file_copy(zFullName, zOrig);
+      if( !dryRunFlag ) file_copy(zFullName, zOrig);
       fossil_free(zOrig);
       fossil_print("ADDED %s (overwrites an unmanaged file)", zName);
       if( !dryRunFlag ) fossil_print(", original copy backed up locally");
