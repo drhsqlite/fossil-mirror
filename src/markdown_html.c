@@ -48,6 +48,7 @@ union bitfield64_t{
 typedef struct MarkdownToHtml MarkdownToHtml;
 struct MarkdownToHtml {
   Blob *output_title;     /* Store the title here */
+  int nLead;              /* Output size before any visible content */
   bitfield64_t unique;    /* Enables construction of unique #id elements */
 
   #ifndef FOOTNOTES_WITHOUT_URI
@@ -175,26 +176,70 @@ static void html_epilog(struct Blob *ob, void *opaque){
   blob_append_literal(ob, "</div>\n");
 }
 
+/*
+** Return true if the n bytes of z hold nothing but HTML comments and
+** whitespace.
+*/
+static int is_only_comments(const char *z, size_t n){
+  size_t i = 0;
+  int nCmt;
+  while( i<n ){
+    if( fossil_isspace(z[i]) ){
+      i++;
+    }else if( (nCmt = html_comment_length(z+i, (int)(n-i)))>0 ){
+      i += nCmt;
+    }else{
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/*
+** Append the n bytes of z to pOut, omitting any HTML comments.
+*/
+static void append_without_comments(Blob *pOut, const char *z, size_t n){
+  size_t i = 0, iStart = 0;
+  int nCmt;
+  while( i<n ){
+    if( z[i]=='<' && (nCmt = html_comment_length(z+i, (int)(n-i)))>0 ){
+      blob_append(pOut, z+iStart, i-iStart);
+      i += nCmt;
+      iStart = i;
+    }else{
+      i++;
+    }
+  }
+  blob_append(pOut, z+iStart, n-iStart);
+}
+
 static void html_blockhtml(struct Blob *ob, struct Blob *text, void *opaque){
   char *data = blob_buffer(text);
   size_t size = blob_size(text);
-  Blob *title = ((MarkdownToHtml*)opaque)->output_title;
+  MarkdownToHtml *pCtx = (MarkdownToHtml*)opaque;
+  Blob *title = pCtx->output_title;
+  int bLead;           /* True if this block is only leading comments */
   while( size>0 && fossil_isspace(data[0]) ){ data++; size--; }
   while( size>0 && fossil_isspace(data[size-1]) ){ size--; }
   /* If the first raw block is an <h1> element, then use it as the title. */
-  if( blob_size(ob)<=PROLOG_SIZE
+  if( blob_size(ob)<=pCtx->nLead
    && size>9
    && title!=0
    && sqlite3_strnicmp("<h1",data,3)==0
    && sqlite3_strnicmp("</h1>", &data[size-5],5)==0
   ){
     int nTag = html_tag_length(data);
-    blob_append(title, data+nTag, size - nTag - 5);
+    append_without_comments(title, data+nTag, size - nTag - 5);
     return;
   }
+  bLead = blob_size(ob)<=pCtx->nLead && is_only_comments(data, size);
   INTER_BLOCK(ob);
   blob_append(ob, data, size);
   blob_append_literal(ob, "\n");
+  if( bLead ){
+    /* Comments are not visible, so a title may still follow them. */
+    pCtx->nLead = blob_size(ob);
+  }
 }
 
 static void html_blockcode(struct Blob *ob, struct Blob *text, void *opaque){
@@ -217,13 +262,14 @@ static void html_header(
   int level,
   void *opaque
 ){
-  struct Blob *title = ((MarkdownToHtml*)opaque)->output_title;
+  MarkdownToHtml *pCtx = (MarkdownToHtml*)opaque;
+  struct Blob *title = pCtx->output_title;
   char *z = 0;
   int i,j;
   /* The first header at the beginning of a text is considered as
-   * a title and not output. */
-  if( blob_size(ob)<=PROLOG_SIZE && title!=0 && blob_size(title)==0 ){
-    blob_appendb(title, text);
+   * a title and not output.  Leading HTML comments are disregarded. */
+  if( blob_size(ob)<=pCtx->nLead && title!=0 && blob_size(title)==0 ){
+    append_without_comments(title, blob_buffer(text), blob_size(text));
     return;
   }
   INTER_BLOCK(ob);
@@ -251,6 +297,11 @@ static void html_header(
       }else if( fossil_isspace(z[i]) || z[i]=='-' || z[i]=='_' ){
         if( j>0 && z[j-1]!='-' ) z[j++] = '-';
       }else if( z[i]=='<' ){
+        int nCmt = html_comment_length(z+i, -1);
+        if( nCmt>0 ){
+          i += nCmt-1;
+          continue;
+        }
         do{ i++; }while( z[i]!=0 && z[i]!='>' );
         if( z[i]==0 ) break;
       }else if( z[i]=='&' ){
@@ -946,6 +997,7 @@ void markdown_to_html(
   MarkdownToHtml context;
   memset(&context, 0, sizeof(context));
   context.output_title = output_title;
+  context.nLead = PROLOG_SIZE;
   context.unique = to_base26(invocation++,1);
   if( !zRU ) zRU = escape_quotes(PD("REQUEST_URI",""));
   #ifndef FOOTNOTES_WITHOUT_URI

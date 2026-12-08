@@ -436,9 +436,9 @@ static size_t tag_length(char *data, size_t size, enum mkd_autolink *autolink){
   if( data[0]!='<' ) return 0;
   i = (data[1]=='/') ? 2 : 1;
   if( (data[i]<'a' || data[i]>'z') &&  (data[i]<'A' || data[i]>'Z') ){
-    if( data[1]=='!' && size>=7 && data[2]=='-' && data[3]=='-' ){
-      for(i=6; i<size && (data[i]!='>'||data[i-1]!='-'|| data[i-2]!='-');i++){}
-      if( i<size ) return i;
+    if( data[1]=='!' ){
+      /* An HTML comment, which is passed through as raw HTML */
+      return html_comment_length(data, (int)size);
     }
     return 0;
   }
@@ -2076,12 +2076,9 @@ static size_t parse_htmlblock(
   if( !curtag ){
 
     /* HTML comment, laxist form */
-    if( size>5 && data[1]=='!' && data[2]=='-' && data[3]=='-' ){
-      i = 5;
-      while( i<size && !(data[i-2]=='-' && data[i-1]=='-' && data[i]=='>') ){
-        i++;
-      }
-      i++;
+    if( size>5 && data[1]=='!' && data[2]=='-' && data[3]=='-'
+     && (i = html_comment_length(data, (int)size))>0
+    ){
       if( i<size ){
         j = is_empty(data+i, size-i);
         if( j ){

@@ -20,6 +20,11 @@
        with JavaScript disabled will still see the older forms.
   <li> Forum posts may now have attachments if their poster has the new "B"
        capability.
+  <li> HTML comments in Markdown are now passed through to the generated
+       HTML in all contexts, rather than being shown as text whenever the
+       [/help/safe-html|safe-html] rules apply. Comments are also omitted
+       from search text and no longer prevent a leading header from
+       becoming the document title.
   <li> Add the "[/help/attachment-size-limit|attachment-size-limit]" setting
        to limit the size of file attachments to wiki pages, tech notes,
        tickets, and forum posts.

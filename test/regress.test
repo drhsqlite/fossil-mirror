@@ -140,6 +140,48 @@ test regress-markdown-header-comment \
      {$CODE == 0 && [string first {<h1 id="a">} $RESULT] >= 0}
 
 ###############################################################################
+# HTML comments in Markdown pass through safe-html unchanged, inline and
+# as blocks.  A comment ends where a web browser ends it ("-->", "--!>",
+# or the abrupt "<!-->" and "<!--->"), so that markup after that point
+# is still sanitized.  An unterminated "<!--" is escaped.
+
+write_file md-cmt.md "a <!-- x --> b\n\n<!-- y\nz -->\n\nc\n"
+fossil test-markdown-render --safe md-cmt.md
+test regress-markdown-comment-inline \
+     {$CODE == 0 && [string first {a <!-- x --> b} $RESULT] >= 0}
+test regress-markdown-comment-block \
+     {$CODE == 0 && [string first "<!-- y\nz -->" $RESULT] >= 0}
+test regress-markdown-comment-no-escape \
+     {$CODE == 0 && [string first {&lt;!--} $RESULT] < 0}
+
+foreach {regressName regressText} {
+  bang   "a <!-- x --!> <script>s()</script> --> b\n"
+  abrupt "a <!--> <script>s()</script> --> b\n"
+  dash   "a <!---> <script>s()</script> --> b\n"
+  nested "a <!-- <!--> <script>s()</script> --> b\n"
+} {
+  write_file md-cmt-$regressName.md $regressText
+  fossil test-markdown-render --safe md-cmt-$regressName.md
+  test regress-markdown-comment-end-$regressName \
+       {$CODE == 0 && [string first {<script>} $RESULT] < 0}
+}
+
+write_file md-cmt-open.md "a <!-- b\n\nc\n"
+fossil test-markdown-render --safe md-cmt-open.md
+test regress-markdown-comment-unterminated \
+     {$CODE == 0 && [string first {a &lt;!-- b} $RESULT] >= 0}
+
+write_file md-cmt-text.md "a <!-- hidden --> b\n"
+fossil test-markdown-render --text md-cmt-text.md
+test regress-markdown-comment-text \
+     {$CODE == 0 && [string first {hidden} $RESULT] < 0}
+
+write_file md-cmt-slug.md "intro\n\n# a <!-- x > y --> b\n"
+fossil test-markdown-render md-cmt-slug.md
+test regress-markdown-comment-slug \
+     {$CODE == 0 && [string first {<h1 id="a-b">} $RESULT] >= 0}
+
+###############################################################################
 # The name of a file in a sibling directory, relative to the current
 # directory.  A fault here shows only in a build with run-time checking.
 
