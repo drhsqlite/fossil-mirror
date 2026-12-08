@@ -1,5 +1,5 @@
-C Do\snot\sback\sup\san\sunmanaged\sfile\sin\sa\sdry\srun\sof\supdate\sor\smerge.\sFixes\sone\nknownBug\seach\sin\supdate.test\sand\smerge_warn.test.
-D 2026-12-08T14:12:00.385
+C Fix\sbug\sin\s"fossil\scommit\s--delta"\swhere\sa\schange\sin\sexecute\spermission\sis\nlost\sif\sthe\scontents\sof\sthe\sfile\sare\sthe\ssame\sas\sin\sthe\sbaseline\smanifest.\nNow\swe\salso\swrite\san\sF-card\swhen\sonly\sthe\spermission\shas\schanged,\sor\sthe\sfile\nhas\sflipped\sto/from\sbeing\sa\ssymbolic\slink.\sAdd\stests\sto\smanifest.test\sto\scatch\nregressions\sin\sthe\spermission\sloss\scase.
+D 2026-12-08T14:19:50.301
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -416,7 +416,7 @@ F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5c
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
 F src/cgi.c 64c4117ace06d6d23d25845fe2e83a4fc69d2c2d2bcfe71fd7c2021fc0907a37
 F src/chat.c 1336f81882986f1613066f9ce171882f836a8a334531f937d3d8624441d9e822
-F src/checkin.c 563a0d8e64772ab5ccde7e765ceeac732e06e4379511e24eee66ad72afdd642b
+F src/checkin.c 963eb27de38e9e80f1034b33572d513dc27e29bed5541e3a69d168831fa494e1
 F src/checkout.c 79d42d4e70ec74c4eeff809a901298f3b14ae84387ba4b309003e49c54e82baa
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
 F src/clearsign.c 80c05a678f508479fd70dea31706e7263b0c14b4238bacbaec14660ab7859697
@@ -661,7 +661,7 @@ F test/link-tester.html 5eada50c341ab46695478e1ada0c0874ed2422b9a394bcd3993c59ef
 F test/link-tester.js 5fdd6cd4883bfff4710a883481641d845b483e1e8c97160c5d613cb795c4b6d8
 F test/link-tester.json fd2d90cb473b949708b6a400edac12f15914e5b1bafd9060b4e30bfb43338027
 F test/login.test 94d7523dc07245d039398c1763f797bbb15976c1ebea3f4a46a69bf1a230e37d
-F test/manifest.test 2edb3a4e2da662a9efad35373caa4cd1bdd0e6921603f6740143b7b4d8b0283d
+F test/manifest.test 139a4ff01784ac4d817b30c17afa91983b86514ccacb6bbe35e654ffa7e4c2a0
 F test/many-www.tcl a50f03578004a396d29041748aeb2cc9acbef0cc31e2975c93b563d378fae4e0
 F test/markdown-test1.md bbb3b935b672bd27981d677d35849a4177daa41b
 F test/markdown-test2.md 9a2440fd9b07fb8a8182c323cd38d8a2f0eb4068785aeb09da4f978fb741b87b
@@ -1042,8 +1042,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P e3955b3b589f046897dff292aaa1153d30f1d47f4255137b02bff4dd9a84e83b
-R 10f88d6964d47706fdd164b61b176e3a
+P c02ad18abeb44f9a68801ae38c145702546e6a67efb67e4ea95218153e8aac05
+R 801ec4b97f1dfca8e705c37c303ebe89
 U danshearer
-Z fd7fde779a324427399402f39cd6853a
+Z 21e09a6d63d2a6e7137da9fdafa41f3a
 # Remove this line to create a well-formed Fossil manifest.
