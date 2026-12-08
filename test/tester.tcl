@@ -36,13 +36,13 @@ set testfiledir [file normalize [file dirname [info script]]]
 set testrundir [pwd]
 set fossilexe [file normalize [lindex $argv 0]]
 set is_windows [expr {$::tcl_platform(platform) eq "windows"}]
-set is_cygwin [regexp {^CYGWIN} $::tcl_platform(os)]
+set is_cygwin [expr {[info sharedlibextension] eq ".dll" && !$is_windows}]
 
-if {$::is_windows} {
-  if {[string length [file extension $fossilexe]] == 0} {
+if {[info sharedlibextension] eq ".dll"} {
+  if {[file extension $fossilexe] eq ""} {
     append fossilexe .exe
   }
-  set outside_fossil_repo [expr ![file exists "$::testfiledir\\..\\_FOSSIL_"]]
+  set outside_fossil_repo [expr ![file exists "$::testfiledir/../_FOSSIL_"]]
 } else {
   set outside_fossil_repo [expr ![file exists "$::testfiledir/../.fslckout"]]
 }
