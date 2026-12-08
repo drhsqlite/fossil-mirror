@@ -1105,7 +1105,9 @@ void test_httpmsg_command(void){
     zOutFile = "-";
     mHttpFlags |= HTTP_QUIET;
   }
-  http_exchange(&in, &out, mHttpFlags, 4, zMimetype);
+  if( http_exchange(&in, &out, mHttpFlags, 4, zMimetype) ){
+    fossil_fatal("HTTP request to %s failed", g.url.canonical);
+  }
   if( zOutFile ) blob_write_to_file(&out, zOutFile);
   blob_zero(&in);
   blob_zero(&out);
