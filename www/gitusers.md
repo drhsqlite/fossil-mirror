@@ -494,9 +494,9 @@ prospectively before one can test the result is simply backwards.
 <a id="staging"></a>
 ## There Is No Staging Area
 
-Fossil omits the "Git index" or "staging area" concept.  When you
-type "`fossil commit`" _all_ changes in your check-out are committed,
-by default.  There is no need for the "-a" option as with Git.
+Fossil omits the “Git index” or “staging area” concept.  When you
+type “`fossil commit`” _all_ changes in your check-out are committed,
+by default.  There is no need for the “-a” option as with Git.
 
 If you only want to commit _some_ of the changes, list the names
 of the files or directories you want to commit as arguments, like this:
@@ -563,21 +563,28 @@ switched to the tip of that branch, so subsequent commits don’t need the
 “`--branch`” option. You simply say `fossil commit` again to continue
 adding commits to the tip of that branch.
 
-To switch back to the parent branch, say something like:
+The closest Git equivalent is this confusing incantation:
+
+    git switch --create my-branch
+
+While it’s nice that Git has a single-command create-and-switch option,
+we think making it part of the commit is more sensible.
+
+To switch back to the parent branch in Fossil, say something like:
 
     fossil update trunk
 
-(This is approximately equivalent to `git checkout master`.)
+(This is approximately equivalent to `git checkout master`/`main`.)
 
-Fossil does also support the Git style, creating the branch ahead of
-need:
+Fossil does also support the more verbose Git style, creating the branch
+ahead of need:
 
     fossil branch new my-branch
     fossil up my-branch
     ...work on first commit...
     fossil commit
 
-This is more verbose, giving the same overall effect though the initial
+This gives the same overall effect though the initial
 actions are inverted: create a new branch for the first commit, switch
 the check-out directory to that branch, and make that first commit. As
 above, subsequent commits are descendants of that initial branch commit.
@@ -585,7 +592,7 @@ We think you’ll agree that creating a branch as part of the initial
 commit is simpler.
 
 Fossil also allows you to move a check-in to a different branch
-*after* you commit it, using the "`fossil amend`" command.
+*after* you commit it, using the “`fossil amend`” command.
 For example:
 
     fossil amend current --branch my-branch
@@ -801,11 +808,11 @@ are free to reuse this “`MISTAKE`” branch name as often as you need to.
 
 
 <a id="trunk"></a>
-## The Main Branch Is Called "`trunk`"
+## The Main Branch Is Called “`trunk`”
 
 In Fossil, the default name for the main branch
-is "`trunk`".  The "`trunk`" branch in Fossil corresponds to the
-"`master`" branch in stock Git or to [the “`main`” branch in GitHub][mbgh].
+is “`trunk`”.  The “`trunk`” branch in Fossil corresponds to the
+“`master`” branch in stock Git or to [the “`main`” branch in GitHub][mbgh].
 
 Because the `fossil git export` command has to work with both stock Git
 and with GitHub, Fossil uses Git’s traditional default rather than
@@ -823,11 +830,11 @@ this branch on the GitHub side.
 <a id="unmanaged"></a>
 ## Status Does Not Show Unmanaged Files
 
-The "`fossil status`" command shows you what files in your check-out have
+The “`fossil status`” command shows you what files in your check-out have
 been edited and scheduled for adding or removing at the next commit.
-But unlike "`git status`", the "`fossil status`" command does not warn
+But unlike “`git status`”, the “`fossil status`” command does not warn
 you about unmanaged files in your local check-out.  There is a separate
-"`fossil extras`" command for that.
+“`fossil extras`” command for that.
 
 
 <a id="rebase"></a>
@@ -951,7 +958,7 @@ output won’t include info about any newly-added files.
 ## Branch and Tag Names
 
 Fossil has no special restrictions on the names of tags and branches,
-though you might want to keep [Git's tag and branch name restrictions][gcrf]
+though you might want to keep [Git’s tag and branch name restrictions][gcrf]
 in mind if you plan on [mirroring your Fossil repository to GitHub][mirgh].
 
 Fossil does not require tag and branch names to be unique.  It is
@@ -975,7 +982,7 @@ Git’s limitations.
 <a id="cpickrev"></a>
 ## Cherry-Picking and Reverting Commits
 
-Git’s separate "`git cherry-pick`" and “`git revert`” commands are
+Git’s separate “`git cherry-pick`” and “`git revert`” commands are
 options to the [`fossil merge` command][merge]: `--cherrypick` and
 `--backout`, respectively. We view this as sensible, since these are
 both merge operations, and the two actions differ only in direction.
@@ -990,7 +997,7 @@ and can later show them as dashed lines on the graphical timeline.
 <a id="mvrm"></a>
 ## File Moves and Renames Are Soft by Default
 
-The "[`fossil mv`][mv]" and "[`fossil rm`][rm]" commands work like they
+The “[`fossil mv`][mv]” and “[`fossil rm`][rm]” commands work like they
 do in CVS in that they schedule the changes for the next commit by
 default: they do not actually rename or delete the files in your
 check-out.
@@ -1160,7 +1167,7 @@ to three Fossil design choices:
 
 ----
 
-## <a id="morigin" name="cs2"></a> Case Study 2: Multiple "origin" Servers
+## <a id="morigin" name="cs2"></a> Case Study 2: Multiple “origin” Servers
 
 Now let us consider a common use case at the time of this writing — during the
 COVID-19 pandemic — where you’re working from home a lot, going into the

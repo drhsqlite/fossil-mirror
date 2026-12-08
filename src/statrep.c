@@ -364,8 +364,15 @@ static void stats_report_by_month_year(
   if(nEventTotal){
     const char *zAvgLabel = includeMonth ? "month" : "year";
     int nAvg = iterations ? (nEventTotal/iterations) : 0;
+    double rMedian = db_double(0.0,
+       "SELECT median(n) FROM ("
+       " SELECT count(*) AS n FROM v_reports"
+       "  WHERE ifnull(coalesce(euser,user,'')=%Q,1)"
+       "  GROUP BY substr(date(mtime),1,%d))",
+       zUserName, nTFChar);
     @ <br><div>Total events: %d(nEventTotal)
     @ <br>Average per active %s(zAvgLabel): %d(nAvg)
+    @ <br>Median per active %s(zAvgLabel): %.1f(rMedian)
     @ </div>
   }
 }

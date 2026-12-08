@@ -443,7 +443,7 @@ static void txtConflict(
 
   append_merge_mark(p->pOut, 4, -1, p->useCrLf);
 }
-static void mergebuilder_init_text(MergeBuilder *p){
+void mergebuilder_init_text(MergeBuilder *p){
   mergebuilder_init(p);
   p->xStart = txtStart;
   p->xSame = txtSame;
