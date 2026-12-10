@@ -442,6 +442,42 @@ test_eq git-export-manifest-comments [gitexport_comments manifest.fossil] \
 test_eq git-export-manifest-files [gitexport_files trunk manifest.fossil] \
     [gitexport_files trunk]
 
+# An import of a mirror whose main branch is "master".  Without
+# --rename-master, the import is to put the commits of "master" on the
+# main branch.  The first check-in has the tag v1, so "git fast-export"
+# writes it on refs/tags/v1, and the import is to put it on the main
+# branch too.
+
+test_setup
+
+fossil tag add v1 [checkin_hash "initial empty check-in"]
+gitexport_commit one
+gitexport_export git-mirror
+exec git -C git-mirror fast-export --all > master.fi 2>@stderr
+fossil_raw -seconds 60 import --git master.fossil master.fi
+test git-export-master-import {$CODE == 0}
+test_eq git-export-master-history [gitexport_history master.fossil] \
+    [gitexport_history]
+
+# An import of a mirror with a leaf ref.  The import is to put the
+# commit of the leaf ref on the branch of its parent, so that trunk has
+# two leaves again, and is not to make a branch for the leaf ref.
+
+test_setup
+
+gitexport_commit base
+gitexport_commit older
+fossil update [checkin_hash base]
+gitexport_commit newer
+gitexport_export git-mirror
+exec git -C git-mirror fast-export --all > leaf.fi 2>@stderr
+fossil_raw -seconds 60 import --git leaf.fossil leaf.fi
+test git-export-leaf-import {$CODE == 0}
+test_eq git-export-leaf-history [gitexport_history leaf.fossil] \
+    [gitexport_history]
+test_eq git-export-leaf-branches [fossil_sql "SELECT count(*) FROM tag
+    WHERE tagname GLOB 'sym-leaves/*'" leaf.fossil] 0
+
 # A check-in that is older than the newest check-in in the mirror, such
 # as one that a sync brings after a later check-in was exported.
 

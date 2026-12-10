@@ -74,6 +74,7 @@ static struct {
   ImportFile *pInlineFile;    /* File marked "inline" */
   int fromLoaded;             /* True zFrom content loaded into aFile[] */
   int tagCommit;              /* True if the commit adds a tag */
+  int leafCommit;             /* True if the commit is on a leaf ref */
 } gg;
 
 /*
@@ -359,6 +360,7 @@ static void git_remove_export_artifacts(void){
 static void finish_commit(void){
   int i;
   char *zFromBranch;
+  char *zBranch;                  /* The branch of the new check-in */
   char *aTCard[4];                /* Array of T cards for manifest */
   int nTCard = 0;                 /* Entries used in aTCard[] */
   Blob record, cksum;
@@ -402,14 +404,23 @@ static void finish_commit(void){
     zFromBranch = 0;
   }
 
+  /* A commit on a tag ref, or on a leaf ref that "fossil git export"
+  ** makes for a check-in with no children, is on the branch of its
+  ** parent, or on the main branch if it has no parent. */
+  if( gg.tagCommit || gg.leafCommit ){
+    zBranch = fossil_strdup(zFromBranch ? zFromBranch : gimport.zTrunkName);
+  }else{
+    zBranch = fossil_strdup(gg.zBranch);
+  }
+
   /* Add the required "T" cards to the manifest. Make sure they are added
   ** in sorted order and without any duplicates. Otherwise, fossil will not
   ** recognize the document as a valid manifest. */
-  if( !gg.tagCommit && fossil_strcmp(zFromBranch, gg.zBranch)!=0 ){
+  if( fossil_strcmp(zFromBranch, zBranch)!=0 ){
     aTCard[nTCard++] = mprintf("T *branch * %F%F%F\n", gimport.zBranchPre,
-        gg.zBranch, gimport.zBranchSuf);
+        zBranch, gimport.zBranchSuf);
     aTCard[nTCard++] = mprintf("T *sym-%F%F%F *\n", gimport.zBranchPre,
-        gg.zBranch, gimport.zBranchSuf);
+        zBranch, gimport.zBranchSuf);
     if( zFromBranch ){
       aTCard[nTCard++] = mprintf("T -sym-%F%F%F *\n", gimport.zBranchPre,
           zFromBranch, gimport.zBranchSuf);
@@ -428,7 +439,8 @@ static void finish_commit(void){
 
   free(zFromBranch);
   db_multi_exec("INSERT INTO xbranch(tname, brnm) VALUES(%Q,%Q)",
-                gg.zMark, gg.zBranch);
+                gg.zMark, zBranch);
+  fossil_free(zBranch);
   blob_appendf(&record, "U %F\n", gg.zUser);
   md5sum_blob(&record, &cksum);
   blob_appendf(&record, "Z %b\n", &cksum);
@@ -695,6 +707,8 @@ static void git_fast_import(FILE *pIn){
       ** documentation.  We had to figure it out via trial and error.
       */
       nRef = (int)strlen(zRefName);
+      gg.leafCommit = strncmp(zRefName, "refs/heads/leaves/", 18)==0
+             && hname_validate(&zRefName[18], nRef-18)!=HNAME_ERROR;
       for(i=5; i<nRef && zRefName[i]!='/'; i++){}
       gg.tagCommit = nRef>=9
                   && strncmp(&zRefName[5], "tags", 4)==0; /* pattern B */
@@ -1889,6 +1903,7 @@ static void svn_dump_import(FILE *pIn){
 **                  --import-marks  FILE Restore marks table from FILE
 **                  --export-marks  FILE Save marks table to FILE
 **                  --rename-master NAME Renames the master branch to NAME
+**                                  in place of the main branch
 **                  --use-author    Uses author as the committer
 **                  --attribute     "EMAIL USER" Attribute commits to USER
 **                                  instead of Git committer EMAIL address
@@ -2030,7 +2045,7 @@ void import_cmd(void){
     markfile_in = find_option("import-marks", 0, 1);
     markfile_out = find_option("export-marks", 0, 1);
     if( !(ggit.zMasterName = find_option("rename-master", 0, 1)) ){
-      ggit.zMasterName = "master";
+      ggit.zMasterName = gimport.zTrunkName;
     }
     ggit.authorFlag = find_option("use-author", 0, 0)!=0;
     /*
