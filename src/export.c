@@ -1682,7 +1682,7 @@ void gitmirror_export_command(void){
     char *zBrname = fossil_strdup(db_column_text(&q,0));
     const char *zObj = db_column_text(&q,2);
     char *zRefCmd;
-    if( fossil_strcmp(zBrname,"trunk")==0 ){
+    if( fossil_strcmp(zBrname,db_main_branch())==0 ){
       fossil_free(zBrname);
       zBrname = fossil_strdup(gitmirror_mainbranch);
     }else{
