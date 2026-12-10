@@ -1204,7 +1204,18 @@ static int gitmirror_send_checkin(
   zBranch = gitmirror_branch_name(zFossilBranch);
   fossil_free(zFossilBranch);
 
-  /* Export the check-in */
+  /* Export the check-in.  git fast-import makes a commit that has no
+  ** "from" line a child of the newest commit on its ref, so a check-in
+  ** with no parent in the mirror comes after a "reset" of that ref. */
+  for(i=0; i<pMan->nParent; i++){
+    char *zPMark = gitmirror_find_mark(pMan->azParent[i], 0, 0);
+    int bInMirror = zPMark!=0;
+    fossil_free(zPMark);
+    if( bInMirror ) break;
+  }
+  if( i>=pMan->nParent ){
+    fprintf(xCmd, "reset refs/heads/%s\n", zBranch);
+  }
   fprintf(xCmd, "commit refs/heads/%s\n", zBranch);
   fossil_free(zBranch);
   zMark = gitmirror_find_mark(zUuid,0,1);

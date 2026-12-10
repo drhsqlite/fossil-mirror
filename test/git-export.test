@@ -496,5 +496,27 @@ test_eq git-export-missing-reachable [gitexport_reachable] \
 test_eq git-export-missing-refs [gitexport_refs] \
     "refs/heads/master=two refs/heads/side=three"
 
+# Check-ins whose parent is not in the repository.  "two" is shunned, so
+# "four" and "five" have no parent and no branch.  Each is to be a commit
+# with no parent, and "five" is not to have the file of "four".
+
+test_setup
+
+gitexport_commit_at one 00:40:01
+gitexport_commit_at two 00:40:02
+gitexport_commit_at four 00:40:04
+fossil update [checkin_hash two]
+gitexport_commit_at five 00:40:05
+fossil sql "INSERT OR IGNORE INTO shun(uuid,mtime)\
+    VALUES('[checkin_hash two]', 0)"
+fossil rebuild
+gitexport_export git-mirror
+test git-export-orphan-status {$CODE == 0}
+test_eq git-export-orphan-roots \
+    [llength [gitexport_git git-mirror rev-list --all --max-parents=0]] 3
+test_eq git-export-orphan-files \
+    [gitexport_git git-mirror ls-tree --name-only refs/heads/unknown] \
+    "five.txt\none.txt\ntwo.txt"
+test_eq git-export-orphan-reachable [gitexport_reachable] [gitexport_checkins]
 
 test_cleanup
