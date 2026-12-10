@@ -1530,7 +1530,7 @@ void gitmirror_export_command(void){
   /* See if there is any work to be done.  Exit early if not, before starting
   ** the "git fast-import" command. */
   if( !bForce
-   && !db_exists("SELECT 1 FROM event WHERE type IN ('ci','t')"
+   && !db_exists("SELECT 1 FROM event WHERE type IN ('ci','g')"
                  " AND mtime>coalesce((SELECT value FROM mconfig"
                                         " WHERE key='start'),0.0)")
    && !db_exists("SELECT 1 FROM event, blob"
@@ -1678,7 +1678,14 @@ void gitmirror_export_command(void){
   }
   db_finalize(&q);
 
-  /* Update all references that might have changed since the start time */
+  /* The ref of every branch points to the newest check-in of the
+  ** branch.  A tag can move an exported check-in to another branch, so
+  ** every branch is included, whatever the time of its check-ins.  Two
+  ** branches can have the same ref name, and the ref is then for the
+  ** branch that the query returns last. */
+  db_multi_exec(
+    "CREATE TEMP TABLE newref(name TEXT PRIMARY KEY, githash TEXT)"
+  );
   db_prepare(&q,
     "SELECT"
     " tagxref.value AS name,"
@@ -1689,29 +1696,45 @@ void gitmirror_export_command(void){
     " AND tagxref.tagtype>0"
     " AND tag.tagname='branch'"
     " AND event.objid=tagxref.rid"
-    " AND event.mtime > coalesce((SELECT value FROM mconfig"
-                                  " WHERE key='start'),0.0)"
     " AND blob.rid=tagxref.rid"
     " AND mmark.uuid=blob.uuid"
+    " AND mmark.githash IS NOT NULL"
     " GROUP BY 1"
   );
   while( db_step(&q)==SQLITE_ROW ){
     char *zBrname = fossil_strdup(db_column_text(&q,0));
     const char *zObj = db_column_text(&q,2);
-    char *zRefCmd;
     if( fossil_strcmp(zBrname,db_main_branch())==0 ){
       fossil_free(zBrname);
       zBrname = fossil_strdup(gitmirror_mainbranch);
     }else{
       gitmirror_sanitize_name(zBrname);
     }
-    zRefCmd = mprintf("git update-ref \"refs/heads/%s\" %$", zBrname, zObj);
+    db_multi_exec("REPLACE INTO newref VALUES('refs/heads/%q',%Q)",
+                  zBrname, zObj);
     fossil_free(zBrname);
-    gitmirror_message(VERB_NORMAL, "%s\n", zRefCmd);
-    fossil_system(zRefCmd);
-    fossil_free(zRefCmd);
   }
   db_finalize(&q);
+
+  /* One "git update-ref" sets all the refs, in one transaction. */
+  gitmirror_message(VERB_NORMAL, "git update-ref --stdin\n");
+#ifdef _WIN32
+  xCmd = popen("git update-ref --stdin", "wb");
+#else
+  xCmd = popen("git update-ref --stdin", "w");
+#endif
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git update-ref\" command");
+  }
+  db_prepare(&q, "SELECT name, githash FROM newref");
+  while( db_step(&q)==SQLITE_ROW ){
+    fprintf(xCmd, "update %s %s\n",
+            db_column_text(&q,0), db_column_text(&q,1));
+  }
+  db_finalize(&q);
+  if( pclose(xCmd) ){
+    fossil_fatal("git update-ref failed");
+  }
 
   /* Update the start time */
   if( rEnd>0.0 ){
