@@ -321,6 +321,19 @@ fossil_raw -seconds 60 import --git --incremental --force .rep.fossil \
     return.fi
 test git-export-round-trip-force {$CODE == 0}
 
+# The time of a commit is the time of its check-in, to the second.
+# 2030-01-01 00:00:02 is 1893456002 seconds after 1970-01-01.
+
+test_setup
+
+write_file one.txt "one\n"
+fossil add one.txt
+fossil commit -m one --no-warnings --date-override "2030-01-01 00:00:02"
+gitexport_export git-mirror
+test git-export-time-status {$CODE == 0}
+test_eq git-export-time [gitexport_git git-mirror log -1 --format=%ct master] \
+    1893456002
+
 # A check-in that is older than the newest check-in in the mirror, such
 # as one that a sync brings after a later check-in was exported.
 

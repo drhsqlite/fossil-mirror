@@ -1207,8 +1207,12 @@ static int gitmirror_send_checkin(
   zMark = gitmirror_find_mark(zUuid,0,1);
   fprintf(xCmd, "mark %s\n", zMark);
   fossil_free(zMark);
+  /* rDate is a Julian day number, which can be a little less than the
+  ** time of a whole second.  It is rounded to the millisecond, which is
+  ** the precision of a Fossil date, before the milliseconds are dropped,
+  ** so that the commit has the second of the check-in. */
   sqlite3_snprintf(sizeof(buf), buf, "%lld",
-     (sqlite3_int64)((pMan->rDate-2440587.5)*86400.0)
+     ((sqlite3_int64)((pMan->rDate-2440587.5)*86400000.0 + 0.5))/1000
   );
 
   /*
