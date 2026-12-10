@@ -1,5 +1,5 @@
-C Better\sCygwin\sdetection/handling\sin\stester.tcl
-D 2026-12-08T17:35:30.740
+C Create\snew\sbranch\snamed\s"git-fixes"
+D 2026-12-10T10:59:14.820
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -1034,8 +1034,11 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 903377d88ab328abbf8557af0dbb49b2a24bc665fcc15e1909068992090d6307
+P 7590a15cee2c79b035adc843d2433dd5f2d90a3d4c351c877cdf6d6f2c584a3b
 R ef4125bc9dcf17d5c1c3cb76c31a950e
-U jan.nijtmans
-Z 6e8078b013b24fc76096f0f30f531492
+T *branch * git-fixes
+T *sym-git-fixes *
+T -sym-trunk *
+U danshearer
+Z 10aa6698108a45137ff8ce8ffdf1a96a
 # Remove this line to create a well-formed Fossil manifest.
