@@ -221,9 +221,9 @@ check-ins the mirror's refs reach: 21217
 check-ins the mirror doesn't have: 242
 ```
 
-The mirror has 5 commits whose check-ins weren't in REPO, so the first two
-counts differ by 237. Four are check-ins of that day that REPO hadn't pulled.
-The fifth is `5712fa8f13`, which REPO has only as a phantom.
+The first two counts differ by 237, not 242, because the mirror had 5
+commits whose check-ins REPO didn't have. The table under "Causes of the
+missing check-ins" has the 242 by cause.
 
 To see one of the 242, use a hash from `WORK/missing`:
 
@@ -233,97 +233,6 @@ git -C WORK/mirror.git log --all --grep 003062b7d8
 ```
 
 `fossil info` shows the check-in, and `git log` prints nothing.
-
-A new mirror of REPO, made in one export by a Fossil from before 2.29,
-reaches 21,275 check-ins and doesn't reach 179.
-
-| Check-ins | New mirror | GitHub | Cause |
-| --- | --- | --- | --- |
-| 173 | Not reached | Not reached | A check-in with no children that isn't the newest of its branch has no ref |
-| 21 | Reached | Not reached | A tag moved the check-in to another branch after it was exported |
-| 44 | Reached | Not reached | Likely the date test, inferred from the code and GitHub's refs. See below |
-| 4 | Reached, by a parent Fossil doesn't record | Not reached | A check-in with no parents is exported as a child of the last commit on its ref |
-
-In the other direction, GitHub reaches 6 check-ins that the new mirror
-doesn't. Its refs `ssl_platform_fixes`, `MISTAKE` and `mistake` still point
-to them, and the new mirror has those refs at later check-ins, or not at
-all.
-
-**A check-in moved to another branch.** The 21 are on 13 branches, such as
-`mistake`, `oops`, `wrong-branch` and `msvc_make_fixup`, whose first check-in
-got its `branch` tag from a tag artifact added minutes or hours after the
-check-in. Fossil 2.28 updates the ref of a branch only when the branch has a
-check-in dated after the newest one already exported, so the new branch
-doesn't get a ref, and the ref of the old branch moves to that branch's next
-check-in.
-
-**The 44.** They are on 16 branches whose names come from a check-in's own
-manifest, or from a tag years older. GitHub has no ref for 8 of those
-branches, which have 30 of the check-ins between them, including the 18 on
-`vor0nwe-wiki-wysiwyg`. A commit written to a branch creates its ref, so those
-check-ins were never exported. The other 8 refs, such as `branch-2.8`, point
-to a check-in weeks or months older than the branch's newest. Fossil 2.28
-exports only check-ins dated after the newest one already exported, so it
-skips a check-in that reaches the server after a later-dated one was
-exported, such as a branch pushed some days after its commits. That is the
-likely cause.
-
-You can reproduce both faults in a repository of four check-ins. This is
-what a Fossil from before 2.29 gives; with 2.29 both mirrors have 4 commits
-and the same refs. The `git-export-late-*` and `git-export-moved-*` cases in
-`test/git-export.test` check the same two faults.
-
-```
-A check-in dated before the newest exported check-in:
-export says: no changes
-check-ins: 4
-this mirror: 3 commits
-  refs/heads/master = C
-a new mirror: 4 commits
-  refs/heads/master = C
-  refs/heads/side = B
-
-A check-in moved to another branch:
-check-ins: 4
-this mirror: 3 commits
-  refs/heads/master = C
-a new mirror: 4 commits
-  refs/heads/master = C
-  refs/heads/mistake = B
-```
-
-**A check-in with no parents.** REPO has 5 check-ins with no parents, and
-both mirrors have 1 commit with no parents. Fossil 2.28 doesn't write a
-`from` line for a check-in whose parents have no commit, and
-`git fast-import` then uses the last commit on that ref as the parent. The 4
-check-ins of August 2013 have no parents and no `branch` tag, so each is a
-child of the one before on `refs/heads/unknown`. In the new mirror,
-check-in `b208bf7577` [dave.vines], whose parent is the phantom
-`5712fa8f13`, is a child of the last of them, and 747 refs lead to it. One
-export reaches 21,275 check-ins and 12 exports of 2,000 check-ins each reach
-21,271, and these 4 check-ins are the whole difference.
-
-To reproduce this, shun the parent of two check-ins and export. With a
-Fossil from before 2.29, the second becomes a child of the first in Git, and
-its commit includes the first one's file. The `git-export-orphan-*` cases in
-`test/git-export.test` check this:
-
-```
-Fossil: the parent of five is two. Artifacts with the hash of two:
-0
-Fossil: files of five:
-  five.txt
-  one.txt
-  two.txt
-Git: the parent of five is:
-  four
-Git: files of five:
-  five.txt
-  four.txt
-  one.txt
-  two.txt
-Git: commits with no parent: 2
-```
 
 ### The SQLite mirror
 
@@ -342,29 +251,3 @@ check-ins in REPO: 38202
 check-ins the mirror's refs reach: 37991
 check-ins the mirror doesn't have: 213
 ```
-
-The mirror has 2 commits whose check-ins aren't in REPO, so the first two
-counts differ by 211.
-
-A new mirror of REPO, made in one export by a Fossil from before 2.29,
-reaches 38,057 of its 38,203 check-ins. The script doesn't count check-ins
-newer than the mirror's newest commit, so it counts one fewer. With leaf
-refs, a new mirror has 117 leaf refs and reaches all 38,203 check-ins.
-Neither mirror has a Git parent that isn't a Fossil parent.
-
-| Check-ins | New mirror | GitHub | Cause |
-| --- | --- | --- | --- |
-| 139 | Not reached | Not reached | A check-in with no children that isn't the newest of its branch, or a check-in whose descendants are all such check-ins, has no ref. 111 have no children, and 83 are on `mistake` |
-| 47 | Reached | Not reached | A tag moved the check-in to another branch after it was exported |
-| 27 | Reached | Not reached | On 19 branches, 14 of which have no ref on GitHub. They have parents and a `branch` tag from their own manifest, so the likely cause is the date test |
-
-In the other direction, GitHub reaches 7 check-ins that the new mirror
-doesn't. They are older leaves of `disable-vtab`, `mistake` and
-`wrong-branch`, which have more than one leaf with no children, and GitHub's
-refs point to a different leaf from the new mirror's. A mirror with leaf refs
-reaches them all.
-
-REPO has 1 check-in with no parents, plus `6f3081a8e5` [drh], whose parent
-`590d4ac1ee` is shunned. Both mirrors have the two as commits with no
-parents, the second only because it was the first commit written to its ref.
-

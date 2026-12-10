@@ -1,5 +1,5 @@
-C Fix\sbroken\sfixing-fossil-exports-to-git\slist.
-D 2026-12-10T18:06:49.391
+C Remove\sextranous\sdetail\sfrom\swww/fixing-fossil-exports-to-git.md
+D 2026-12-10T18:09:23.244
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -898,7 +898,7 @@ F www/faq.wiki f298490c861b6f2d7cc39b376d0925aad0692312f78df495df7ee6157b7a7cb6
 F www/fileedit-page.md 05b5429894d86d052d647ee354d94a7b18f66e701c23a94040b2517328431260
 F www/fileformat.wiki 464b9d51ae614a4dcfdda2758f39b0da331bdde5e953370673fc74a91df24c11
 F www/fiveminutes.wiki fec4d042fa75e694bf207729b53401582e7bcc48892ac1ec8e798df1236d169d
-F www/fixing-fossil-exports-to-git.md ac98f25bf2f54aadf0e13591b9f9d1505b9be22bf862cdd854a7cc9563000db9
+F www/fixing-fossil-exports-to-git.md 667dcdd57f4bb73b9a6e63323f54459ce1700ada385e2ce90fb0ad0c5348b498
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
@@ -1037,8 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b02124399b773a7af0f7f484c2b228057296270e89011cff633330529dafcfa5
-R c492e589120b46e7e561d17031aea300
+P c2f25c701fe0e8c81775deb1a099b47a0a0f7a287a10e8e17ea6af6ed86d3e02
+R 3a327cc0dadc36684c238f6ed9c2c1fb
 U danshearer
-Z 7e5c45588bfa65165478b11fc2e581ba
+Z dfb9001b0bf635a17121a89c19157561
 # Remove this line to create a well-formed Fossil manifest.
