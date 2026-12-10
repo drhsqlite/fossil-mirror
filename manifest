@@ -1,5 +1,5 @@
-C Create\snew\sbranch\snamed\s"git-fixes"
-D 2026-12-10T10:59:14.820
+C Add\sthree\sdoc\sfiles\sexplaining\s(a)\show\sto\sfix\sgit\smirrors\smade\sbefore\s2.29\n(b)\sthe\sdecisions\smade\sin\sfossil\sregarding\sexporting\sto\sGit,\sbecause\sdatamodels\ndiffer\sand\s(c)\sthe\slossy\sGit\sdesign\sin\spractice\scompared\sto\sFossil
+D 2026-12-10T16:37:26.065
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -898,11 +898,14 @@ F www/faq.wiki f298490c861b6f2d7cc39b376d0925aad0692312f78df495df7ee6157b7a7cb6
 F www/fileedit-page.md 05b5429894d86d052d647ee354d94a7b18f66e701c23a94040b2517328431260
 F www/fileformat.wiki 464b9d51ae614a4dcfdda2758f39b0da331bdde5e953370673fc74a91df24c11
 F www/fiveminutes.wiki fec4d042fa75e694bf207729b53401582e7bcc48892ac1ec8e798df1236d169d
+F www/fixing-fossil-exports-to-git.md cd7a15a2bf469cefc5eb30c935b06209849d5a98fcc2de0bbbf7024f43101c07
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
+F www/fossil-git-decisions.md a4e3bfb1db3b86d6101e10012c4d58485f06bf9c536c15d1ddf8f91073fa522f
 F www/fossil-is-not-relational.md 896e86ebb3e2802d8f9e9650525f2586b7c987bfe58e574c19afac9302f17caf
 F www/fossil-v-git.wiki cc0cb04c00540ebbf1be206f98e43b28a80dbd9fe9cbaf7e9e08c0c3664e85f8
+F www/fossil-vs-git-lossy-data-model.md ce7b5793f95e55eecba066ecd15a3b0b291e9e73c3cd5d18c883b5d00e15afdb
 F www/fossil.eps dd303bdc475ef1aa3b1cfca07b5ed70397370394
 F www/fossil.gif 590c4da59ebd76b65da0c9ba610d661f1bcb0146
 F www/fossil2.eps fb372ab5154d581923bf0f4044644af259991872
@@ -1034,11 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 7590a15cee2c79b035adc843d2433dd5f2d90a3d4c351c877cdf6d6f2c584a3b
-R ef4125bc9dcf17d5c1c3cb76c31a950e
-T *branch * git-fixes
-T *sym-git-fixes *
-T -sym-trunk *
+P 7ceeff713da2446d1f31d834a1b17a478cf2b83f0738a602762e50bdd228be9a
+R 529797eff5d8f86aa79a407a0ff21ef2
 U danshearer
-Z 10aa6698108a45137ff8ce8ffdf1a96a
+Z 6746395c3431ceb9bf00b888576b1b7d
 # Remove this line to create a well-formed Fossil manifest.
