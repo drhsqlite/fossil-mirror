@@ -11,9 +11,9 @@
 #
 ############################################################################
 #
-# "fossil git export" of a check-in that holds a shunned file.  The
-# file is to be exported as an empty file.  An earlier fossil left the
-# check-in out of the export and exited with status 0.
+# "fossil git export".  Each case makes a repository, exports it to the
+# Git repository "git-mirror" beside it, and asks git what the mirror
+# has.
 #
 
 require_no_open_checkout
@@ -21,6 +21,53 @@ require_no_open_checkout
 if {[catch {exec git --version}]} {
   test_skip "git is not installed"
 }
+
+# Check in the new file NAME.txt with the comment NAME.  Each check-in
+# is dated one second after the one before it, so that two runs of a
+# case give the same Git commits.
+#
+proc gitexport_commit {name args} {
+  incr ::gitexportSecond
+  write_file $name.txt "$name\n"
+  fossil add $name.txt
+  set time [clock format $::gitexportSecond -gmt 1 -format %H:%M:%S]
+  fossil commit -m $name --allow-fork --no-warnings \
+      --date-override "2030-01-01 $time" {*}$args
+}
+
+# git writes progress to standard error, which the "fossil" procedure
+# counts as a failure.
+#
+proc gitexport_export {args} {
+  fossil_raw git export {*}$args
+}
+
+proc gitexport_git {mirror args} {
+  return [exec git -C $mirror {*}$args 2>@1]
+}
+
+# The number of commits that the refs of MIRROR lead to.
+#
+proc gitexport_reachable {{mirror git-mirror}} {
+  return [llength [split [gitexport_git $mirror rev-list --all] \n]]
+}
+
+# The refs of MIRROR, each with the comment of its check-in.  HASH
+# stands for a check-in hash in the name of a ref.
+#
+proc gitexport_refs {{mirror git-mirror}} {
+  set refs [gitexport_git $mirror for-each-ref "--format=%(refname)=%(subject)"]
+  regsub -all {/[0-9a-f]{40,64}=} $refs {/HASH=} refs
+  return [lsort [split $refs \n]]
+}
+
+proc gitexport_checkins {{repo ""}} {
+  return [fossil_sql "SELECT count(*) FROM event WHERE type='ci'" $repo]
+}
+
+# A check-in with a shunned file.  The file is to be exported as
+# an empty file.  An earlier fossil left the check-in out of the export
+# and exited with status 0.
 
 test_setup
 
@@ -36,9 +83,7 @@ fossil sql "INSERT OR IGNORE INTO shun(uuid,mtime)\
     AND m.mid=(SELECT max(mid) FROM mlink)"
 fossil rebuild
 
-# git writes progress to standard error, which the "fossil" procedure
-# counts as a failure.
-fossil_raw git export git-mirror
+gitexport_export git-mirror
 test git-export-shunned-status {$CODE == 0}
 set gitexportLog [exec git -C git-mirror log --format=%s]
 test git-export-shunned-checkin {[string first second $gitexportLog] >= 0}
@@ -46,5 +91,299 @@ set gitexportNew [exec git -C git-mirror cat-file -p HEAD:shun.txt]
 test git-export-shunned-empty {[string length $gitexportNew] == 0}
 set gitexportOld [exec git -C git-mirror cat-file -p HEAD~1:shun.txt]
 test git-export-shunned-older {$gitexportOld eq "first version"}
+
+# A branch with two leaves.  The second export has a check-in on the
+# older leaf, so that the newest check-in of trunk is not a descendant
+# of the commit that "master" points to.
+
+test_setup
+
+gitexport_commit base
+gitexport_commit older
+fossil update [checkin_hash base]
+gitexport_commit newer
+gitexport_export git-mirror
+test git-export-fork-status {$CODE == 0}
+test_eq git-export-fork-refs [gitexport_refs] "refs/heads/master=newer"
+fossil_raw update [checkin_hash older]
+write_file later.txt "later\n"
+fossil add later.txt
+# fossil warns that trunk has two leaves.
+fossil_raw commit -m later --no-warnings --date-override "2030-01-03 00:00:00"
+gitexport_export git-mirror
+test git-export-fork-second-status {$CODE == 0}
+test_eq git-export-fork-second-refs [gitexport_refs] "refs/heads/master=later"
+
+# --limit.  Four exports of two check-ins each give the mirror that one
+# export of everything gives.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two
+gitexport_commit three --branch side
+gitexport_commit four
+gitexport_commit five
+
+# --if-mirrored does nothing in a repository that has not been exported.
+#
+gitexport_export --if-mirrored
+test git-export-if-mirrored {$CODE == 0 && $RESULT eq ""}
+gitexport_export
+test git-export-no-mirror {$CODE == 1 &&
+    [string first "no Git repository specified" $RESULT] >= 0}
+
+foreach gitexportRun {1 2 3 4} {
+  gitexport_export git-mirror --limit 2
+  test git-export-limit-status-$gitexportRun {$CODE == 0}
+}
+test git-export-limit-done {[string first "no changes" $RESULT] >= 0}
+test_eq git-export-limit-reachable [gitexport_reachable] [gitexport_checkins]
+gitexport_export git-full
+test_eq git-export-limit-same [gitexport_git git-mirror for-each-ref] \
+    [gitexport_git git-full for-each-ref]
+
+# With no MIRROR, the export goes to the mirror of the last export.
+#
+gitexport_commit six
+gitexport_export
+test_eq git-export-last-mirror [gitexport_reachable git-full] \
+    [gitexport_checkins]
+
+# The name of the main branch.  --mainbranch gives the name of its ref,
+# and the mirror keeps that name for later exports.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch side
+gitexport_export git-mirror --mainbranch main
+test_eq git-export-mainbranch [gitexport_refs] \
+    "refs/heads/main=one refs/heads/side=two"
+fossil update trunk
+gitexport_commit three
+gitexport_export git-mirror
+test_eq git-export-mainbranch-kept [gitexport_refs] \
+    "refs/heads/main=three refs/heads/side=two"
+
+# With the main-branch setting, another branch is the main branch, and
+# trunk is exported under its own name.
+#
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch dev
+fossil settings main-branch dev
+fossil update trunk
+gitexport_commit three
+gitexport_export git-mirror
+test git-export-setting-status {$CODE == 0}
+test_eq git-export-setting-refs [gitexport_refs] \
+    "refs/heads/master=two refs/heads/trunk=three"
+
+# Two branches whose names give one Git ref.  A space in a branch name
+# is exported as "_", and trunk is exported as "master".  The second
+# branch of each pair has a number after its name.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch "a b"
+fossil update trunk
+gitexport_commit three --branch a_b
+gitexport_export git-mirror
+test_eq git-export-names-space [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-names-space-refs [gitexport_refs] \
+    "refs/heads/a_b=two refs/heads/a_b_2=three refs/heads/master=one"
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch master
+fossil update trunk
+gitexport_commit three
+gitexport_export git-mirror
+test_eq git-export-names-master [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-names-master-refs [gitexport_refs] \
+    "refs/heads/master=three refs/heads/master_2=two"
+
+# "git fast-import" fails.  The stand-in for git gives it the first 300
+# bytes of the stream.  The export is to stop with an error and record
+# nothing, so that the next export sends every check-in again.
+
+if {$::is_windows} {
+  test_skip_part "the stand-in for git is a shell script"
+} else {
+  test_setup
+
+  gitexport_commit one
+  gitexport_commit two
+  set gitexportGit [lindex [auto_execok git] 0]
+  file mkdir standin
+  write_file standin/git "#!/bin/sh
+if \[ \"\$1\" = fast-import \]; then
+  head -c 300 | \"$gitexportGit\" \"\$@\"
+else
+  exec \"$gitexportGit\" \"\$@\"
+fi
+"
+  file attributes standin/git -permissions 0755
+  set gitexportPath $::env(PATH)
+  set ::env(PATH) "[file normalize standin]:$gitexportPath"
+  gitexport_export git-mirror
+  set ::env(PATH) $gitexportPath
+  test git-export-import-fails {$CODE == 1 &&
+      [string first "git fast-import failed" $RESULT] >= 0}
+  gitexport_export git-mirror
+  test git-export-import-fails-next {$CODE == 0}
+  test_eq git-export-import-fails-reachable [gitexport_reachable] \
+      [gitexport_checkins]
+}
+
+# Export and import again.  "git fast-export" writes the mirror as a
+# stream, and "fossil import --git" makes a repository from it.  That
+# repository is to have the check-ins, branches, merge, files and tag of
+# the first one.
+# The mirror has v1 as a tag with no message, which the stream gives as
+# a "reset" line.
+
+test_setup
+
+gitexport_commit one
+write_file run.sh "run\n"
+write_file "sp ace.txt" "space\n"
+fossil add run.sh "sp ace.txt"
+if {!$::is_windows} {
+  file attributes run.sh -permissions 0755
+  fossil settings allow-symlinks on
+  file link -symbolic link one.txt
+  fossil add link
+}
+gitexport_commit two
+fossil mv --hard one.txt moved.txt
+gitexport_commit three --branch side
+fossil update trunk
+fossil rm --hard two.txt
+gitexport_commit four
+fossil merge side
+gitexport_commit five
+fossil tag add v1 current
+gitexport_export git-mirror --mainbranch trunk
+test git-export-return-status {$CODE == 0}
+exec git -C git-mirror fast-export --all -M > return.fi 2>@stderr
+fossil_raw -seconds 60 import --git return.fossil return.fi
+test git-export-return-import {$CODE == 0}
+
+# The check-ins in time order: the first line of the comment, the
+# branch, and the number of parents.
+#
+proc gitexport_history {{repo ""}} {
+  return [fossil_sql "SELECT group_concat(c, ' ') FROM (
+      SELECT substr(comment, 1, instr(comment||char(10), char(10))-1)
+        ||'/'||(SELECT value FROM tagxref WHERE rid=objid AND tagid=8
+                 AND tagtype>0)
+        ||'/'||(SELECT count(*) FROM plink WHERE cid=objid) AS c
+      FROM event WHERE type='ci' ORDER BY mtime)" $repo]
+}
+
+# The files of the newest check-in of BRANCH: the name, the permission
+# and the hash of each.
+#
+proc gitexport_files {branch {repo ""}} {
+  return [fossil_sql "SELECT group_concat(
+      f.filename||' '||coalesce(nullif(f.perm,'w'),'')||' '||f.uuid, ', ')
+      FROM files_of_checkin('$branch') f" $repo]
+}
+
+test_eq git-export-return-history [gitexport_history return.fossil] \
+    [gitexport_history]
+test_eq git-export-return-trunk-files [gitexport_files trunk return.fossil] \
+    [gitexport_files trunk]
+test_eq git-export-return-side-files [gitexport_files side return.fossil] \
+    [gitexport_files side]
+test_eq git-export-return-tag \
+    [fossil_sql "SELECT count(*) FROM tag WHERE tagname='sym-v1'" \
+        return.fossil] 1
+
+# A check-in that is older than the newest check-in in the mirror, such
+# as one that a sync brings after a later check-in was exported.
+
+proc gitexport_commit_at {name time args} {
+  write_file $name.txt "$name\n"
+  fossil add $name.txt
+  fossil commit -m $name --allow-fork --no-warnings \
+      --date-override "2030-01-02 $time" {*}$args
+}
+
+test_setup
+
+gitexport_commit_at one 00:10:01
+gitexport_commit_at three 00:10:03
+gitexport_export git-mirror
+fossil update [checkin_hash one]
+gitexport_commit_at two 00:10:02 --branch side
+gitexport_export git-mirror
+test git-export-late-status {$CODE == 0}
+test_eq git-export-late-reachable [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-late-refs [gitexport_refs] \
+    "refs/heads/master=three refs/heads/side=two"
+
+# A check-in that a tag moves to another branch after its export.  The
+# new branch has a ref at the next export, with a later check-in on
+# trunk and without one.
+
+test_setup
+
+gitexport_commit_at one 00:20:01
+gitexport_commit_at two 00:20:02
+gitexport_export git-mirror
+fossil amend [checkin_hash two] --branch mistake \
+    --date-override "2030-01-02 00:20:03"
+fossil update [checkin_hash one]
+gitexport_commit_at three 00:20:04
+gitexport_export git-mirror
+test_eq git-export-moved-reachable [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-moved-refs [gitexport_refs] \
+    "refs/heads/master=three refs/heads/mistake=two"
+
+test_setup
+
+gitexport_commit_at one 00:30:01
+gitexport_commit_at two 00:30:02
+gitexport_export git-mirror
+fossil amend [checkin_hash two] --branch mistake \
+    --date-override "2030-01-02 00:30:03"
+gitexport_export git-mirror
+test git-export-tag-status {$CODE == 0}
+test_eq git-export-tag-refs [gitexport_refs] \
+    "refs/heads/master=one refs/heads/mistake=two"
+
+# A check-in with a file that the repository doesn't have yet, as after
+# a sync that brought the check-in and not the file.  The export is to
+# go on with the other check-ins, and the first export after a pull
+# brings the file is to add the check-in.
+
+test_setup
+
+gitexport_commit_at one 00:50:01
+gitexport_commit_at two 00:50:02
+fossil update [checkin_hash one]
+gitexport_commit_at three 00:50:03 --branch side
+file copy .rep.fossil full.fossil
+fossil sql "UPDATE blob SET size=-1, content=NULL
+    WHERE rid=(SELECT fid FROM mlink, filename
+                WHERE mlink.fnid=filename.fnid AND filename.name='two.txt');
+    INSERT INTO phantom SELECT rid FROM blob WHERE size=-1"
+gitexport_export git-mirror
+test git-export-missing-status {$CODE == 0}
+test_eq git-export-missing-first [gitexport_refs] \
+    "refs/heads/master=one refs/heads/side=three"
+fossil pull [file normalize full.fossil]
+gitexport_export git-mirror
+test_eq git-export-missing-reachable [gitexport_reachable] \
+    [gitexport_checkins]
+test_eq git-export-missing-refs [gitexport_refs] \
+    "refs/heads/master=two refs/heads/side=three"
+
 
 test_cleanup
