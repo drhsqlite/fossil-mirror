@@ -1052,6 +1052,50 @@ static int gitmirror_send_file(FILE *xCmd, const char *zUuid, int bPhantomOk){
 }
 
 /*
+** Return the Git branch name, under refs/heads/, for the Fossil branch
+** zBranch, or for check-ins with no branch if zBranch is NULL.
+**
+** The main branch is gitmirror_mainbranch.  Any other branch gets its
+** Fossil name as gitmirror_sanitize_name() changes it, followed by "_2",
+** "_3" and so on if an earlier branch already has that Git name.  The
+** MBRANCH table of the mirror records each name, so that a branch keeps
+** its Git name from one export to the next.
+**
+** Space to hold the returned name is obtained from fossil_malloc().
+*/
+static char *gitmirror_branch_name(const char *zBranch){
+  const char *zKey = zBranch ? zBranch : "";
+  char *zBase;
+  char *zName;
+  int i;
+
+  if( zBranch && fossil_strcmp(zBranch, db_main_branch())==0 ){
+    assert( gitmirror_mainbranch!=0 );
+    return fossil_strdup(gitmirror_mainbranch);
+  }
+  zName = db_text(0, "SELECT gitname FROM mirror.mbranch WHERE branch=%Q",
+                  zKey);
+  if( zName ) return zName;
+  if( zBranch==0 ){
+    zBase = fossil_strdup("unknown");
+  }else{
+    zBase = fossil_strdup(zBranch);
+    gitmirror_sanitize_name(zBase);
+  }
+  zName = fossil_strdup(zBase);
+  for(i=2; fossil_strcmp(zName, gitmirror_mainbranch)==0
+           || db_exists("SELECT 1 FROM mirror.mbranch WHERE gitname=%Q",
+                        zName); i++){
+    fossil_free(zName);
+    zName = mprintf("%s_%d", zBase, i);
+  }
+  fossil_free(zBase);
+  db_multi_exec("INSERT INTO mirror.mbranch(branch,gitname) VALUES(%Q,%Q)",
+                zKey, zName);
+  return zName;
+}
+
+/*
 ** Transfer a check-in over to the mirror.  "rid" is the BLOB.RID for
 ** the check-in to export.
 **
@@ -1086,7 +1130,7 @@ static int gitmirror_send_checkin(
   char *zEmail;         /* Contact info for Git committer field */
   int fManifest;        /* Should the manifest files be included? */
   int fPManifest = 0;   /* OR of the manifest files for all parents */
-  const char *zMainBranch;
+  char *zFossilBranch;  /* Fossil name of the check-in's branch, or NULL */
 
   if( db_exists("SELECT 1 FROM gitmirror_skip WHERE rid=%d", rid) ){
     return 1;
@@ -1150,20 +1194,12 @@ static int gitmirror_send_checkin(
   }
 
   /* Figure out which branch this check-in is a member of */
-  zBranch = db_text(0,
+  zFossilBranch = db_text(0,
     "SELECT value FROM tagxref WHERE tagid=%d AND tagtype>0 AND rid=%d",
     TAG_BRANCH, rid
   );
-  zMainBranch = db_main_branch();
-  if( fossil_strcmp(zBranch, zMainBranch)==0 ){
-    assert( gitmirror_mainbranch!=0 );
-    fossil_free(zBranch);
-    zBranch = fossil_strdup(gitmirror_mainbranch);
-  }else if( zBranch==0 ){
-    zBranch = mprintf("unknown");
-  }else{
-    gitmirror_sanitize_name(zBranch);
-  }
+  zBranch = gitmirror_branch_name(zFossilBranch);
+  fossil_free(zFossilBranch);
 
   /* Export the check-in */
   fprintf(xCmd, "commit refs/heads/%s\n", zBranch);
@@ -1478,6 +1514,10 @@ void gitmirror_export_command(void){
     "  githash TEXT,\n"
     "  UNIQUE(uuid,isfile)\n"
     ");"
+    "CREATE TABLE IF NOT EXISTS mirror.mbranch(\n"
+    "  branch TEXT PRIMARY KEY,\n"
+    "  gitname TEXT UNIQUE\n"
+    ") WITHOUT ROWID;"
   );
   if( !db_table_has_column("mirror","mmark","isfile") ){
     db_multi_exec(
@@ -1680,9 +1720,7 @@ void gitmirror_export_command(void){
 
   /* The ref of every branch points to the newest check-in of the
   ** branch.  A tag can move an exported check-in to another branch, so
-  ** every branch is included, whatever the time of its check-ins.  Two
-  ** branches can have the same ref name, and the ref is then for the
-  ** branch that the query returns last. */
+  ** every branch is included, whatever the time of its check-ins. */
   db_multi_exec(
     "CREATE TEMP TABLE newref(name TEXT PRIMARY KEY, githash TEXT)"
   );
@@ -1702,14 +1740,8 @@ void gitmirror_export_command(void){
     " GROUP BY 1"
   );
   while( db_step(&q)==SQLITE_ROW ){
-    char *zBrname = fossil_strdup(db_column_text(&q,0));
+    char *zBrname = gitmirror_branch_name(db_column_text(&q,0));
     const char *zObj = db_column_text(&q,2);
-    if( fossil_strcmp(zBrname,db_main_branch())==0 ){
-      fossil_free(zBrname);
-      zBrname = fossil_strdup(gitmirror_mainbranch);
-    }else{
-      gitmirror_sanitize_name(zBrname);
-    }
     db_multi_exec("REPLACE INTO newref VALUES('refs/heads/%q',%Q)",
                   zBrname, zObj);
     fossil_free(zBrname);
