@@ -1,5 +1,5 @@
-C Fix\sthree\scases\swhere\sfossil\simport\s--git\sput\scommits\son\sthe\swrong\sFossil\sbranch.
-D 2026-12-10T17:41:39.833
+C Update\smirrorlimitations.md\sfor\smany\srecent\sGit\sexport/import\sfixes,\nand\slink\sto\snew\sGit-related\sdocumentation\sfiles\sincluding\sfixing\smirrors\nmade\sprior\sto\sFossil\s2.29.
+D 2026-12-10T17:43:19.635
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -962,7 +962,7 @@ F www/json-api/tips.md 6ad0ae1c4c22fdd79fda18ccee4c01964e5fc241e290b138518d4a72b
 F www/loadmgmt.md 7f8785a5d3be74ab34603c78f709a026bb1411a53ecdb74c130772857a06ac6e
 F www/makefile.wiki 4e2bf8b90e300b4ae1192e9fef5751ffef934a69721965c52f5362550154c4a0
 F www/mdtest/test1.md bd97ffb6d33e2bec242dca3b0be9f71b0736c5a60420f7bdd9cdbe9784baa140
-F www/mirrorlimitations.md 159220958f0c822848dd91e80f2f6476ba320773981dd242412b73b64f03d528
+F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0fc00abbaf22e
 F www/mirrortogithub.md 2de20ec07fcfabff9180d5d662d69f49140d9b84ffad11e89c3a19b11e51d72c
 F www/mkindex.tcl 7412a2213460b24a2c1ae511cf74dd4679ae20d2b9b738ccce3bce6cff077c76 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
@@ -1037,8 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b9e057955fac20343736a69a33e68d6d5260b4464feb6f8c7beddb89052d736e
-R 84bb2f13b628222fae1986dec720bbc3
+P 86677843cdcd5327d044b52aae51cd5dd652dadbffdc68909d3787614224deea
+R 18a7a2b693dd9221a6aebba293c37e5d
 U danshearer
-Z b82cd72fdd047e35c1d39d3b1530cf8b
+Z 53eb58a619d1bd7f3068a53919946dc9
 # Remove this line to create a well-formed Fossil manifest.

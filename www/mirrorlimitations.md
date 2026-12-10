@@ -109,4 +109,33 @@ historical check-ins.
 When exporting from Fossil to Git, the latest corrections to a Fossil check-in
 are used to generate the corresponding Git check-in.  But once the Git
 check-in has been created, any subsequent corrections are omitted as there
-is no way to transfer them to Git.
+is no way to transfer them to Git.  The exception is a move to another
+branch: the next export gives the new branch its ref.
+
+## (6) Leaf Refs, Branch Names And Missing Parents
+
+A Fossil branch can have several leaves, but Git keeps only the commits that
+a ref leads to.  So the export gives each check-in that Git couldn't
+otherwise reach a ref of its own, `refs/heads/leaves/HASH`, where HASH is the
+Fossil check-in hash, and a Git host such as GitHub lists each one as a
+branch.  Where two Fossil branches would have the same Git name, such as
+`a b` and `a_b`, the branch exported later gets `_2`, `_3`, and so on after
+its name.  A check-in whose parents aren't in the mirror, such as one whose
+parent is shunned, is exported as a commit with no parent.
+
+[Decisions in Fossil's Git export and import](./fossil-git-decisions.md)
+has the rule for each of these, and says what `fossil import --git` does
+with a mirror.
+
+## (7) Large Repositories
+
+One export of the whole Fossil repository, with about 21,000 check-ins,
+needed 4.4 GB of memory.  The `--limit N` option makes each export add at
+most N check-ins, and with `--limit 2000` each export needed 0.6 GB.
+
+## (8) Mirrors Made By Fossil 2.28 Or Earlier
+
+A mirror made by Fossil 2.28 or earlier can lack check-ins, and can be
+several times its repacked size.  [Fixing Git mirrors made by Fossil 2.28 or
+earlier](./fixing-fossil-exports-to-git.md) has the steps to complete and
+repack one.
