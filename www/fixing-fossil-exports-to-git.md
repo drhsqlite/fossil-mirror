@@ -90,16 +90,6 @@ missing check-ins while keeping commit hashes. Steps 6 to 11 fix the size.
    a leaf ref to each check-in with no children that isn't the newest of its
    branch, pointing to the commit already in the mirror directory. If
    `git gc` has already deleted such a commit, the export writes it again.
-
-   This step was tested on a mirror of the Fossil repository made in steps
-   of 2,000 check-ins by a Fossil from before 2.29, and then pruned with
-   `git gc --prune=now`. Git reached 21,276 of its 21,459 check-ins. Step 5
-   with 2.29 took 8 seconds and at most 0.4 GB of memory, exported 149
-   check-ins again, and added 126 leaf refs. Git then reached all 21,459,
-   and `git fsck` found no missing objects. Every commit and ref that was
-   already in the mirror kept its hash, except `refs/heads/unknown`, which
-   moved to the last check-in with no `branch` tag that step 5 exported
-   again.
 6. **Repack the mirror directory.** Count the files matching
    `.git/objects/pack/*.pack` in the mirror directory. Fossil repacks only
    above 20 packs, so if there are fewer and the directory is much larger
