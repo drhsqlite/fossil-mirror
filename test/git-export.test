@@ -92,9 +92,10 @@ test git-export-shunned-empty {[string length $gitexportNew] == 0}
 set gitexportOld [exec git -C git-mirror cat-file -p HEAD~1:shun.txt]
 test git-export-shunned-older {$gitexportOld eq "first version"}
 
-# A branch with two leaves.  The second export has a check-in on the
-# older leaf, so that the newest check-in of trunk is not a descendant
-# of the commit that "master" points to.
+# A branch with two leaves.  The older leaf has a ref of its own, so
+# "git gc" keeps its commit and its files.  The check-in "again" has a
+# file with the content of a file of the older leaf, which the second
+# export doesn't send again.
 
 test_setup
 
@@ -104,15 +105,96 @@ fossil update [checkin_hash base]
 gitexport_commit newer
 gitexport_export git-mirror
 test git-export-fork-status {$CODE == 0}
-test_eq git-export-fork-refs [gitexport_refs] "refs/heads/master=newer"
+test_eq git-export-fork-reachable [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-fork-refs [gitexport_refs] \
+    "refs/heads/leaves/HASH=older refs/heads/master=newer"
+gitexport_git git-mirror gc --quiet --prune=now
+test_eq git-export-fork-gc [gitexport_reachable] [gitexport_checkins]
+write_file again.txt "older\n"
+fossil add again.txt
+# fossil warns that trunk has two leaves.
+fossil_raw commit -m again --no-warnings --date-override "2030-01-02 00:00:00"
+gitexport_export git-mirror
+test git-export-fork-second-status {$CODE == 0}
+test_eq git-export-fork-second-reachable [gitexport_reachable] \
+    [gitexport_checkins]
+catch {gitexport_git git-mirror cat-file -p master:again.txt} gitexportAgain
+test_eq git-export-fork-second-file $gitexportAgain older
+
+# The next check-in is a child of the older leaf, so it is the newest
+# on trunk and not a descendant of the commit that "master" points to.
 fossil_raw update [checkin_hash older]
 write_file later.txt "later\n"
 fossil add later.txt
-# fossil warns that trunk has two leaves.
 fossil_raw commit -m later --no-warnings --date-override "2030-01-03 00:00:00"
 gitexport_export git-mirror
-test git-export-fork-second-status {$CODE == 0}
-test_eq git-export-fork-second-refs [gitexport_refs] "refs/heads/master=later"
+test git-export-fork-third-status {$CODE == 0}
+test_eq git-export-fork-third-reachable [gitexport_reachable] \
+    [gitexport_checkins]
+test_eq git-export-fork-third-refs [gitexport_refs] \
+    "refs/heads/leaves/HASH=again refs/heads/master=later"
+
+# Two leaves of trunk with the same time.  The ref of trunk is to point
+# to the one with the greater hash, and the other is to have a leaf ref.
+
+test_setup
+
+gitexport_commit base
+write_file a.txt "a\n"
+fossil add a.txt
+fossil commit -m a --no-warnings --date-override "2030-01-02 00:00:00"
+fossil update [checkin_hash base]
+write_file b.txt "b\n"
+fossil add b.txt
+fossil commit -m b --allow-fork --no-warnings \
+    --date-override "2030-01-02 00:00:00"
+if {[string compare [checkin_hash a] [checkin_hash b]] > 0} {
+  set gitexportRefs "refs/heads/leaves/HASH=b refs/heads/master=a"
+} else {
+  set gitexportRefs "refs/heads/leaves/HASH=a refs/heads/master=b"
+}
+gitexport_export git-mirror
+test git-export-tie-status {$CODE == 0}
+test_eq git-export-tie-refs [gitexport_refs] $gitexportRefs
+
+# Branches called "leaves" and "leaves/x".  refs/heads/leaves/ has the
+# leaf refs, so these branches are to have other Git names.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch leaves
+fossil update trunk
+gitexport_commit three --branch leaves/x
+gitexport_export git-mirror
+test git-export-leaves-status {$CODE == 0}
+test_eq git-export-leaves-refs [gitexport_refs] \
+    "refs/heads/leaves_2=two refs/heads/leaves_x=three refs/heads/master=one"
+
+# A mirror that "git gc" ran in after an export that gave the older leaf
+# no ref.  Git doesn't have the commits of "middle" and "older", or the
+# blobs of their files, which the mirror's state still records.  The
+# next export is to send them again and give "older" a leaf ref.
+
+test_setup
+
+gitexport_commit base
+gitexport_commit middle
+gitexport_commit older
+fossil update [checkin_hash base]
+gitexport_commit newer
+gitexport_export git-mirror
+gitexport_git git-mirror update-ref -d \
+    refs/heads/leaves/[checkin_hash older]
+gitexport_git git-mirror reflog expire --expire=now --all
+gitexport_git git-mirror gc --quiet --prune=now
+gitexport_commit newest
+gitexport_export git-mirror
+test git-export-lost-status {$CODE == 0}
+test_eq git-export-lost-reachable [gitexport_reachable] [gitexport_checkins]
+catch {gitexport_git git-mirror cat-file -p \
+    refs/heads/leaves/[checkin_hash older]:older.txt} gitexportOlder
+test_eq git-export-lost-file $gitexportOlder older
 
 # --limit.  Four exports of two check-ins each give the mirror that one
 # export of everything gives.

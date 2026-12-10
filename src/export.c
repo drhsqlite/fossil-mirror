@@ -1081,9 +1081,12 @@ static char *gitmirror_branch_name(const char *zBranch){
   }else{
     zBase = fossil_strdup(zBranch);
     gitmirror_sanitize_name(zBase);
+    /* refs/heads/leaves/ has the leaf refs */
+    if( strncmp(zBase, "leaves/", 7)==0 ) zBase[6] = '_';
   }
   zName = fossil_strdup(zBase);
   for(i=2; fossil_strcmp(zName, gitmirror_mainbranch)==0
+           || fossil_strcmp(zName, "leaves")==0
            || db_exists("SELECT 1 FROM mirror.mbranch WHERE gitname=%Q",
                         zName); i++){
     fossil_free(zName);
@@ -1424,6 +1427,101 @@ static char *gitmirror_init(
 }
 
 /*
+** Run "git cat-file --batch-check" on the Git hashes that the query pQuery
+** returns, and insert each hash that Git doesn't have into the
+** temporary table LOSTHASH.  pQuery is finalized.
+*/
+static void gitmirror_find_lost(Stmt *pQuery){
+  Blob list = BLOB_INITIALIZER;
+  FILE *xCmd;
+  char zLine[200];
+  while( db_step(pQuery)==SQLITE_ROW ){
+    blob_appendf(&list, "%s\n", db_column_text(pQuery,0));
+  }
+  db_finalize(pQuery);
+  if( blob_size(&list)==0 ) return;
+  blob_write_to_file(&list, ".mirror_state/lost.txt");
+  blob_reset(&list);
+  xCmd = popen("git cat-file --batch-check <.mirror_state/lost.txt", "r");
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git cat-file\" command");
+  }
+  while( fgets(zLine, sizeof(zLine), xCmd) ){
+    char *z = strstr(zLine, " missing");
+    if( z==0 ) continue;
+    *z = 0;
+    db_multi_exec("INSERT OR IGNORE INTO losthash VALUES(%Q)", zLine);
+  }
+  if( pclose(xCmd) ){
+    fossil_fatal("git cat-file failed");
+  }
+  file_delete(".mirror_state/lost.txt");
+}
+
+/*
+** Remove from MMARK each check-in whose commit Git doesn't have, and
+** each file of such a check-in whose blob Git doesn't have, so that the
+** export sends them again.  "git gc" deletes a commit that no ref leads
+** to, with the history and the files that only that commit leads to, and
+** a leaf ref to that commit would make "git update-ref" fail.
+**
+** The first check is of the check-ins with no children in the mirror.
+** Each later check is of the parents of the check-ins the one before
+** found, until a check finds none.
+*/
+static void gitmirror_resend_lost(void){
+  Stmt q;
+  int nLost;
+  db_multi_exec(
+    "CREATE TEMP TABLE losthash(githash TEXT PRIMARY KEY);"
+    "CREATE TEMP TABLE lostckin(uuid TEXT PRIMARY KEY);"
+    "CREATE TEMP TABLE lostnew(uuid TEXT PRIMARY KEY);"
+  );
+  db_prepare(&q,
+    "SELECT m.githash FROM mirror.mmark m, blob, event e"
+    " WHERE NOT m.isfile AND m.githash IS NOT NULL"
+    "   AND blob.uuid=m.uuid AND e.objid=blob.rid AND e.type='ci'"
+    "   AND NOT EXISTS(SELECT 1 FROM plink, blob c, mirror.mmark mc"
+    "                   WHERE plink.pid=blob.rid AND c.rid=plink.cid"
+    "                     AND mc.uuid=c.uuid AND NOT mc.isfile"
+    "                     AND mc.githash IS NOT NULL)"
+  );
+  gitmirror_find_lost(&q);
+  for(;;){
+    db_multi_exec(
+      "DELETE FROM lostnew;"
+      "INSERT INTO lostnew SELECT uuid FROM mirror.mmark"
+      " WHERE NOT isfile AND githash IN losthash;"
+      "INSERT OR IGNORE INTO lostckin SELECT uuid FROM lostnew;"
+      "DELETE FROM mirror.mmark WHERE NOT isfile AND githash IN losthash;"
+      "DELETE FROM losthash;"
+    );
+    if( !db_exists("SELECT 1 FROM lostnew") ) break;
+    db_prepare(&q,
+      "SELECT DISTINCT m.githash"
+      "  FROM lostnew, blob c, plink, blob p, mirror.mmark m"
+      " WHERE c.uuid=lostnew.uuid AND plink.cid=c.rid AND p.rid=plink.pid"
+      "   AND m.uuid=p.uuid AND NOT m.isfile AND m.githash IS NOT NULL"
+    );
+    gitmirror_find_lost(&q);
+  }
+  nLost = db_int(0, "SELECT count(*) FROM lostckin");
+  if( nLost==0 ) return;
+  db_prepare(&q,
+    "SELECT DISTINCT m.githash"
+    "  FROM lostckin, files_of_checkin(lostckin.uuid) f, mirror.mmark m"
+    " WHERE m.uuid=f.uuid AND m.isfile AND m.githash IS NOT NULL"
+  );
+  gitmirror_find_lost(&q);
+  db_multi_exec(
+    "DELETE FROM mirror.mmark WHERE isfile AND githash IN losthash;"
+  );
+  gitmirror_message(VERB_NORMAL,
+     "%d check-ins whose commits git doesn't have are exported again\n",
+     nLost);
+}
+
+/*
 ** Implementation of the "fossil git export" command.
 */
 void gitmirror_export_command(void){
@@ -1594,6 +1692,8 @@ void gitmirror_export_command(void){
   if( rc ) fossil_fatal("cannot change the working directory to \"%s\"",
                         zMirror);
 
+  if( !zDebug ) gitmirror_resend_lost();
+
   /* Start up the git fast-import command */
   if( zDebug ){
     if( fossil_strcmp(zDebug,"stdout")==0 ){
@@ -1723,34 +1823,76 @@ void gitmirror_export_command(void){
   db_finalize(&q);
 
   /* The ref of every branch points to the newest check-in of the
-  ** branch.  A tag can move an exported check-in to another branch, so
-  ** every branch is included, whatever the time of its check-ins. */
+  ** branch, or of two with the same time, to the one with the greater
+  ** hash.  A tag can move an exported check-in to another branch, so
+  ** every branch is included, whatever the time of its check-ins.
+  ** BRANCHTIP has the check-ins that the branch refs point to. */
   db_multi_exec(
-    "CREATE TEMP TABLE newref(name TEXT PRIMARY KEY, githash TEXT)"
+    "CREATE TEMP TABLE newref(name TEXT PRIMARY KEY, githash TEXT);"
+    "CREATE TEMP TABLE branchtip(rid INTEGER PRIMARY KEY);"
   );
   db_prepare(&q,
-    "SELECT"
-    " tagxref.value AS name,"
-    " max(event.mtime) AS mtime,"
-    " mmark.githash AS gitckin"
-    " FROM tagxref, tag, event, blob, mmark"
-    " WHERE tagxref.tagid=tag.tagid"
-    " AND tagxref.tagtype>0"
-    " AND tag.tagname='branch'"
-    " AND event.objid=tagxref.rid"
-    " AND blob.rid=tagxref.rid"
-    " AND mmark.uuid=blob.uuid"
-    " AND mmark.githash IS NOT NULL"
-    " GROUP BY 1"
+    "SELECT name, githash, rid FROM ("
+    " SELECT"
+    "  tagxref.value AS name,"
+    "  mmark.githash AS githash,"
+    "  tagxref.rid AS rid,"
+    "  row_number() OVER (PARTITION BY tagxref.value"
+    "                     ORDER BY event.mtime DESC, blob.uuid DESC) AS n"
+    "  FROM tagxref, tag, event, blob, mmark"
+    "  WHERE tagxref.tagid=tag.tagid"
+    "  AND tagxref.tagtype>0"
+    "  AND tag.tagname='branch'"
+    "  AND event.objid=tagxref.rid"
+    "  AND blob.rid=tagxref.rid"
+    "  AND mmark.uuid=blob.uuid"
+    "  AND mmark.githash IS NOT NULL"
+    ") WHERE n=1"
   );
   while( db_step(&q)==SQLITE_ROW ){
     char *zBrname = gitmirror_branch_name(db_column_text(&q,0));
-    const char *zObj = db_column_text(&q,2);
+    const char *zObj = db_column_text(&q,1);
     db_multi_exec("REPLACE INTO newref VALUES('refs/heads/%q',%Q)",
                   zBrname, zObj);
+    db_multi_exec("INSERT OR IGNORE INTO branchtip VALUES(%d)",
+                  db_column_int(&q,2));
     fossil_free(zBrname);
   }
   db_finalize(&q);
+
+  /* Git keeps only the commits that a ref leads to.  Every check-in
+  ** that has no children in the mirror, and that a branch ref doesn't
+  ** point to, has a ref under refs/heads/leaves/: the other leaves of a
+  ** forked branch, and check-ins with no branch tag. */
+  db_multi_exec(
+    "REPLACE INTO newref"
+    " SELECT 'refs/heads/leaves/'||blob.uuid, mmark.githash"
+    "  FROM event e, blob, mmark"
+    " WHERE e.type='ci' AND blob.rid=e.objid AND mmark.uuid=blob.uuid"
+    "   AND mmark.githash IS NOT NULL"
+    "   AND e.objid NOT IN branchtip"
+    "   AND NOT EXISTS(SELECT 1 FROM plink, blob c, mmark m"
+    "                   WHERE plink.pid=e.objid AND c.rid=plink.cid"
+    "                     AND m.uuid=c.uuid AND m.githash IS NOT NULL)"
+  );
+
+  /* A leaf ref of an earlier export whose check-in now has a child, or
+  ** is the check-in of a branch ref, is deleted. */
+  db_multi_exec("CREATE TEMP TABLE oldleaf(name TEXT PRIMARY KEY)");
+  xCmd = popen("git for-each-ref refs/heads/leaves/", "r");
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git for-each-ref\" command");
+  }
+  while( fgets(zLine, sizeof(zLine), xCmd) ){
+    char *zRef = strchr(zLine, '\t');
+    if( zRef==0 ) continue;
+    zRef++;
+    zRef[strcspn(zRef, "\r\n")] = 0;
+    db_multi_exec("INSERT OR IGNORE INTO oldleaf VALUES(%Q)", zRef);
+  }
+  if( pclose(xCmd) ){
+    fossil_fatal("git for-each-ref failed");
+  }
 
   /* One "git update-ref" sets all the refs, in one transaction. */
   gitmirror_message(VERB_NORMAL, "git update-ref --stdin\n");
@@ -1766,6 +1908,12 @@ void gitmirror_export_command(void){
   while( db_step(&q)==SQLITE_ROW ){
     fprintf(xCmd, "update %s %s\n",
             db_column_text(&q,0), db_column_text(&q,1));
+  }
+  db_finalize(&q);
+  db_prepare(&q,
+    "SELECT name FROM oldleaf WHERE name NOT IN (SELECT name FROM newref)");
+  while( db_step(&q)==SQLITE_ROW ){
+    fprintf(xCmd, "delete %s\n", db_column_text(&q,0));
   }
   db_finalize(&q);
   if( pclose(xCmd) ){
