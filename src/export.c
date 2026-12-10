@@ -1545,7 +1545,11 @@ void gitmirror_export_command(void){
       if( xCmd==0 ) fossil_fatal("cannot open file \"%s\" for writing", zDebug);
     }
   }else{
-    zCmd = mprintf("git fast-import"
+    /* The newest check-in of a branch with two leaves can be on the
+    ** other leaf, and its commit is then not a descendant of the commit
+    ** the branch ref points to.  git fast-import moves the ref to such
+    ** a commit only with --force, and otherwise exits with a failure. */
+    zCmd = mprintf("git fast-import --force"
               " --export-marks=.mirror_state/marks.txt"
               " --quiet --done");
     gitmirror_message(VERB_NORMAL, "%s\n", zCmd);
@@ -1595,8 +1599,8 @@ void gitmirror_export_command(void){
   fprintf(xCmd, "done\n");
   if( zDebug ){
     if( xCmd!=stdout ) fclose(xCmd);
-  }else{
-    pclose(xCmd);
+  }else if( pclose(xCmd) ){
+    fossil_fatal("git fast-import failed");
   }
   gitmirror_message(VERB_NORMAL, "%d check-ins added to the %s\n",
                     nTotal-nLimit, zMirror);
