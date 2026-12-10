@@ -45,6 +45,7 @@ static struct {
   const char *zBranchSuf;     /* Appended to non-trunk branch names */
   const char *zTagPre;        /* Prepended to non-trunk tag names */
   const char *zTagSuf;        /* Appended to non-trunk tag names */
+  int forceFlag;              /* Import exports of check-ins we have */
 } gimport;
 
 /*
@@ -287,6 +288,37 @@ static int string_cmp(const void *pLeft, const void *pRight){
 static void import_prior_files(void);
 
 /*
+** Stop the import if the commit in gg is an export of a check-in that
+** the repository already has.  "fossil git export" ends the message of
+** each commit with a "FossilOrigin-Name:" line that gives the hash of
+** its check-in, and importing the commit would add a copy of that
+** check-in.  The import is one transaction, which fossil_fatal() rolls
+** back, so nothing of the stream is written.
+*/
+static void git_check_round_trip(void){
+  static const char zTag[] = "FossilOrigin-Name: ";
+  const char *z = gg.zComment;
+  while( z && (z = strstr(z, zTag))!=0 ){
+    int n;
+    char *zHash;
+    z += sizeof(zTag)-1;
+    for(n=0; z[n] && !fossil_isspace(z[n]); n++){}
+    zHash = mprintf("%.*s", n, z);
+    if( hname_validate(zHash, n)!=HNAME_ERROR
+     && db_exists("SELECT 1 FROM blob, event"
+                  " WHERE blob.uuid=%Q AND event.objid=blob.rid"
+                  "   AND event.type='ci'", zHash) ){
+      fossil_fatal("commit %s \"%.*s\" is an export of check-in %s,"
+                   " which this repository already has, and importing"
+                   " it would add a copy (use --force to import anyway)",
+                   gg.zMark ? gg.zMark : "",
+                   (int)strcspn(gg.zComment, "\n"), gg.zComment, zHash);
+    }
+    fossil_free(zHash);
+  }
+}
+
+/*
 ** Use data accumulated in gg from a "commit" record to add a new
 ** manifest artifact to the BLOB table.
 */
@@ -297,6 +329,7 @@ static void finish_commit(void){
   int nTCard = 0;                 /* Entries used in aTCard[] */
   Blob record, cksum;
 
+  if( !gimport.forceFlag ) git_check_round_trip();
   import_prior_files();
   if( gg.nFile ) qsort(gg.aFile, gg.nFile, sizeof(gg.aFile[0]), mfile_cmp);
   blob_zero(&record);
@@ -1844,7 +1877,9 @@ static void svn_dump_import(FILE *pIn){
 **
 ** Common Options:
 **   -i|--incremental     Allow importing into an existing repository
-**   -f|--force           Overwrite repository if already exists
+**   -f|--force           Overwrite repository if already exists.  With
+**                        --git --incremental, import commits that are
+**                        exports of check-ins the repository has
 **   -q|--quiet           Omit progress output
 **   --no-rebuild         Skip the "rebuilding metadata" step
 **   --no-vacuum          Skip the final VACUUM of the database file
@@ -1928,6 +1963,7 @@ void import_cmd(void){
        }
     }
   }
+  gimport.forceFlag = forceFlag;
   if( !(gimport.zTrunkName = find_option("rename-trunk", 0, 1)) ){
     gimport.zTrunkName = fossil_strdup(db_main_branch());
   }
