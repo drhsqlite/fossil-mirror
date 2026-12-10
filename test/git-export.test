@@ -581,4 +581,151 @@ test_eq git-export-orphan-files \
     "five.txt\none.txt\ntwo.txt"
 test_eq git-export-orphan-reachable [gitexport_reachable] [gitexport_checkins]
 
+# Three trips, each an export, a "git fast-export" and an import into a
+# new repository.  The first trip gives the branches "a b", "a_b" and
+# "master" the names of their refs.  The second and third are to give
+# the check-ins, branches, leaves, tag and refs that the first gave.
+
+test_setup
+
+gitexport_commit one
+fossil tag add v1 current
+gitexport_commit older
+fossil update [checkin_hash one]
+gitexport_commit newer
+gitexport_commit space --branch "a b"
+gitexport_commit underscore --branch a_b
+gitexport_commit master --branch master
+
+# Export the repository FROM to MIRROR, and import MIRROR into the new
+# repository TO.  FROM is empty for the repository of the checkout.
+#
+proc gitexport_trip {from mirror to} {
+  if {$from eq ""} {
+    gitexport_export $mirror
+  } else {
+    gitexport_export $mirror -R $from
+  }
+  if {$::CODE != 0} {return $::CODE}
+  exec git -C $mirror fast-export --all > $to.fi 2>@stderr
+  fossil_raw -seconds 60 import --git $to $to.fi
+  return $::CODE
+}
+
+proc gitexport_branches {{repo ""}} {
+  return [fossil_sql "SELECT group_concat(value, ' ') FROM
+      (SELECT DISTINCT value FROM tagxref WHERE tagid=8 AND tagtype>0
+        ORDER BY value)" $repo]
+}
+
+proc gitexport_leaves {{repo ""}} {
+  return [fossil_sql "SELECT count(*) FROM leaf" $repo]
+}
+
+test_eq git-export-trips-first [gitexport_trip "" trip-0 trip-1.fossil] 0
+test_eq git-export-trips-second \
+    [gitexport_trip trip-1.fossil trip-1 trip-2.fossil] 0
+test_eq git-export-trips-third \
+    [gitexport_trip trip-2.fossil trip-2 trip-3.fossil] 0
+test_eq git-export-trips-refs [gitexport_refs trip-0] \
+    "refs/heads/a_b=space refs/heads/a_b_2=underscore\
+ refs/heads/leaves/HASH=older refs/heads/master=newer\
+ refs/heads/master_2=master refs/tags/v1=one"
+test_eq git-export-trips-branches [gitexport_branches trip-1.fossil] \
+    "a_b a_b_2 master_2 trunk"
+test_eq git-export-trips-comments [gitexport_comments trip-1.fossil] \
+    [gitexport_comments]
+test_eq git-export-trips-leaves [gitexport_leaves trip-1.fossil] \
+    [gitexport_leaves]
+foreach gitexportTrip {2 3} {
+  set gitexportRepo trip-$gitexportTrip.fossil
+  test_eq git-export-trips-history-$gitexportTrip \
+      [gitexport_history $gitexportRepo] [gitexport_history trip-1.fossil]
+  test_eq git-export-trips-leaves-$gitexportTrip \
+      [gitexport_leaves $gitexportRepo] [gitexport_leaves]
+  test_eq git-export-trips-tag-$gitexportTrip \
+      [fossil_sql "SELECT count(*) FROM tag WHERE tagname='sym-v1'" \
+          $gitexportRepo] 1
+  test_eq git-export-trips-refs-$gitexportTrip \
+      [gitexport_refs trip-[expr {$gitexportTrip-1}]] [gitexport_refs trip-0]
+}
+
+# The stream of the first trip, imported into the repository that it was
+# exported from with --incremental and marks files, as a mirror that
+# sends its commits back would do it.  The import is to stop and leave
+# the check-ins and the leaves as they were.
+
+set gitexportCount [gitexport_checkins]
+set gitexportLeaves [gitexport_leaves]
+fossil_raw import --git --incremental --rename-master trunk \
+    --export-marks back.marks .rep.fossil trip-1.fossil.fi
+test git-export-trips-back-refused {$CODE != 0}
+test_eq git-export-trips-back-checkins [gitexport_checkins] $gitexportCount
+test_eq git-export-trips-back-leaves [gitexport_leaves] $gitexportLeaves
+
+# A later check-in, sent to the repository of the first trip with marks
+# files, so that "git fast-export" writes only the new commit and the
+# import adds only its check-in.
+
+exec git -C trip-0 fast-export --all --export-marks=[file normalize git.marks] \
+    > all.fi 2>@stderr
+fossil_raw -seconds 60 import --git --export-marks fossil.marks \
+    marks.fossil all.fi
+test git-export-marks-first {$CODE == 0}
+fossil update trunk
+gitexport_commit seven
+gitexport_export trip-0
+exec git -C trip-0 fast-export --all \
+    --import-marks=[file normalize git.marks] \
+    --export-marks=[file normalize git.marks] > new.fi 2>@stderr
+set gitexportStream [read_file new.fi]
+test_eq git-export-marks-one-commit \
+    [regexp -all -line {^commit refs/} $gitexportStream] 1
+fossil_raw -seconds 60 import --git --incremental \
+    --import-marks fossil.marks --export-marks fossil.marks \
+    marks.fossil new.fi
+test git-export-marks-second {$CODE == 0}
+test_eq git-export-marks-comments [gitexport_comments marks.fossil] \
+    [gitexport_comments]
+test_eq git-export-marks-leaves [gitexport_leaves marks.fossil] \
+    [gitexport_leaves]
+
+# Packs.  The export repacks a new mirror into one pack.  Each later
+# export adds a pack, and the export that finds more than 20 repacks the
+# mirror into one pack again.  The repack is to keep an object that the
+# refs don't lead to.
+# git fast-import writes fewer objects than fastimport.unpackLimit, 100
+# by default, as loose objects, so the mirror has the limit set to 1 to
+# get a pack from each export.
+
+proc gitexport_packs {{mirror git-mirror}} {
+  return [llength [glob -nocomplain $mirror/.git/objects/pack/*.pack]]
+}
+
+test_setup
+
+gitexport_commit one
+gitexport_export git-mirror
+test git-export-pack-new {[string first "git repack" $RESULT] >= 0}
+test_eq git-export-pack-new-count [gitexport_packs] 1
+gitexport_git git-mirror config fastimport.unpackLimit 1
+write_file stray.txt "an object that the refs don't lead to\n"
+set gitexportStray [gitexport_git git-mirror hash-object -w \
+    [file normalize stray.txt]]
+for {set gitexportRun 2} {$gitexportRun <= 20} {incr gitexportRun} {
+  gitexport_commit pack$gitexportRun
+  gitexport_export git-mirror
+}
+test git-export-pack-20 {[string first "git repack" $RESULT] < 0}
+test_eq git-export-pack-20-count [gitexport_packs] 20
+gitexport_commit pack21
+gitexport_export git-mirror
+test git-export-pack-21 {$CODE == 0 && [string first "git repack" $RESULT] >= 0}
+test_eq git-export-pack-21-count [gitexport_packs] 1
+test_eq git-export-pack-reachable [gitexport_reachable] [gitexport_checkins]
+test git-export-pack-stray \
+    {![catch {gitexport_git git-mirror cat-file -e $gitexportStray}]}
+test_eq git-export-pack-loose \
+    [llength [glob -nocomplain git-mirror/.git/objects/??/*]] 0
+
 test_cleanup
