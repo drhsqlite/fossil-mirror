@@ -1088,6 +1088,9 @@ static int gitmirror_send_checkin(
   int fPManifest = 0;   /* OR of the manifest files for all parents */
   const char *zMainBranch;
 
+  if( db_exists("SELECT 1 FROM gitmirror_skip WHERE rid=%d", rid) ){
+    return 1;
+  }
   pMan = manifest_get(rid, CFTYPE_MANIFEST, 0);
   if( pMan==0 ){
     /* Must be a phantom.  Return without doing anything, and in particular
@@ -1106,6 +1109,10 @@ static int gitmirror_send_checkin(
       int rc = gitmirror_send_checkin(xCmd, prid, pMan->azParent[i],
                                       pnLimit);
       if( rc || *pnLimit<=0 ){
+        if( rc ){
+          db_multi_exec("INSERT OR IGNORE INTO gitmirror_skip VALUES(%d)",
+                        rid);
+        }
         manifest_destroy(pMan);
         return 1;
       }
@@ -1132,11 +1139,12 @@ static int gitmirror_send_checkin(
   db_finalize(&q);
 
   /* If some required files could not be exported, abandon the check-in
-  ** export */
+  ** export.  The check-in and its descendants wait for a later export,
+  ** and this export goes on with the other check-ins. */
   if( nErr ){
     gitmirror_message(VERB_ERROR,
              "export of %s abandoned due to missing files\n", zUuid);
-    *pnLimit = 0;
+    db_multi_exec("INSERT OR IGNORE INTO gitmirror_skip VALUES(%d)", rid);
     manifest_destroy(pMan);
     return 1;
   }
@@ -1525,6 +1533,12 @@ void gitmirror_export_command(void){
    && !db_exists("SELECT 1 FROM event WHERE type IN ('ci','t')"
                  " AND mtime>coalesce((SELECT value FROM mconfig"
                                         " WHERE key='start'),0.0)")
+   && !db_exists("SELECT 1 FROM event, blob"
+                 " WHERE type='ci' AND blob.rid=event.objid"
+                 " AND blob.uuid NOT IN (SELECT uuid FROM mirror.mmark"
+                                       " WHERE NOT isfile)"
+                 " AND NOT EXISTS (SELECT 1 FROM private"
+                                 " WHERE rid=blob.rid)")
   ){
     gitmirror_message(VERB_NORMAL, "no changes\n");
     db_commit_transaction();
@@ -1564,14 +1578,17 @@ void gitmirror_export_command(void){
     fossil_free(zCmd);
   }
 
-  /* Run the export */
+  /* Run the export.  A sync can bring a check-in that is older than
+  ** the newest check-in in the mirror, so the check-ins to export are
+  ** all those that the mirror doesn't have, whatever their time.
+  ** GITMIRROR_SKIP has the check-ins that this export can't send. */
   rEnd = 0.0;
   db_multi_exec(
+    "CREATE TEMP TABLE gitmirror_skip(rid INTEGER PRIMARY KEY);\n"
     "CREATE TEMP TABLE tomirror(objid,mtime,uuid);\n"
     "INSERT INTO tomirror "
     "SELECT objid, mtime, blob.uuid FROM event, blob\n"
     " WHERE type='ci'"
-    "   AND mtime>coalesce((SELECT value FROM mconfig WHERE key='start'),0.0)"
     "   AND blob.rid=event.objid"
     "   AND blob.uuid NOT IN (SELECT uuid FROM mirror.mmark WHERE NOT isfile)"
     "   AND NOT EXISTS (SELECT 1 FROM private WHERE rid=blob.rid);"
@@ -1591,7 +1608,7 @@ void gitmirror_export_command(void){
     const char *zUuid = db_column_text(&q, 2);
     if( rMTime>rEnd ) rEnd = rMTime;
     rc = gitmirror_send_checkin(xCmd, rid, zUuid, &nLimit);
-    if( rc ) break;
+    if( rc ) continue;
     gitmirror_message(VERB_NORMAL,"%d/%d      \r", nTotal-nLimit, nTotal);
     fflush(stdout);
   }
@@ -1818,10 +1835,10 @@ void gitmirror_status_command(void){
     fossil_free(z);
   }
   n = db_int(0,
-    "SELECT count(*) FROM event"
-    " WHERE type='ci'"
-    "   AND mtime>coalesce((SELECT value FROM mconfig"
-                          "  WHERE key='start'),0.0)"
+    "SELECT count(*) FROM event, blob"
+    " WHERE type='ci' AND blob.rid=event.objid"
+    "   AND blob.uuid NOT IN (SELECT uuid FROM mmark WHERE NOT isfile)"
+    "   AND NOT EXISTS (SELECT 1 FROM private WHERE rid=blob.rid)"
   );
   z = db_text("master", "SELECT value FROM mconfig WHERE key='mainbranch'");
   fossil_print("Main-Branch: %s\n",z);

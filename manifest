@@ -1,5 +1,5 @@
-C In\sgit\sexport,\suse\sthe\smain-branch\ssetting\swhen\supdating\sthe\sref\sof\sthe\nmirror's\smain\sbranch.\sWe\salready\sdo\sthat\swhen\sexporting\scheckins.
-D 2026-12-10T17:01:47.284
+C In\sgit\sexport,\sexport\severy\scheck-in\sthat\sthe\smirror\sdoesn't\salready\shave.\nPreviously\sthe\sexport\sselected\scheck-ins\sby\stime\swhich\shad\svarious\sincorrect\ncorner\scases.\sSkip\sa\scheck-in\swith\sa\smissing\sfile.
+D 2026-12-10T17:03:43.003
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -436,7 +436,7 @@ F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
 F src/encode.c e7e28493c434f65998a683d5fbae1a50e484a72f3b6c0584128c06c9761bb436
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
 F src/event.c 0aed141f6a2a70a9d14759b3e35609b459f87427a7758426e78067c08ccbb28c
-F src/export.c 76e8e9bdecbbe8525cd67cf1625668a52719e85dde276cf93112a785f3f0c940
+F src/export.c adadd05ef25fb9a2b0ff13526187ce35803487d9538f9e516404ffe756f7a0d9
 F src/extcgi.c ba1285ef63307493e837f74e4f0c98e0cfc8029a43dcc0c90b81c59f5dff12dc
 F src/file.c 7207bbb70ee0efb3c1a9d66726362f2895fe501e4ecedd55bc84d4d5a8fbe465
 F src/fileedit.c 1c047bcbaec5896615d7ef869ef5d572ff307903ab4754e5e5c596b99a030125
@@ -1037,8 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 6ab6a5e68bdefd90ea211337c2d02573ddcea8705679565590188778c8fe0e94
-R c134275310e09dc5cfd85bf71d5e8999
+P 1f04f64317472d7d0173e14c8cd5552cf0659abcec75569d7e18f683a3c9ad8b
+R 201c85ba518f594fe4b01729a1e01331
 U danshearer
-Z 40ca34bd466b34d9ef335f203a163ea9
+Z 0f219234f0999e5224e93310bd58cbe9
 # Remove this line to create a well-formed Fossil manifest.
