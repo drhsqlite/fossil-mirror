@@ -1,5 +1,5 @@
-C In\sgit\sexport,\sif\sa\scommit\shas\sno\sparents\sthe\smirror\s(eg\sit\swas\sshunned,\sor\sseveral\nother\sconditions)\swrite\sthe\scheck-in\sas\sa\scommit\swith\sno\sparent.\sOtherwise\nGit\smakes\sit\sa\schild\sof\san\sunrelated\scommit\sin\sa\smessy\scomplicated\smanner.
-D 2026-12-10T17:33:36.787
+C In\simport\s--git,\swhen\sroundtripping,\sremove\sthe\sFossilOrigin-Name:\slines\sadded\sby\sfossil\nexport.\sAlso\sremove\smanifest\sfiles\sfrom\sthe\stop\sof\sthe\stree.
+D 2026-12-10T17:38:01.265
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -481,7 +481,7 @@ F src/http.c 808237fa701977971f7225341314f4387ff4b8cda76ce26afa89f74cdf6b013d
 F src/http_socket.c d2ce2d6a398530b4aa3c48ffe5a52afb8f663931847f4b58ded42d63b01ae1c6
 F src/http_ssl.c b8825ecf93f1ca2b16cec92ce00a62df557e8bb1a362acb117f044e6529dd4eb
 F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880216b51c
-F src/import.c 2bfb3cd7369565fe1d752b348966574cf638971b3085382aa24a55fe038a1346
+F src/import.c aaea285a84346de7cfdfbc4aedce4ce8a5ccb2f5a5157cdd174a5a5d07545772
 F src/info.c 2bd7595aa119e5199e5fec81b03c9c160e3ed0f941b5a3d5b1e93e0abaa5fe2b
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
 F src/json.c 78b657bfd351f9662b39eacfb8a868d2d357ef5a455916fca3ecd5702e60d18f
@@ -640,7 +640,7 @@ F test/file1.test ffa3410f0127808147775aa162dbcf7dadc382dec20eb50e4bf039fd2b4ae6
 F test/fileStat.th1 57ada6bea09e70908d9525c41db62b915abfee58e5f7a702adda91e0c5c06a36
 F test/fileage-test-1.wiki 50661a791a5037d949534b42cfb1c8245687803fa46894f84a1ad458264d8501
 F test/fuzz.test e1748d66a8c0b0c1f8fd4a5d457c926acbdc8c03ca2869ae82e0396b3de0acfa
-F test/git-export.test 8c1e673339aaea4f33ab59c772b70cacbcf28fb82b5c9f6a70f9859300974e00
+F test/git-export.test 9896e6f8692ea7347850e3710a55bbcb00a34d877f086809efa9b0458db1036d
 F test/glob.test 3b2fbff1bd6cc3693251cd4357b482f982620985e57fac614a0134628a2e7209
 F test/graph-test-1.wiki 005464d7086c690588eee46e29f551145178c0eed085f5063f647b0d1231197e
 F test/graph-test-2.md 4dc6143ec96d321846ee7814d762c71d01d76336069074307241bf02ee93546f
@@ -1037,8 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2ad4bc52622962455e7babb79c790629f7b4a70f55bafc63482922121960b62f
-R 4f254bcc92600f904dd46d3f7eb4094c
+P 19c9b3ae93eb6bcee504dc17eeff99fe6e0b9c9418e75502dffe32e8d98fe6fe
+R b9ad451b2e0dc447382ad04ad34aada7
 U danshearer
-Z cc9e9e9387b5ded6e2133a55b58b5cf6
+Z 9f36f697cc7603c5709fd8118dfef88c
 # Remove this line to create a well-formed Fossil manifest.

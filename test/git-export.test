@@ -416,6 +416,32 @@ test git-export-time-status {$CODE == 0}
 test_eq git-export-time [gitexport_git git-mirror log -1 --format=%ct master] \
     1893456002
 
+# With the "manifest" setting on, the export writes the files manifest,
+# manifest.uuid and manifest.tags into each commit.  An import is to
+# leave them out, and the "FossilOrigin-Name:" line at the end of each
+# commit message, so that each check-in has the comment and the files of
+# the one it was exported from.
+
+test_setup
+
+fossil settings manifest on
+gitexport_commit one
+gitexport_commit two
+gitexport_export git-mirror --mainbranch trunk
+exec git -C git-mirror fast-export --all > manifest.fi 2>@stderr
+fossil_raw -seconds 60 import --git manifest.fossil manifest.fi
+test git-export-manifest-import {$CODE == 0}
+
+proc gitexport_comments {{repo ""}} {
+  return [fossil_sql "SELECT group_concat(comment, '|') FROM
+      (SELECT comment FROM event WHERE type='ci' ORDER BY mtime)" $repo]
+}
+
+test_eq git-export-manifest-comments [gitexport_comments manifest.fossil] \
+    [gitexport_comments]
+test_eq git-export-manifest-files [gitexport_files trunk manifest.fossil] \
+    [gitexport_files trunk]
+
 # A check-in that is older than the newest check-in in the mirror, such
 # as one that a sync brings after a later check-in was exported.
 

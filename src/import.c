@@ -319,6 +319,40 @@ static void git_check_round_trip(void){
 }
 
 /*
+** Remove from the commit in gg what "fossil git export" adds to each
+** commit: the "FossilOrigin-Name:" lines at the end of the message, and
+** the files manifest, manifest.uuid and manifest.tags at the top of the
+** tree, which the export writes when the "manifest" setting is on.  The
+** files are removed only from a commit whose message has the line.
+*/
+static void git_remove_export_artifacts(void){
+  static const char zTag[] = "\n\nFossilOrigin-Name: ";
+  int bFound = 0;
+  int i;
+  if( gg.zComment==0 ) return;
+  for(;;){
+    char *zLast = 0;
+    char *z;
+    for(z=gg.zComment; (z = strstr(z, zTag))!=0; z++) zLast = z;
+    if( zLast==0 ) break;
+    if( strpbrk(zLast+sizeof(zTag)-1, " \t\r\n")!=0 ) break;
+    *zLast = 0;
+    bFound = 1;
+  }
+  if( !bFound ) return;
+  for(i=0; i<gg.nFile; i++){
+    const char *zName = gg.aFile[i].zName;
+    if( fossil_strcmp(zName, "manifest")==0
+     || fossil_strcmp(zName, "manifest.uuid")==0
+     || fossil_strcmp(zName, "manifest.tags")==0
+    ){
+      fossil_free(gg.aFile[i].zUuid);
+      gg.aFile[i].zUuid = 0;
+    }
+  }
+}
+
+/*
 ** Use data accumulated in gg from a "commit" record to add a new
 ** manifest artifact to the BLOB table.
 */
@@ -331,6 +365,7 @@ static void finish_commit(void){
 
   if( !gimport.forceFlag ) git_check_round_trip();
   import_prior_files();
+  git_remove_export_artifacts();
   if( gg.nFile ) qsort(gg.aFile, gg.nFile, sizeof(gg.aFile[0]), mfile_cmp);
   blob_zero(&record);
   blob_appendf(&record, "C %F\n", gg.zComment);
