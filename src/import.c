@@ -235,6 +235,37 @@ static void finish_tag(void){
 }
 
 /*
+** Use data accumulated in gg from a "reset refs/tags/TAGNAME" record to
+** add a new control artifact to the BLOB table.  "git fast-export"
+** writes a tag that has no message as such a record.  The record has no
+** date and no user, so the tag has the date and user of its check-in.
+*/
+static void finish_reset(void){
+  if( gg.zTag && gg.zFrom ){
+    int rid = fast_uuid_to_rid(gg.zFrom);
+    Manifest *pMan = rid>0 ? manifest_get(rid, CFTYPE_MANIFEST, 0) : 0;
+    if( pMan && pMan->zUser ){
+      Blob record, cksum;
+      char *zDate = db_text(0,
+          "SELECT strftime('%%Y-%%m-%%dT%%H:%%M:%%f',%.17g)", pMan->rDate);
+      blob_zero(&record);
+      blob_appendf(&record, "D %s\n", zDate);
+      blob_appendf(&record, "T +sym-%F%F%F %s\n", gimport.zTagPre, gg.zTag,
+          gimport.zTagSuf, gg.zFrom);
+      blob_appendf(&record, "U %F\n", pMan->zUser);
+      md5sum_blob(&record, &cksum);
+      blob_appendf(&record, "Z %b\n", &cksum);
+      fast_insert_content(&record, 0, 0, 0, 1);
+      blob_reset(&cksum);
+      blob_reset(&record);
+      fossil_free(zDate);
+    }
+    manifest_destroy(pMan);
+  }
+  import_reset(0);
+}
+
+/*
 ** Compare two ImportFile objects for sorting
 */
 static int mfile_cmp(const void *pLeft, const void *pRight){
@@ -612,6 +643,11 @@ static void git_fast_import(FILE *pIn){
     }else
     if( strncmp(zLine, "reset ", 6)==0 ){
       gg.xFinish();
+      trim_newline(&zLine[6]);
+      if( strncmp(&zLine[6], "refs/tags/", 10)==0 && zLine[16]!=0 ){
+        gg.xFinish = finish_reset;
+        gg.zTag = fossil_strdup(&zLine[16]);
+      }
     }else
     if( strncmp(zLine, "checkpoint", 10)==0 ){
       gg.xFinish();
