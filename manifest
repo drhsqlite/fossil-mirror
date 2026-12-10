@@ -1,5 +1,5 @@
-C Add\sthree\sdoc\sfiles\sexplaining\s(a)\show\sto\sfix\sgit\smirrors\smade\sbefore\s2.29\n(b)\sthe\sdecisions\smade\sin\sfossil\sregarding\sexporting\sto\sGit,\sbecause\sdatamodels\ndiffer\sand\s(c)\sthe\slossy\sGit\sdesign\sin\spractice\scompared\sto\sFossil
-D 2026-12-10T16:37:26.065
+C Index\sthe\snew\sGit-related\sdoc\sfiles,\sand\supdate\smirrortogithub.md\s\nto\sreflect\swhat\swe\snow\sknow\sand\scode\schanges\smade.
+D 2026-12-10T16:38:30.019
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -963,12 +963,12 @@ F www/loadmgmt.md 7f8785a5d3be74ab34603c78f709a026bb1411a53ecdb74c130772857a06ac
 F www/makefile.wiki 4e2bf8b90e300b4ae1192e9fef5751ffef934a69721965c52f5362550154c4a0
 F www/mdtest/test1.md bd97ffb6d33e2bec242dca3b0be9f71b0736c5a60420f7bdd9cdbe9784baa140
 F www/mirrorlimitations.md 159220958f0c822848dd91e80f2f6476ba320773981dd242412b73b64f03d528
-F www/mirrortogithub.md 748c1fd691ed241f2c39cad8d6edbface0da174162bb45821091ade1641cca5c
-F www/mkindex.tcl 385269e188b29fa8337f21811d4b8b056f503ab539e2252fb4134097a83cc2ed x
+F www/mirrortogithub.md 2de20ec07fcfabff9180d5d662d69f49140d9b84ffad11e89c3a19b11e51d72c
+F www/mkindex.tcl 7412a2213460b24a2c1ae511cf74dd4679ae20d2b9b738ccce3bce6cff077c76 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
 F www/patchcmd.md eec1e87eb12649e85ff434833e63c2e169195e70333ca4510238b298f54a955e
-F www/permutedindex.html b9421413f35078161cf48a818b62d1783d1eabdcf38df5c81025557bbd7d28bc
+F www/permutedindex.html 746eb4754f40007d6c40d4775a63f8ebbc8a967d51cf4f29b7763739bd7c0b5e
 F www/pikchr.md 231f484be5306b2280542c2a36e2147ceb7027a04218cf299e43d6fb7a3ba7c1
 F www/pop.wiki e24e6cde324716a60f3a045153fea8457eabf7b2339322f57fec0bfcebba56cd
 F www/private.wiki bc1ef4bf545d2e46228f43234073eade1668c1667718a4594c0ab5df0eb72343
@@ -1037,8 +1037,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 7ceeff713da2446d1f31d834a1b17a478cf2b83f0738a602762e50bdd228be9a
-R 529797eff5d8f86aa79a407a0ff21ef2
+P f8c37f75ea14d53f2fa271e146d6cfb5dce31cecf9c4fd1a4594c5928cceb1bb
+R 6ceee820d13d8a4c532ac91ef1040151
 U danshearer
-Z 6746395c3431ceb9bf00b888576b1b7d
+Z 32e1bcbce07dc086b47b2d14c4484c40
 # Remove this line to create a well-formed Fossil manifest.

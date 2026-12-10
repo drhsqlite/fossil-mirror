@@ -132,6 +132,14 @@ by following these steps:
      Only if neither of these methods produce a user specified email will the
      abovementioned generic address be used.
 
+  *  [Decisions in Fossil's Git export and import](./fossil-git-decisions.md)
+     gives the rules that the export and the import follow.
+     [Fixing Git mirrors made by Fossil 2.28 or
+     earlier](./fixing-fossil-exports-to-git.md) has the steps to complete
+     and repack an older mirror.  [The lossy Git datamodel, and Fossil
+     comparisons](./fossil-vs-git-lossy-data-model.md) lists the history
+     that Git loses and Fossil keeps.
+
 [attr]: /help/import
 [fxgit]: ./inout.wiki#fx_git
 [ui]: /help/ui

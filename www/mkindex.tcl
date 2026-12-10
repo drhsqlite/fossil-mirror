@@ -60,12 +60,15 @@ set doclist {
   fileedit-page.md {The fileedit Page}
   fileformat.wiki {Fossil File Format}
   fiveminutes.wiki {Up and Running in 5 Minutes as a Single User}
+  fixing-fossil-exports-to-git.md {Fixing Git mirrors made by Fossil 2.28 or earlier}
   forum.wiki {Fossil Forums}
   foss-cklist.wiki {Checklist For Successful Open-Source Projects}
   fossil-from-msvc.wiki {Integrating Fossil in the Microsoft Express 2010 IDE}
+  fossil-git-decisions.md {Decisions in Fossil's Git export and import}
   fossil-is-not-relational.md {Introduction to the (Non-relational) Fossil Data Model}
   fossil_prompt.wiki {Fossilized Bash Prompt}
   fossil-v-git.wiki {Fossil Versus Git}
+  fossil-vs-git-lossy-data-model.md {The lossy Git datamodel, and Fossil comparisons}
   gitusers.md {Git to Fossil Translation Guide}
   globs.md {File Name Glob Patterns}
   glossary.md {Glossary}
