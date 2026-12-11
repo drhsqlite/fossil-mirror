@@ -1,5 +1,5 @@
-C In\sgit\sexport,\sstop\swith\san\serror\swhen\sthe\smirror\sis\sa\sbare\sGit\srepository,\nsuch\sas\smade\sby\s"git\sclone\s--mirror".\sIf\s"git\sinit"\sis\srun\shere\sit\smakes\na\ssecond\srepository\sin\s.git,\ssilently\swriting\sto\sthat\srepo.\sWe\skeep\nexporting\sif\sthis\sis\salready\sthe\scase\sand\sgive\sa\swarning.\sAdded\stest\scases.\nReported\sby\sWarren\sYoung.
-D 2026-12-11T11:21:16.944
+C Fix\sbugs\sin\stools/github-mirror.sh:\sdon't\scount\scommits\sunder\sGitHub's\srefs/pull/\sbecause\nthey\sweren't\smade\sby\s"fossil\sgit\sexport";\sdon't\scount\srepeat\scheckins,\sjust\sreport\sthe\nrepeat;\sdon't\sskip\scheckins\swith\sfractional\ssecond\stimestamps\s(that's\sa\sFossil/Git\ndifference,\sGit\sonly\sdoes\swhole\sseconds.)\sAlso\swarn\swhen\sthe\smirror\sdirectory\sis\sa\sbare\nrepository\swith\sa\ssecond\srepository\sin\s.git.\sReported\sby\sWarren\sYoung\son\sthe\sforum.\n\nFix\sincorrect\sstep\s5\sin\sfixing-fossil-exports-to-git.md,\sand\supdate\scounts\swith\scorrected\nscript.
+D 2026-12-11T11:28:51.701
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -799,7 +799,7 @@ F tools/fossil-diff-log cfecd214d2297934a765da8fec1ae9ee3cf9beeafb7d4043e498cce3
 F tools/fossil-stress.tcl f8c75651b50d14aa619613438e0f1dedb53669a52239e3f274d2096c45e61b49 x
 F tools/fossilwiki 73bd40b6d491798ef8a1ccfd467f3e7fe8ba1e0b x
 F tools/fslsrv b616e6dbbda6a621b023b159d24826292e77009a93553a31537159eed382e621 x
-F tools/github-mirror.sh 5c69475e428f3b53e61b6e71dbb564da3efb04d2639834cb92e3dae93fd795ff x
+F tools/github-mirror.sh ab3ef6fe1a70e926c64fad65c6deb013d9f2bd4a398b3d2c4a563ab9b7509d8e x
 F tools/makeheaders.c 2d4ffaf9812b93c894010ef9071b08af0d1df2e0d947d8d35a192d24ea16bf0b
 F tools/makeheaders.html 262696252dc50250c896c90cc240dcd946614b9c7727902aa7606640507e9231
 F tools/makemake.tcl cd2736458960155cb90595244a4a6df4abb14e6cf2eb9ed3b5e61c433cb91b68 x
@@ -899,7 +899,7 @@ F www/faq.wiki f298490c861b6f2d7cc39b376d0925aad0692312f78df495df7ee6157b7a7cb6
 F www/fileedit-page.md 05b5429894d86d052d647ee354d94a7b18f66e701c23a94040b2517328431260
 F www/fileformat.wiki 464b9d51ae614a4dcfdda2758f39b0da331bdde5e953370673fc74a91df24c11
 F www/fiveminutes.wiki fec4d042fa75e694bf207729b53401582e7bcc48892ac1ec8e798df1236d169d
-F www/fixing-fossil-exports-to-git.md 146263596cce7e333e658f16a002c85e117b2788b76f1f1aabd378ce59d83114
+F www/fixing-fossil-exports-to-git.md 6c05f781abaca6fed0c5b454b5a2bda304385180829a434d52899ed7b622a493
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f729f794488fea47b9dd59985b87a8345afb5c9889aacc5314ebdbca7a41682f
-R 34092e098db4b264ef763b441b288464
+P cab480ca2c68804dd84db052f6b28dd45f412580a5ca256c4311178fa64d558b
+R 7298fcee45be4bb4a9523b20a99f497e
 U danshearer
-Z e3c15872da1e9368b0038bbde05e5a44
+Z dffe978c29f02f7dbbdc2d331a460e85
 # Remove this line to create a well-formed Fossil manifest.

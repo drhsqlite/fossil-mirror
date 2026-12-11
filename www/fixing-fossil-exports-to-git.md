@@ -11,7 +11,7 @@ Mirrors made before 2.29 are likely:
   the the SQLite mirror 4 times larger.
 * Incomplete, because of several Fossil bugs mapping the Fossil data model to
   Git. Percentagewise this is unlikely to be high: the SQLite mirror was
-  missing 213 check-ins out of 38,202, and the Fossil mirror 242 out of 21,454.
+  missing 213 check-ins out of 38,234, and the Fossil mirror 242 out of 21,482.
   Nevertheless, this is not acceptable.
 
 In addition, any Git mirror which is round-tripping into Fossil at any time
@@ -85,7 +85,10 @@ missing check-ins while keeping commit hashes. Steps 6 to 11 fix the size.
     later.
 
 5.  **Complete the mirror directory.** Run
-    `fossil git export MIRROR --force` once. The export adds the check-ins it
+    `fossil git export MIRROR --force` once, with MIRROR the directory that
+    the export job already uses. Don't use the clone from step 1: it is a
+    bare repository with no record of what was exported, and Fossil stops
+    with an error if you give it one. The export adds the check-ins it
     skipped by date, and `--force` makes it update the ref of every branch,
     so each branch that a tag created gets its ref. The commits already in
     the mirror keep their hashes. If the mirror has an `--autopush` URL, the
@@ -184,18 +187,18 @@ hash, so the script writes the hash of each check-in that has no commit to
 
 ### The Fossil mirror
 
-drh's mirror has about 1,200 branches. On 8 December 2026 the script
+drh's mirror has about 1,200 branches. On 11 December 2026 the script
 reported:
 
 ```
-check-ins in REPO: 21454
-check-ins the mirror's refs reach: 21217
+check-ins in REPO: 21482
+check-ins the mirror's refs reach: 21241
 check-ins the mirror doesn't have: 242
 ```
 
-The first two counts differ by 237, not 242, because the mirror had 5
-commits whose check-ins REPO didn't have. The table under "Causes of the
-missing check-ins" has the 242 by cause.
+The first two counts differ by 241, not 242, because the mirror has a
+commit for `5712fa8f13`, which REPO has only as a phantom. The table under
+"Causes of the missing check-ins" has the 242 by cause.
 
 To see one of the 242, use a hash from `WORK/missing`:
 
@@ -215,11 +218,14 @@ by `fossil git export`:
 sh github-mirror.sh fossil WORK REPO https://github.com/sqlite/sqlite
 ```
 
-On 9 December 2026, with REPO a clone of the SQLite repository pulled to the
-mirror's newest commit, it reported:
+On 11 December 2026, with REPO a clone of the SQLite repository pulled to
+the mirror's newest commit, it reported:
 
 ```
-check-ins in REPO: 38202
-check-ins the mirror's refs reach: 37991
+check-ins in REPO: 38234
+check-ins the mirror's refs reach: 38022
 check-ins the mirror doesn't have: 213
 ```
+
+The first two counts differ by 212, not 213, because the mirror has a
+commit for `54ea93575d`, and REPO has no artifact with that hash.
