@@ -289,6 +289,51 @@ test_eq git-export-names-master [gitexport_reachable] [gitexport_checkins]
 test_eq git-export-names-master-refs [gitexport_refs] \
     "refs/heads/master=three refs/heads/master_2=two"
 
+# Two branches whose names differ only in case.  Windows and macOS can't
+# have both refs as files, so the second branch has a number after its
+# name on every system.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch BOGUS
+fossil update trunk
+gitexport_commit three --branch bogus
+fossil update trunk
+gitexport_commit four --branch Master
+gitexport_export git-mirror
+test git-export-names-case-status {$CODE == 0}
+test_eq git-export-names-case [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-names-case-refs [gitexport_refs] \
+    "refs/heads/BOGUS=two refs/heads/Master_2=four\
+ refs/heads/bogus_2=three refs/heads/master=one"
+
+# Git can't have both the branch "a" and the branch "a/b".  The later of
+# the two has "_" in place of "/", or a number after its name.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch foo
+fossil update trunk
+gitexport_commit three --branch foo/bar
+fossil update trunk
+gitexport_commit four --branch x/y
+fossil update trunk
+gitexport_commit five --branch x
+fossil update trunk
+gitexport_commit six --branch master/z
+gitexport_export git-mirror
+test git-export-names-dir-status {$CODE == 0}
+test_eq git-export-names-dir [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-names-dir-refs [gitexport_refs] \
+    "refs/heads/foo=two refs/heads/foo_bar=three refs/heads/master=one\
+ refs/heads/master_z=six refs/heads/x/y=four refs/heads/x_2=five"
+gitexport_export git-mirror --force
+test_eq git-export-names-dir-again [gitexport_refs] \
+    "refs/heads/foo=two refs/heads/foo_bar=three refs/heads/master=one\
+ refs/heads/master_z=six refs/heads/x/y=four refs/heads/x_2=five"
+
 # "git fast-import" fails.  The stand-in for git gives it the first 300
 # bytes of the stream.  The export is to stop with an error and record
 # nothing, so that the next export sends every check-in again.

@@ -1052,14 +1052,27 @@ static int gitmirror_send_file(FILE *xCmd, const char *zUuid, int bPhantomOk){
 }
 
 /*
+** Return true if the ref name zB begins with zA followed by "/", ignoring
+** the case of ASCII letters.
+*/
+static int gitmirror_ref_within(const char *zA, const char *zB){
+  int n = (int)strlen(zA);
+  return fossil_strnicmp(zA, zB, n)==0 && zB[n]=='/';
+}
+
+/*
 ** Return the Git branch name, under refs/heads/, for the Fossil branch
 ** zBranch, or for check-ins with no branch if zBranch is NULL.
 **
 ** The main branch is gitmirror_mainbranch.  Any other branch gets its
 ** Fossil name as gitmirror_sanitize_name() changes it, followed by "_2",
-** "_3" and so on if an earlier branch already has that Git name.  The
-** MBRANCH table of the mirror records each name, so that a branch keeps
-** its Git name from one export to the next.
+** "_3" and so on if an earlier branch already has that Git name.  Two
+** names that differ only in the case of ASCII letters are treated as one
+** name, because Windows and macOS keep each ref in a file and can't have
+** both files.  Git can't have both "a" and "a/b", so the later of two
+** such branches gets "_" in place of "/", or a number.  The MBRANCH table
+** of the mirror records each name, so that a branch keeps its Git name
+** from one export to the next.
 **
 ** Space to hold the returned name is obtained from fossil_malloc().
 */
@@ -1083,12 +1096,25 @@ static char *gitmirror_branch_name(const char *zBranch){
     gitmirror_sanitize_name(zBase);
     /* refs/heads/leaves/ has the leaf refs */
     if( strncmp(zBase, "leaves/", 7)==0 ) zBase[6] = '_';
+    if( gitmirror_ref_within(gitmirror_mainbranch, zBase)
+     || db_exists("SELECT 1 FROM mirror.mbranch"
+                  " WHERE lower(substr(%Q,1,length(gitname)+1))"
+                  "       =lower(gitname)||'/'", zBase)
+    ){
+      for(i=0; zBase[i]; i++){
+        if( zBase[i]=='/' ) zBase[i] = '_';
+      }
+    }
   }
   zName = fossil_strdup(zBase);
-  for(i=2; fossil_strcmp(zName, gitmirror_mainbranch)==0
-           || fossil_strcmp(zName, "leaves")==0
-           || db_exists("SELECT 1 FROM mirror.mbranch WHERE gitname=%Q",
-                        zName); i++){
+  for(i=2; fossil_stricmp(zName, gitmirror_mainbranch)==0
+           || fossil_stricmp(zName, "leaves")==0
+           || gitmirror_ref_within(zName, gitmirror_mainbranch)
+           || db_exists("SELECT 1 FROM mirror.mbranch"
+                        " WHERE gitname=%Q COLLATE nocase"
+                        "    OR lower(substr(gitname,1,length(%Q)+1))"
+                        "       =lower(%Q)||'/'",
+                        zName, zName, zName); i++){
     fossil_free(zName);
     zName = mprintf("%s_%d", zBase, i);
   }
