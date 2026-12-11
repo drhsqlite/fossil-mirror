@@ -1,5 +1,5 @@
-C Change\slog:\sreorganize\sthe\s2.29\slist\sa\sbit\sand\sreplace\ssome\sof\sthe\strivial\sand\smore\sexotic/niche\schanges\swith\sa\ssingle\sgeneric\scomment.
-D 2026-12-11T16:19:58.233
+C Fix\snotification\smails\sfor\sthe\scase\sof\strusted\sforum\susers\swithout\sthe\s'B'\s(attach-to-forum)\scapability\sattaching\sfiles.\sThose\snotifications\spreviously\sonly\swent\sout\swith\sdigest\smails\s(which\smoderators\sdon't\suse).
+D 2026-12-11T16:41:54.960
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -386,7 +386,7 @@ F skins/xekri/header.txt 8844006d55f16b4ea8f6388db44b5db74a91a366ac934fe081a107a
 F src/Makefile 102203d824d778194b79680bef8a553d5e6d9819
 F src/add.c da244977ea9f1467ba3381c8c7b4953d5c32ee852b2b1a988fdc3dcffaffcab4
 F src/ajax.c 67aec1fbc4c0204ecf57a27c06b222a4eceee1a906a49f63ebb693646d7fc2ff
-F src/alerts.c f3cfdbedc6e879c34ebf2d78f520c3793762c765022a7e5a1415837c4a620128
+F src/alerts.c 258c0c1ba381cf72dc5d84d6f1bf8d8f185cbb31f441bcd65b6b0a94ff356cd3
 F src/alerts/bflat2.wav 79fa9b74167fbc7f70309879a36c9cb11e188644ea2ad9bdeaaef07a2dfb36c4
 F src/alerts/bflat3.wav 592aef32fdebdde8d960d1d41e78d23f57087b6b8449aa1008fa39e833137b6d
 F src/alerts/bloop.wav 765ed2eb421bb140bcb49061399d94fb4293d62213a9a81c54ecfd49be6c9643
@@ -1034,8 +1034,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 5693f1bd2d22a385229def4009c3e527cd2688cd3ea424e013e2ff52512614a7
-R d4e8d4b4021e4c087dd58fcc72c996b4
+P 7a7433a0882144ecf73ccd9b1b76cb8fe55818733002381d15c1cd7057660365
+R 57da2f57011af6185fee85ccb5fec534
 U stephan
-Z 6275df150482a991f6f0b2dc9c0c0d4b
+Z fe54bd9c13f60705d757bb3ad3d444b3
 # Remove this line to create a well-formed Fossil manifest.
