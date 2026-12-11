@@ -1494,7 +1494,15 @@ merge_next_child:
       sz = file_size(zFullPath, ExtFILE);
       content_get(ridp, &p);
       content_get(ridm, &m);
-      if( isBinary ){
+      if( file_same_as_blob(&m, zFullPath) ){
+        /* The local file already matches the merge-in version, so there
+        ** is nothing to merge, even for a binary file.  Use that version
+        ** as the merge result so that the usual write and exe-bit
+        ** handling below still applies. */
+        fossil_print("  already identical, nothing to merge\n");
+        rc = 0;
+        blob_copy(&r, &m);
+      }else if( isBinary ){
         rc = -1;
         blob_zero(&r);
       }else{

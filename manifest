@@ -1,5 +1,5 @@
-C Better\sCygwin\sdetection/handling\sin\stester.tcl
-D 2026-12-08T17:35:30.740
+C In\smerge,\supdate,\sand\sstash,\sskip\sthe\smerge\sand\ssay\s"already\sidentical"\swhen\nthe\sfile\son\sdisk\salready\smatches\sthe\sincoming\sversion,\sinstead\sof\sreporting\n"Cannot\smerge\sbinary\sfile"\sfor\sbinaries\sthat\sneed\sno\smerge.
+D 2026-12-11T05:08:13.141
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -514,7 +514,7 @@ F src/markdown_html.c 5f60026c7a7c3fec21aafc8c16dbf6264ce59d0e2e028fa2d3f6ad10fa
 F src/match.c a8c5cf61c5af2dff3c82c53f5d846a27f3c8f63c99e9ffca692d2317f7540d02
 F src/md5.c 551bffce21b5e26210eb40c1df140affebe57401caa4777ba03ac4fcd012f401
 F src/menu.js 8a3650ced67d6c31241eaae42efc5796fe7bcbbd581adf5a284ea1dbf2415e23
-F src/merge.c 3947dfead59f587055544cbe4f860dfc6dcf95ba01313f61009170f79ca436d6
+F src/merge.c 0c4f09935b17835075afe0d7434120d1180117cb419bf498f00c4b813fd667ff
 F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c cb8b95d94457517aeaa92b5147de2a05e752167b69669c17cb9116a18c98ceb6
@@ -568,7 +568,7 @@ F src/sounds/d.wav f0a35dc901d536a8a4e1b4809e302614a4be9a04c8b41802fc10af382616e
 F src/sounds/e.wav c68cc3f4819d3fc8eaa340980f8e3748102d903b40449bc654a3ca95061929d1
 F src/sounds/f.wav be836de35a821523beac2e53168e135d5ebd725d7af421e5f736a28e8034673a
 F src/sqlcmd.c bfcf23886ec0e9268bed9d80b83cb68371d88efb1e8f7a3c41f6e5df869effb6
-F src/stash.c 96bffe6d596fbab3d0ac761a636835f34df573b2bc87f5650ca57cd40a5ff002
+F src/stash.c 7fe1ec70ed23df58aeac0f34f39534e55b6256a0ed4336510d75b477ed754d74
 F src/stat.c deab7992665956a2d373df32a272e5a203af81d71feba1411980f5f56d972bbd
 F src/statrep.c 4ea0b2ff74520b735f3e013fa36e255100544a4ad3af894ca3f80b041d165810
 F src/style.admin_log.css d2307c82512c8e58f4fc61594d4daff38d490505dfd9b21d793538bf7d450c51
@@ -595,7 +595,7 @@ F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
 F src/undo.c 36128b298c386eb55f45c48d0af0fc49c1e9506e179f88a486c060fec6752a23
 F src/unicode.c a9d294a2914d5bb360c0f5bcc9b9b9d24c6d5d6c9718ed747a9eed01484b3d16
 F src/unversioned.c ae33bbd787c582cf499c0843de04bce77943b03180e941686be314a25ccaed86
-F src/update.c 77cb4da6529d54c7a60393679ce7353a37f744d25d64a25bd3de9a2bcf840ab7
+F src/update.c c8f245f37843a12609178105e77fde8edca747e22e8162556abf737737445069
 F src/url.c 276afa5476247d762870db80f5c505b9377e09f93f2487542a39d8cbe20cbe82
 F src/user.c a051c749745c3ff7608c184841e50b91a835601aebc496939e59294f6575b806
 F src/useredit.js 240d73d306b6829a491121970e8a863398c108b4b9d1c6f73c8a5ae37e0b6a97
@@ -1034,8 +1034,11 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 903377d88ab328abbf8557af0dbb49b2a24bc665fcc15e1909068992090d6307
-R ef4125bc9dcf17d5c1c3cb76c31a950e
-U jan.nijtmans
-Z 6e8078b013b24fc76096f0f30f531492
+P 7590a15cee2c79b035adc843d2433dd5f2d90a3d4c351c877cdf6d6f2c584a3b
+R f4e42638bbf2dcab786e6a51240e4455
+T *branch * merge-identical-check
+T *sym-merge-identical-check *
+T -sym-trunk *
+U mgagnon
+Z c6d38f9c6e397f860d4a271045ebd0c3
 # Remove this line to create a well-formed Fossil manifest.
