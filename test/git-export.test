@@ -728,4 +728,36 @@ test git-export-pack-stray \
 test_eq git-export-pack-loose \
     [llength [glob -nocomplain git-mirror/.git/objects/??/*]] 0
 
+# A bare Git repository, such as "git clone --mirror" makes, can't be a
+# mirror.  The export is to stop without writing into it, and an export
+# with no MIRROR is still to go to the mirror of the last export.
+#
+exec git clone --quiet --bare git-mirror bare.git 2>@1
+gitexport_export bare.git
+test git-export-bare-refused {$CODE != 0}
+test git-export-bare-message \
+    {[string first "bare Git repository" $RESULT] >= 0}
+test git-export-bare-unchanged {![file exists bare.git/.git]
+    && ![file exists bare.git/.mirror_state]}
+gitexport_commit afterbare
+gitexport_export
+test_eq git-export-bare-last-mirror [gitexport_reachable] \
+    [gitexport_checkins]
+
+# A bare repository that already has a second repository in .git, which
+# an export made before bare repositories were refused.  The export is to
+# go on using the one in .git, with a warning, with and without MIRROR.
+#
+exec git init --quiet bare.git 2>@1
+gitexport_export bare.git
+test git-export-nested-export {$CODE == 0}
+test git-export-nested-warning \
+    {[string first "second repository in .git" $RESULT] >= 0}
+test_eq git-export-nested-reachable [gitexport_reachable bare.git] \
+    [gitexport_checkins]
+gitexport_commit afternested
+gitexport_export
+test git-export-nested-warning-again \
+    {$CODE == 0 && [string first "second repository in .git" $RESULT] >= 0}
+
 test_cleanup

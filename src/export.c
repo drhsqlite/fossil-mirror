@@ -1370,6 +1370,44 @@ static int gitmirror_send_checkin(
 }
 
 /*
+** Stop with an error if zMirror is a bare Git repository, eg made by
+** "git clone --bare" or "git clone --mirror".  A bare repository
+** has HEAD, objects/ and refs/ in its top directory and no .git
+** subdirectory.  Doing "git init" would make a second repository in
+** zMirror/.git, and the export writes every check-in to that one
+** and none to the bare repository.
+**
+** A bare repository that already has a .git subdirectory is one where an
+** earlier export did that. We continue the export in this case using the
+** repo in .git, but give a warning.
+*/
+static void gitmirror_check_bare(const char *zMirror){
+  char *zGit = mprintf("%s/.git", zMirror);
+  char *zHead = mprintf("%s/HEAD", zMirror);
+  char *zObjects = mprintf("%s/objects", zMirror);
+  char *zRefs = mprintf("%s/refs", zMirror);
+  int hasGit = file_isdir(zGit, ExtFILE)!=0;
+  int isBare = file_isfile(zHead, ExtFILE)
+            && file_isdir(zObjects, ExtFILE)==1
+            && file_isdir(zRefs, ExtFILE)==1;
+  fossil_free(zGit);
+  fossil_free(zHead);
+  fossil_free(zObjects);
+  fossil_free(zRefs);
+  if( isBare && !hasGit ){
+    fossil_fatal("\"%s\" is a bare Git repository, and git export can't"
+                 " use one as a mirror.\nGive a new directory, or the"
+                 " directory of an earlier export.", zMirror);
+  }
+  if( isBare && hasGit ){
+    fossil_warning("\"%s\" is a bare Git repository with a second"
+                   " repository in .git.\nThe export is to the one in"
+                   " .git, and the bare repository isn't changed.",
+                   zMirror);
+  }
+}
+
+/*
 ** Create a new Git repository at zMirror to use as the mirror.
 ** Try to make zMainBr be the main branch for the new repository.
 **
@@ -1576,6 +1614,7 @@ void gitmirror_export_command(void){
   if( g.argc==4 ){
     Blob mirror;
     file_canonical_name(g.argv[3], &mirror, 0);
+    gitmirror_check_bare(blob_str(&mirror));
     db_set("last-git-export-repo", blob_str(&mirror), 0);
     blob_reset(&mirror);
   }
@@ -1584,6 +1623,7 @@ void gitmirror_export_command(void){
     if( bIfExists ) return;
     fossil_fatal("no Git repository specified");
   }
+  if( g.argc==3 ) gitmirror_check_bare(zMirror);
 
   if( zMainBr ){
     z = fossil_strdup(zMainBr);
