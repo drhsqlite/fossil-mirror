@@ -3,31 +3,7 @@
 <h2 id='v2_29'>Changes for version 2.29 (pending)</h2><ol>
   <li> Enhance the [/help/www/ci_edit|/ci_edit] web page to show more
        context of the check-in being edited.
-  <li> Honor the NO_COLOR environment variable in the
-       "[/help/system|fossil sys ls]" command.
-  <li> On the [/help/www/info|/info webpage] (and similar) put a
-       "copy" button before the date.
-  <li> Add the ".m4a" and ".otf" mimetypes.
-  <li> When doing a "fossil update", if a file under management needs to
-       overwrite an unmanaged file, display the name of the backup that
-       is made of the unmanaged file, and use file_delete() to delete
-       the unmanaged file, even if that unmanaged file is read-only.
-  <li> Improve the default prompts used by the
-       "[/help/sqlite3|fossil sql]" command.
-  <li> The captcha now uses light-gray boxes as the background, instead of
-       spaces, to work around width inconsistencies in some fonts.
-  <li> Forum post editing and replying was overhauled with a new UI. Clients
-       with JavaScript disabled will still see the older forms.
-  <li> Forum posts may now have attachments if their poster has the new "B"
-       capability.
-  <li> Add the "[/help/attachment-size-limit|attachment-size-limit]" setting
-       to limit the size of file attachments to wiki pages, tech notes,
-       tickets, and forum posts.
-  <li> Add the "[/help/path-to-tag|path-to-tag]" setting, which if set to
-       something like "release" provides a link named "path-to-release" on
-       /info pages for checkins.  Clicking that link shows the path to the
-       first release containing that check-in.
-  <li> Addded several HTML5 tags deemed harmless to the MD/wiki allowlists.
+  <li> Added several HTML5 tags deemed harmless to the MD/wiki allowlists.
   <li> Fix various pages on deployments where a custom skin emits
        its own <code>BODY</code> tag without the expected CSS classes.
   <li> When behaving as an HTTP client, Fossil now always uses HTTP/1.1 and
@@ -41,9 +17,16 @@
        <tt>CENGINE=container</tt> on macOS.  For the Docker default, this
        requires Engine 23, as it drops the old <tt>docker build buildx</tt>
        in favor of plain <tt>docker build</tt>. Also tested with Podman 6.
-  <li> Enhance the "uv export" subcommand to make it easier to bulk export
-       unversioned files.
+  <li> Add the "[/help/attachment-size-limit|attachment-size-limit]" setting
+       to limit the size of file attachments to wiki pages, tech notes,
+       tickets, and forum posts.
   <li> Forum enhancements:<ol type="a">
+      <li> Forum post editing and replying was overhauled with a new UI. Clients
+           with JavaScript disabled will still see the older forms.
+      <li> Forum posts may now have attachments if their poster has the new "B"
+           capability. Forum users who may post without restriction but do not
+           have the "B" capability may attach files but they will require
+           moderation.
       <li> Forum threads may have a status.  The new
            "[/help/forum-statuses|forum-statuses]" setting, editable on
            the /setup_forum page, defines the allowed statuses and
@@ -59,6 +42,10 @@
            tag changes such as close and status.
       </ol>
   <li> Timeline and report enhancements:<ol type="a">
+      <li> Add the "[/help/path-to-tag|path-to-tag]" setting, which if set to
+           something like "release" provides a link named "path-to-release" on
+           /info pages for checkins.  Clicking that link shows the path to the
+           first release containing that check-in.
       <li> New "By Day" format for /reports, and improvements to the
            "By Week" format and the yw= parameter to /timeline.
       <li> The "ubg" query parameter to /timeline now colors every entry that
@@ -66,8 +53,6 @@
            colors forum threads by status.
       <li> New experimental "hide-by-user" setting hides check-ins from
            selected users.
-      <li> The "timeline" command gains an option equivalent to the
-           "timeline-truncate-at-blank" setting.
       <li> Improved handling of from=/ft= and d=/ft= on /timeline.
       <li> New "remote-permalink" setting makes the "Permalink" link on the
            "bisect" timeline refer to the most recently synced remote.
@@ -104,22 +89,21 @@
   <li> Skins and UI:<ol type="a">
       <li> New "Refined Dark" and "Refined Light" skins.
       <li> Accordion panels are replaced by HTML DETAILS elements.
-      <li> Fixes to the Blitz skin buttons.
       </ol>
   <li> Other command-line improvements:<ol type="a">
       <li> "fossil ci" has new --wiki/-w and --wiki-mimetype/-wm options for
            attaching a wiki page to a check-in.
-      <li> "fossil merge-info" gains -v/--verbose.
       <li> "fossil whatis" understands ticket IDs, and there is a new
            whatis() SQL function.
       <li> "fossil tag add/cancel/ls" has a new --root option.
       <li> Several fixes to stash, undo after a multi-version merge,
            "diff --branch", "purge", "import", and "git export".
       </ol>
-  <li> Updated the built-in SQLite (3.53), zlib (1.4), and Pikchr.  The
+  <li> Updated the built-in SQLite (3.55.0), zlib (1.4), and Pikchr.  The
        "current_checkin" TH1 variable is available in skins, and TH1
        commands are allowed in ad-units.
   <li> New test-suite framework with many new tests.
+  <li> Countless bug fixes and minor feature additions.
 </ol>
 
 <h2 id='v2_28'>Changes for version 2.28 (2026-03-11)</h2><ol>
