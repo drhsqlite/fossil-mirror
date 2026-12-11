@@ -1,9 +1,5 @@
 # Fixing Git mirrors made by Fossil 2.28 or earlier
 
-Dan Shearer  
-December 2026
-
-
 A Git mirror maintained by regular pushes from `fossil git export` of Fossil
 2.28 or earlier will have problems. This document contains the steps needed to
 reconstruct the most correct mirror possible.
@@ -47,8 +43,8 @@ visible examples) both the Fossil and the SQLite mirrors stayed bloated.
 
 ## Causes of the missing check-ins
 
-The missing check-ins have four causes. The script `github-mirror.sh` listed
-further down counted the following in drh's official GitHub Fossil & SQLite
+The missing check-ins have four causes. [Our helper script][ghm]
+counted the following in drh's official GitHub Fossil & SQLite
 mirrors in December 2026.
 
 | Cause | Fossil | SQLite |
@@ -57,6 +53,8 @@ mirrors in December 2026.
 | A tag moved the check-in to another branch after its export, and the new branch never got a ref | 21 | 47 |
 | The check-in is dated before the newest one already exported, so the export skipped it | 44 | 27 |
 | A check-in with no parents was exported as a child of another commit | 4 | 0 |
+
+[ghm]: /file/tools/github-mirror.sh
 
 
 ## How to fix Git mirrors
@@ -70,16 +68,22 @@ missing check-ins while keeping commit hashes. Steps 6 to 11 fix the size.
    the size again. On 2026-12-09 the clone was 1,122 MB and the repacked
    clone was 84 MB. If the two sizes are close, repacking isn't needed:
    do steps 2 to 5 and stop.
+
 2. **Measure what's missing.** With REPO a clone of the Fossil repository
-   pulled to the mirror's newest commit, save `github-mirror.sh` from
-   "Evidence from the GitHub mirrors" and run
-   `sh github-mirror.sh fossil WORK REPO URL` with the mirror's URL. It
-   prints how many check-ins the mirror's refs don't reach, and lists them
-   in `WORK/missing`.
+   pulled to the mirror's newest commit, save [our helper script][ghm],
+   and run
+
+       ./github-mirror.sh fossil WORK REPO URL
+
+   with the mirror's URL. It prints how many check-ins the mirror's refs
+   don't reach, and lists them in `WORK/missing`.
+
 3. **Pause the export.** Stop the job that runs `fossil git export`, so
    that it doesn't push during the change.
+
 4. **Upgrade Fossil.** Upgrade the Fossil that runs the export to 2.29 or
    later.
+
 5. **Complete the mirror directory.** Run
    `fossil git export MIRROR --force` once. The export adds the check-ins it
    skipped by date, and `--force` makes it update the ref of every branch,
@@ -90,23 +94,29 @@ missing check-ins while keeping commit hashes. Steps 6 to 11 fix the size.
    a leaf ref to each check-in with no children that isn't the newest of its
    branch, pointing to the commit already in the mirror directory. If
    `git gc` has already deleted such a commit, the export writes it again.
+
 6. **Repack the mirror directory.** Count the files matching
    `.git/objects/pack/*.pack` in the mirror directory. Fossil repacks only
    above 20 packs, so if there are fewer and the directory is much larger
    than the repacked clone from step 1, run
    `git repack -adf --keep-unreachable` there by hand.
+
 7. **Save the refs.** In the mirror directory, run
    `git ls-remote . >before.txt`.
+
 8. **Rename the GitHub repository** to `fossil-mirror-old`, then create an
    empty repository called `fossil-mirror`. The old repository stays
    available if a later step fails.
+
 9. **Push.** In the mirror directory, run
    `git push --mirror URL` with the new repository's push URL. This is the
    command `fossil git export` runs for its `--autopush` setting.
+
 10. **Verify.** Run `git ls-remote URL` on the new repository and compare
     its output with `before.txt`. The two should be identical. Run step 2
     again with the new repository: it should reach every check-in. Clone the
     new repository and compare its size with the repacked clone from step 1.
+
 11. **Resume the export.** Delete `fossil-mirror-old` after several
     successful exports.
 
@@ -164,51 +174,13 @@ before deleting it, stars and watchers
 
 ## Evidence from the GitHub mirrors
 
-`github-mirror.sh FOSSIL WORK REPO [URL]` clones a mirror into WORK
+[Our helper script][ghm] clones a mirror into WORK
 and compares it with REPO, a clone of the Fossil repository the mirror is
 made from. URL defaults to
 [drh's mirror of Fossil](https://github.com/drhsqlite/fossil-mirror). Each
 commit message in a mirror ends with `FossilOrigin-Name:` and the check-in
 hash, so the script writes the hash of each check-in that has no commit to
 `WORK/missing`.
-
-```
-#!/bin/sh
-# Usage: github-mirror.sh FOSSIL WORK REPO [URL]
-# Clones the Git mirror at URL into WORK/mirror.git, unless
-# WORK/mirror.git exists, and lists the check-ins of REPO that the refs of
-# the mirror don't reach.  URL is the GitHub mirror of Fossil unless given,
-# and REPO is a clone of the Fossil repository the mirror is made from.
-fossil=$1
-work=$2
-repo=$3
-url=${4:-https://github.com/drhsqlite/fossil-mirror}
-mirror=$work/mirror.git
-
-mkdir -p "$work" || exit 2
-if [ ! -d "$mirror" ]; then
-  git clone --quiet --bare --filter=blob:none "$url" "$mirror" || exit 2
-fi
-
-# "fossil git export" ends each commit message with the check-in hash.
-git -C "$mirror" log --all --format=%b |
-  sed -n 's/^FossilOrigin-Name: //p' | sort > "$work/in-mirror"
-
-# Check-ins newer than the mirror's newest commit aren't exported yet.
-newest=$(git -C "$mirror" log --all --format=%ct | sort -n | tail -1)
-"$fossil" sql --readonly -R "$repo" "
-  SELECT blob.uuid FROM event, blob
-   WHERE event.type='ci' AND blob.rid=event.objid
-     AND event.mtime <= julianday($newest, 'unixepoch')" |
-  sort > "$work/in-fossil"
-
-comm -13 "$work/in-mirror" "$work/in-fossil" > "$work/missing"
-echo "check-ins in REPO: $(wc -l < "$work/in-fossil")"
-echo "check-ins the mirror's refs reach: $(wc -l < "$work/in-mirror")"
-echo "check-ins the mirror doesn't have: $(wc -l < "$work/missing")"
-echo "the first three of the missing check-ins (all are in $work/missing):"
-head -3 "$work/missing"
-```
 
 ### The Fossil mirror
 
