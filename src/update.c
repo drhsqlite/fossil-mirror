@@ -550,7 +550,17 @@ void update_cmd(void){
         if( !dryRunFlag && !internalUpdate ) undo_save(zName);
         content_get(ridt, &t);
         content_get(ridv, &v);
-        rc = merge_3way(&v, zFullPath, &t, &r, mergeFlags);
+        if( file_same_as_blob(&t, zFullPath) ){
+          /* The local file already matches the target version, so there
+          ** is nothing to merge, even for a binary file.  Use that version
+          ** as the merge result so that the usual write, exe-bit, and
+          ** rename handling below still applies. */
+          fossil_print("  already identical, nothing to merge\n");
+          rc = 0;
+          blob_copy(&r, &t);
+        }else{
+          rc = merge_3way(&v, zFullPath, &t, &r, mergeFlags);
+        }
         if( rc>=0 ){
           if( !dryRunFlag ){
             blob_write_to_file(&r, zFullNewPath);
