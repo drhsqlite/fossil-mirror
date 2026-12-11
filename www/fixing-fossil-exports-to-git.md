@@ -62,55 +62,55 @@ mirrors in December 2026.
 The following steps use drh's Fossil mirror as the example. Steps 3 to 5 fix the
 missing check-ins while keeping commit hashes. Steps 6 to 11 fix the size.
 
-1. **Measure the size.** Run
-   `git clone --mirror https://github.com/drhsqlite/fossil-mirror` and
-   record the clone's size. Run `git repack -adf` in the clone and record
-   the size again. On 2026-12-09 the clone was 1,122 MB and the repacked
-   clone was 84 MB. If the two sizes are close, repacking isn't needed:
-   do steps 2 to 5 and stop.
+1.  **Measure the size.** Run
+    `git clone --mirror https://github.com/drhsqlite/fossil-mirror` and
+    record the clone's size. Run `git repack -adf` in the clone and record
+    the size again. On 2026-12-09 the clone was 1,122 MB and the repacked
+    clone was 84 MB. If the two sizes are close, repacking isn't needed:
+    do steps 2 to 5 and stop.
 
-2. **Measure what's missing.** With REPO a clone of the Fossil repository
-   pulled to the mirror's newest commit, save [our helper script][ghm],
-   and run
+2.  **Measure what's missing.** With REPO a clone of the Fossil repository
+    pulled to the mirror's newest commit, save [our helper script][ghm],
+    and run
 
-       ./github-mirror.sh fossil WORK REPO URL
+        ./github-mirror.sh fossil WORK REPO URL
 
-   with the mirror's URL. It prints how many check-ins the mirror's refs
-   don't reach, and lists them in `WORK/missing`.
+    with the mirror's URL. It prints how many check-ins the mirror's refs
+    don't reach, and lists them in `WORK/missing`.
 
-3. **Pause the export.** Stop the job that runs `fossil git export`, so
-   that it doesn't push during the change.
+3.  **Pause the export.** Stop the job that runs `fossil git export`, so
+    that it doesn't push during the change.
 
-4. **Upgrade Fossil.** Upgrade the Fossil that runs the export to 2.29 or
-   later.
+4.  **Upgrade Fossil.** Upgrade the Fossil that runs the export to 2.29 or
+    later.
 
-5. **Complete the mirror directory.** Run
-   `fossil git export MIRROR --force` once. The export adds the check-ins it
-   skipped by date, and `--force` makes it update the ref of every branch,
-   so each branch that a tag created gets its ref. The commits already in
-   the mirror keep their hashes. If the mirror has an `--autopush` URL, the
-   export pushes the new commits and refs to the current GitHub repository,
-   and existing clones get them at their next fetch. The export also gives
-   a leaf ref to each check-in with no children that isn't the newest of its
-   branch, pointing to the commit already in the mirror directory. If
-   `git gc` has already deleted such a commit, the export writes it again.
+5.  **Complete the mirror directory.** Run
+    `fossil git export MIRROR --force` once. The export adds the check-ins it
+    skipped by date, and `--force` makes it update the ref of every branch,
+    so each branch that a tag created gets its ref. The commits already in
+    the mirror keep their hashes. If the mirror has an `--autopush` URL, the
+    export pushes the new commits and refs to the current GitHub repository,
+    and existing clones get them at their next fetch. The export also gives
+    a leaf ref to each check-in with no children that isn't the newest of its
+    branch, pointing to the commit already in the mirror directory. If
+    `git gc` has already deleted such a commit, the export writes it again.
 
-6. **Repack the mirror directory.** Count the files matching
-   `.git/objects/pack/*.pack` in the mirror directory. Fossil repacks only
-   above 20 packs, so if there are fewer and the directory is much larger
-   than the repacked clone from step 1, run
-   `git repack -adf --keep-unreachable` there by hand.
+6.  **Repack the mirror directory.** Count the files matching
+    `.git/objects/pack/*.pack` in the mirror directory. Fossil repacks only
+    above 20 packs, so if there are fewer and the directory is much larger
+    than the repacked clone from step 1, run
+    `git repack -adf --keep-unreachable` there by hand.
 
-7. **Save the refs.** In the mirror directory, run
-   `git ls-remote . >before.txt`.
+7.  **Save the refs.** In the mirror directory, run
+    `git ls-remote . >before.txt`.
 
-8. **Rename the GitHub repository** to `fossil-mirror-old`, then create an
-   empty repository called `fossil-mirror`. The old repository stays
-   available if a later step fails.
+8.  **Rename the GitHub repository** to `fossil-mirror-old`, then create an
+    empty repository called `fossil-mirror`. The old repository stays
+    available if a later step fails.
 
-9. **Push.** In the mirror directory, run
-   `git push --mirror URL` with the new repository's push URL. This is the
-   command `fossil git export` runs for its `--autopush` setting.
+9.  **Push.** In the mirror directory, run
+    `git push --mirror URL` with the new repository's push URL. This is the
+    command `fossil git export` runs for its `--autopush` setting.
 
 10. **Verify.** Run `git ls-remote URL` on the new repository and compare
     its output with `before.txt`. The two should be identical. Run step 2

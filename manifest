@@ -1,5 +1,5 @@
-C Moved\stools/github-mirror.sh\sout\sof\sDan's\snew\sarticle,\sinside\sa\sfenced\ncode\sblock,\sinto\sa\sseparate\sfile\sthat\scan\sbe\sdownloaded\swithout\ncopy-paste.
-D 2026-12-11T06:08:08.671
+C MD\sindent\slevel\sfix
+D 2026-12-11T06:10:05.563
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -899,7 +899,7 @@ F www/faq.wiki f298490c861b6f2d7cc39b376d0925aad0692312f78df495df7ee6157b7a7cb6
 F www/fileedit-page.md 05b5429894d86d052d647ee354d94a7b18f66e701c23a94040b2517328431260
 F www/fileformat.wiki 464b9d51ae614a4dcfdda2758f39b0da331bdde5e953370673fc74a91df24c11
 F www/fiveminutes.wiki fec4d042fa75e694bf207729b53401582e7bcc48892ac1ec8e798df1236d169d
-F www/fixing-fossil-exports-to-git.md 83a2ba4ba3d67613285182d4a34a740bdd8b182b6429f6af8c5f46197db7174d
+F www/fixing-fossil-exports-to-git.md 146263596cce7e333e658f16a002c85e117b2788b76f1f1aabd378ce59d83114
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P bb6600cc7aaeb135fa945177c3f7b1a153ad0e453cfc1d8dffe8c4b69eb27adc
-R 9664b3ffe015af1739b36c96281496ae
+P e94b933352b77890ccd09d8e89c7fa4eedb030d88bde5499fdeadde866dd45af
+R 33fe8411a2f5663a439402707e0fd469
 U wyoung
-Z ba3f224aab0c491600617a560331bd34
+Z 382e79990bbc10efc5d09b7e9d6c2dd8
 # Remove this line to create a well-formed Fossil manifest.
