@@ -1,5 +1,5 @@
-C Make\s"fossil\sgit\sexport"\saware\sof\sGit\sbranch\sname\srestrictions,\sparticularly\non\scase-unaware\sfilesystems\ssuch\sas\smacOS\sand\sWindows\s(eg\sbranches\sBIGCAASE\nand\sbigcase.)\sAlso\sGit\shas\sproblems\swith\sbranch\snames\sthat\slook\slike\sdirectories.\nDo\ssome\sname\smangling\sin\sthese\scases,\sand\sadd\stests.\sFound\sby\sWarren\sYoung.
-D 2026-12-11T23:20:36.877
+C Improved\sGit\simport/export\spolicy,\sstarting\sfrom\sprinciples\sand\sgoals\sand\schecked\nagainst\sMercurial\sand\sother\slong-standing\sGit-handling\scode,\splus\sGit\sand\sZit\scode.
+D 2026-12-12T09:09:12.699
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -903,7 +903,7 @@ F www/fixing-fossil-exports-to-git.md 6c05f781abaca6fed0c5b454b5a2bda30438518082
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
-F www/fossil-git-decisions.md a4e3bfb1db3b86d6101e10012c4d58485f06bf9c536c15d1ddf8f91073fa522f
+F www/fossil-git-decisions.md 20b7923c7423df9b79bf8b81ca392fbe07c229fd2cb25a691cc911cfbcf6381a
 F www/fossil-is-not-relational.md 896e86ebb3e2802d8f9e9650525f2586b7c987bfe58e574c19afac9302f17caf
 F www/fossil-v-git.wiki cc0cb04c00540ebbf1be206f98e43b28a80dbd9fe9cbaf7e9e08c0c3664e85f8
 F www/fossil-vs-git-lossy-data-model.md 93232b99cf81910f00368c102fa74019fef836cba1f552b3e656b454ad650244
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2fe70553b6e745920b62f7750145959c5eefe8385d9d51c1147a36ff577368d9
-R 15ead75735898cfad64d054d821956f8
+P 57cedffda17f3a411583e661fd1fb9fb3599bf3b25073124af25da61ee750774
+R 3349041c9167a3c0db8b9bb869f5ac84
 U danshearer
-Z 3c051593c552b8a2c012c2474ce7d5b6
+Z 8b4a2cf8d27de21ff1f7f5fbcc72339e
 # Remove this line to create a well-formed Fossil manifest.
