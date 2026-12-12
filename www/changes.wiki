@@ -102,6 +102,8 @@
   <li> Updated the built-in SQLite (3.55.0), zlib (1.4), and Pikchr.  The
        "current_checkin" TH1 variable is available in skins, and TH1
        commands are allowed in ad-units.
+  <li> HTML comments embedded in Markdown content are now handled consistently
+       across all HTML views.
   <li> New test-suite framework with many new tests.
   <li> Countless bug fixes and minor feature additions.
 </ol>
