@@ -1504,7 +1504,8 @@ int blob_uncompress(Blob *pIn, Blob *pOut){
     return 0;
   }
   inBuf = (unsigned char*)blob_buffer(pIn);
-  nOut = (inBuf[0]<<24) + (inBuf[1]<<16) + (inBuf[2]<<8) + inBuf[3];
+  nOut = ((unsigned int)inBuf[0]<<24) + ((unsigned int)inBuf[1]<<16)
+       + ((unsigned int)inBuf[2]<<8) + (unsigned int)inBuf[3];
   blob_zero(&temp);
   blob_resize(&temp, (u64)nOut+1);
   nOut2 = (long int)nOut;
