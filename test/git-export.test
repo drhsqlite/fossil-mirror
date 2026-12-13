@@ -514,6 +514,44 @@ test_eq git-export-manifest-comments [gitexport_comments manifest.fossil] \
 test_eq git-export-manifest-files [gitexport_files trunk manifest.fossil] \
     [gitexport_files trunk]
 
+# A Git commit with a "FossilOrigin-Name:" line and its own file called
+# "manifest", which didn't come from an export.  The import is to remove
+# the line and keep the file, because the file isn't the manifest of that
+# check-in and so doesn't prove the export wrote it.
+
+exec git init --quiet user-repo 2>@1
+write_file user-repo/manifest "a project file called manifest\n"
+write_file user-repo/x.txt "x\n"
+exec git -C user-repo add manifest x.txt 2>@1
+exec git -C user-repo -c user.name=u -c user.email=u@example.org \
+    commit --quiet -m "user commit\n\nFossilOrigin-Name: [string repeat 1 64]" \
+    2>@1
+exec git -C user-repo fast-export --all > user.fi 2>@stderr
+fossil_raw -seconds 60 import --git user.fossil user.fi
+test git-export-manifest-user-import {$CODE == 0}
+test_eq git-export-manifest-user-files \
+    [fossil_sql "SELECT group_concat(name,' ') FROM (SELECT filename.name\
+       FROM mlink, filename WHERE mlink.fnid=filename.fnid ORDER BY 1)" \
+       user.fossil] "manifest x.txt"
+
+# With the "manifest" setting at "u" the export writes manifest.uuid but
+# not manifest.  manifest.uuid has the hash from the "FossilOrigin-Name:"
+# line, so the import is to drop it.
+
+test_setup
+
+fossil settings manifest u
+gitexport_commit one
+gitexport_export git-mirror --mainbranch trunk
+test_eq git-export-manifest-uuid-mirror \
+    [gitexport_git git-mirror ls-tree --name-only trunk] \
+    "manifest.uuid\none.txt"
+exec git -C git-mirror fast-export --all > uuid.fi 2>@stderr
+fossil_raw -seconds 60 import --git uuid.fossil uuid.fi
+test git-export-manifest-uuid-import {$CODE == 0}
+test_eq git-export-manifest-uuid-files [gitexport_files trunk uuid.fossil] \
+    [gitexport_files trunk]
+
 # An import of a mirror whose main branch is "master".  Without
 # --rename-master, the import is to put the commits of "master" on the
 # main branch.  The first check-in has the tag v1, so "git fast-export"

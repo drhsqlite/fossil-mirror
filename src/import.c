@@ -320,15 +320,76 @@ static void git_check_round_trip(void){
 }
 
 /*
+** Load into pOut the content of the file with hash zUuid from the commit
+** in gg.  Return 0 on success, or non-zero if the content isn't in the
+** repository.
+*/
+static int git_file_content(const char *zUuid, Blob *pOut){
+  int rid = zUuid ? fast_uuid_to_rid(zUuid) : 0;
+  blob_init(pOut, 0, 0);
+  if( rid<=0 ) return 1;
+  return content_get(rid, pOut)==0;
+}
+
+/*
+** Return true if the file with hash zUuid is what "fossil git export"
+** writes as zName for check-in zHash:
+**
+**    manifest.uuid   zHash and a newline
+**    manifest        the check-in's manifest plus the line that
+**                    sterilize_manifest() adds; without that line
+**                    it hashes to zHash
+*/
+static int git_export_file_proves(
+  const char *zName,
+  const char *zUuid,
+  const char *zHash
+){
+  static const char zExtra[] =
+      "# Remove this line to create a well-formed Fossil manifest.\n";
+  int nHash = (int)strlen(zHash);
+  int bOk = 0;
+  Blob content;
+  if( git_file_content(zUuid, &content) ) return 0;
+  if( fossil_strcmp(zName, "manifest.uuid")==0 ){
+    bOk = blob_size(&content)==nHash+1
+       && memcmp(blob_buffer(&content), zHash, nHash)==0
+       && blob_buffer(&content)[nHash]=='\n';
+  }else if( fossil_strcmp(zName, "manifest")==0 ){
+    char *z = blob_str(&content);
+    char *zLine = 0;
+    char *zAt;
+    for(zAt=z; (zAt = strstr(zAt, zExtra))!=0; zAt++) zLine = zAt;
+    if( zLine && (zLine==z || zLine[-1]=='\n') ){
+      Blob orig;
+      int nLine = (int)(sizeof(zExtra)-1);
+      blob_init(&orig, 0, 0);
+      blob_append(&orig, z, (int)(zLine-z));
+      blob_append(&orig, zLine+nLine, blob_size(&content)-(int)(zLine-z)-nLine);
+      bOk = hname_verify_hash(&orig, zHash, nHash)!=HNAME_ERROR;
+      blob_reset(&orig);
+    }
+  }
+  blob_reset(&content);
+  return bOk;
+}
+
+/*
 ** Remove from the commit in gg what "fossil git export" adds to each
 ** commit: the "FossilOrigin-Name:" lines at the end of the message, and
 ** the files manifest, manifest.uuid and manifest.tags at the top of the
-** tree, which the export writes when the "manifest" setting is on.  The
-** files are removed only from a commit whose message has the line.
+** tree, which the export writes when the "manifest" setting is on.
+**
+** Only remove the files if they are provably the export's own.  The
+** commit must have manifest or manifest.uuid, and each one it has must
+** be what the export writes for the check-in in the last
+** "FossilOrigin-Name:" line.  Then remove all three, otherwise none, so
+** a user's own file called "manifest" is kept.
 */
 static void git_remove_export_artifacts(void){
   static const char zTag[] = "\n\nFossilOrigin-Name: ";
-  int bFound = 0;
+  char *zHash = 0;
+  int bProof = 0;
   int i;
   if( gg.zComment==0 ) return;
   for(;;){
@@ -337,10 +398,29 @@ static void git_remove_export_artifacts(void){
     for(z=gg.zComment; (z = strstr(z, zTag))!=0; z++) zLast = z;
     if( zLast==0 ) break;
     if( strpbrk(zLast+sizeof(zTag)-1, " \t\r\n")!=0 ) break;
+    if( zHash==0 ) zHash = fossil_strdup(zLast+sizeof(zTag)-1);
     *zLast = 0;
-    bFound = 1;
   }
-  if( !bFound ) return;
+  if( zHash==0 ) return;
+  if( hname_validate(zHash, (int)strlen(zHash))==HNAME_ERROR ){
+    fossil_free(zHash);
+    return;
+  }
+  for(i=0; i<gg.nFile; i++){
+    const char *zName = gg.aFile[i].zName;
+    if( gg.aFile[i].zUuid==0 ) continue;
+    if( fossil_strcmp(zName, "manifest")==0
+     || fossil_strcmp(zName, "manifest.uuid")==0
+    ){
+      if( !git_export_file_proves(zName, gg.aFile[i].zUuid, zHash) ){
+        fossil_free(zHash);
+        return;
+      }
+      bProof = 1;
+    }
+  }
+  fossil_free(zHash);
+  if( !bProof ) return;
   for(i=0; i<gg.nFile; i++){
     const char *zName = gg.aFile[i].zName;
     if( fossil_strcmp(zName, "manifest")==0
