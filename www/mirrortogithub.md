@@ -122,8 +122,9 @@ by following these steps:
   
   *  If your Fossil user contact info is not set and this repository was not
      initially [imported from Git](./inout.wiki), `fossil git export` will
-     construct a generic `user@noemail.net` for the Git *committer* and *author*
-     email fields of each commit. However, Fossil will first attempt to parse an
+     construct a generic `user@noemail.invalid` for the Git *committer* and
+     *author* email fields of each commit. However, Fossil will first attempt
+     to parse an
      email address from your user contact info, which can be set through a
      Fossil [UI][ui] browser window or with the [`user contact`][usercmd]
      subcommand on the command line. Alternatively, if this repository was

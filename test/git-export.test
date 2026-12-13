@@ -92,6 +92,20 @@ test git-export-shunned-empty {[string length $gitexportNew] == 0}
 set gitexportOld [exec git -C git-mirror cat-file -p HEAD~1:shun.txt]
 test git-export-shunned-older {$gitexportOld eq "first version"}
 
+# A check-in by a user with no contact information.  Its commit is to
+# have the committer address USER@noemail.invalid.  RFC 2606 reserves
+# .invalid, so the address can't be a real one.
+
+test_setup
+
+write_file one.txt "one\n"
+fossil add one.txt
+fossil commit -m one --user-override nocontact
+gitexport_export git-mirror
+test git-export-noemail-status {$CODE == 0}
+test_eq git-export-noemail [gitexport_git git-mirror log -1 --format=%ce] \
+    nocontact@noemail.invalid
+
 # A branch with two leaves.  The older leaf has a ref of its own, so
 # "git gc" keeps its commit and its files.  The check-in "again" has a
 # file with the content of a file of the older leaf, which the second

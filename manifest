@@ -1,5 +1,5 @@
-C Fix\stag\shandling\sin\s"fossil\sgit\sexport".\sTags\swere\sonly\sexported\sif\sthey\swere\snewer\sthan\nthe\slast\sexport.\sNow\swe\swork\sout\swhich\stags\scurrently\sapply\sand\smake\sGit\stags\smatch.\sThe\nexport\sremembers\sthe\srefs\sit\swrote\sso\sit\scan\stell\swhen\sthere\sis\snothing\sto\sdo\sand\sit\sonly\ndeletes\sGit\stags\sit\smade\sitself.\sAdded\stests.
-D 2026-12-13T22:12:46.211
+C Change\sthe\splaceholder\scommitter\saddress\sin\s"fossil\sgit\sexport"\sfrom\nUSER@noemail.net\sto\sUSER@noemail.invalid\s(.invalid\sreserved\sby\sRFC\s2606).\nOnly\snew\scommits\sget\sthe\snew\saddress.\sUpdated\sdocs\sand\stests.
+D 2026-12-13T22:20:00.657
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -436,7 +436,7 @@ F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
 F src/encode.c e7e28493c434f65998a683d5fbae1a50e484a72f3b6c0584128c06c9761bb436
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
 F src/event.c 0aed141f6a2a70a9d14759b3e35609b459f87427a7758426e78067c08ccbb28c
-F src/export.c f0d73f20e017a005919462749fd824bed9872be0b70d75847c4ec719e39ac4e4
+F src/export.c bca4b79b01e135ec8cbce677ac2361b233ed0742ba6207d426ddb0cfa8a15fa4
 F src/extcgi.c ba1285ef63307493e837f74e4f0c98e0cfc8029a43dcc0c90b81c59f5dff12dc
 F src/file.c 7207bbb70ee0efb3c1a9d66726362f2895fe501e4ecedd55bc84d4d5a8fbe465
 F src/fileedit.c 1c047bcbaec5896615d7ef869ef5d572ff307903ab4754e5e5c596b99a030125
@@ -640,7 +640,7 @@ F test/file1.test ffa3410f0127808147775aa162dbcf7dadc382dec20eb50e4bf039fd2b4ae6
 F test/fileStat.th1 57ada6bea09e70908d9525c41db62b915abfee58e5f7a702adda91e0c5c06a36
 F test/fileage-test-1.wiki 50661a791a5037d949534b42cfb1c8245687803fa46894f84a1ad458264d8501
 F test/fuzz.test e1748d66a8c0b0c1f8fd4a5d457c926acbdc8c03ca2869ae82e0396b3de0acfa
-F test/git-export.test e5db5f10d9955d0fafa9d377f2cf34629e2b060d4387b32b74fc22f26c9d50ac
+F test/git-export.test 46a57982c006e3e93cf991905bd88704c6632fd4dd90fdefce634f215609fcff
 F test/glob.test 3b2fbff1bd6cc3693251cd4357b482f982620985e57fac614a0134628a2e7209
 F test/graph-test-1.wiki 005464d7086c690588eee46e29f551145178c0eed085f5063f647b0d1231197e
 F test/graph-test-2.md 4dc6143ec96d321846ee7814d762c71d01d76336069074307241bf02ee93546f
@@ -903,7 +903,7 @@ F www/fixing-fossil-exports-to-git.md 6c05f781abaca6fed0c5b454b5a2bda30438518082
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
 F www/foss-cklist.wiki d14757289226fb8373e6d68e772b65bd73c045a9d5e8335c1a55d739330d2b96
 F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
-F www/fossil-git-decisions.md 20b7923c7423df9b79bf8b81ca392fbe07c229fd2cb25a691cc911cfbcf6381a
+F www/fossil-git-decisions.md d616f7019a76745bafc2b591efa644c6cf4e63954a9ecc1abcba46ecddf8fb13
 F www/fossil-is-not-relational.md 896e86ebb3e2802d8f9e9650525f2586b7c987bfe58e574c19afac9302f17caf
 F www/fossil-v-git.wiki cc0cb04c00540ebbf1be206f98e43b28a80dbd9fe9cbaf7e9e08c0c3664e85f8
 F www/fossil-vs-git-lossy-data-model.md 93232b99cf81910f00368c102fa74019fef836cba1f552b3e656b454ad650244
@@ -964,7 +964,7 @@ F www/loadmgmt.md 7f8785a5d3be74ab34603c78f709a026bb1411a53ecdb74c130772857a06ac
 F www/makefile.wiki 4e2bf8b90e300b4ae1192e9fef5751ffef934a69721965c52f5362550154c4a0
 F www/mdtest/test1.md bd97ffb6d33e2bec242dca3b0be9f71b0736c5a60420f7bdd9cdbe9784baa140
 F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0fc00abbaf22e
-F www/mirrortogithub.md 2de20ec07fcfabff9180d5d662d69f49140d9b84ffad11e89c3a19b11e51d72c
+F www/mirrortogithub.md 0d991c7a668f85fa8ba0e3c79fa68cc722e9959de22747f097e62efe04874ee2
 F www/mkindex.tcl 7412a2213460b24a2c1ae511cf74dd4679ae20d2b9b738ccce3bce6cff077c76 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 7b52b718c83c6092d1871d0ffa0235616890fe0a6927e6762743b01682eb0070
-R 6160bee544532ec9a358ab87737387eb
+P 21e90c02f1e37e19231a4c543b8f50ea98a0a8c528cf8ed3918cde9c2016038a
+R 36b3775e5a31dbfcefa1be1ea9d8a15d
 U danshearer
-Z 83519a058d2981f1dc4826cf9d742fc9
+Z 1df42bb4dbaee4713288c933127909e1
 # Remove this line to create a well-formed Fossil manifest.

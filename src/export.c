@@ -1270,7 +1270,8 @@ static int gitmirror_send_checkin(
   /*
   ** Check for 'fx_' table from previous Git import, otherwise take contact info
   ** from user table for <emailaddr> in committer field. If no emailaddr, check
-  ** if username is in email form, otherwise use generic 'username@noemail.net'.
+  ** if username is in email form, otherwise use the generic
+  ** 'username@noemail.invalid'.
   */
   if (db_table_exists("repository", "fx_git")) {
     zEmail = db_text(0, "SELECT email FROM fx_git WHERE user=%Q", pMan->zUser);
@@ -1280,9 +1281,9 @@ static int gitmirror_send_checkin(
 
   /* Some repo 'info' fields return an empty string hence the second check */
   if( zEmail==0 ){
-    /* If username is in emailaddr form, don't append '@noemail.net' */
+    /* If username is in emailaddr form, don't append '@noemail.invalid' */
     if( pMan->zUser==0 || strchr(pMan->zUser, '@')==0 ){
-      zEmail = mprintf("%s@noemail.net", pMan->zUser);
+      zEmail = mprintf("%s@noemail.invalid", pMan->zUser);
     } else {
       zEmail = fossil_strdup(pMan->zUser);
     }

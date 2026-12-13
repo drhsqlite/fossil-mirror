@@ -69,12 +69,13 @@ along with any of its files that Git no longer has.
 **5.** Each commit has a committer line and no author line, so Git uses the
 committer as the author too. The committer is the user of the check-in, with
 the email address from that user's contact information, or from the `fx_git`
-table of an earlier `fossil import --git`, and otherwise `USER@noemail.net`.
-The commit has the time of the check-in, to the second, at `+0000`; Fossil
-keeps milliseconds and Git doesn't. A check-in with an empty comment gets the
-message `(no comment)`, and every message ends with a `FossilOrigin-Name:` line
-giving the hash of the check-in. A file with the `x` permission has mode
-100755, a symlink 120000, and any other file 100644.
+table of an earlier `fossil import --git`. If neither has an address, the
+committer is `USER@noemail.invalid`, because `.invalid` is reserved and can
+never be a real address. The commit has the time of the check-in, to the
+second, at `+0000`; Fossil keeps milliseconds and Git doesn't. A check-in with
+an empty comment gets the message `(no comment)`, and every message ends with
+a `FossilOrigin-Name:` line giving the hash of the check-in. A file with the
+`x` permission has mode 100755, a symlink 120000, and any other file 100644.
 
 **6.** `git fast-import` builds each commit on top of the commit in its `from`
 line, or on an empty tree if there is no `from` line. So the export writes
