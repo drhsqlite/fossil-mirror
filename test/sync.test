@@ -206,8 +206,36 @@ set syncXferG1 [sync_checkin big.txt "${syncXferText}first\n" \
     xfersync-g1 --private]
 set syncXferG2 [sync_checkin big.txt "${syncXferText}first\nsecond\n" \
     xfersync-g2]
-fossil publish $syncXferG1
+
+# "fossil publish" must expand any artifact that it makes public but
+# which is stored as a delta of a still-private one.
+file copy .rep.fossil pub.fossil
+fossil publish -R pub.fossil $syncXferG1
 test xfer-sync-publish {$CODE == 0}
+test_eq xfer-sync-publish-no-delta-from-private [sync_sql pub.fossil "SELECT
+    count(*) FROM delta WHERE rid NOT IN private AND srcid IN private"] 0
+test_eq xfer-sync-publish-published [sync_sql pub.fossil "SELECT count(*)
+    FROM private, blob WHERE private.rid=blob.rid
+    AND uuid='$syncXferG1'"] 0
+fossil cat big.txt -R pub.fossil -r $syncXferG1
+test_eq xfer-sync-publish-content $RESULT "${syncXferText}first"
+sync_integrity xfer-sync-publish-integrity pub.fossil
+
+# Repositories written by older versions of fossil may still hold such
+# deltas, so the sender must cope with them.  Recreate that state here
+# as the older "fossil publish" left it: the check-in, its files and its
+# tag artifacts are taken off the private table, and nothing else.
+sync_sql .rep.fossil "
+  CREATE TEMP TABLE ok(rid INTEGER PRIMARY KEY);
+  INSERT INTO ok SELECT rid FROM blob WHERE uuid='$syncXferG1';
+  INSERT OR IGNORE INTO ok SELECT fid FROM mlink
+    WHERE mid IN ok AND fid!=0;
+  INSERT OR IGNORE INTO ok SELECT srcid FROM tagxref
+    WHERE rid IN ok AND srcid!=0;
+  DELETE FROM ok WHERE rid NOT IN private;
+  DELETE FROM private WHERE rid IN ok;
+  INSERT OR IGNORE INTO unsent SELECT rid FROM ok;
+  INSERT OR IGNORE INTO unclustered SELECT rid FROM ok;"
 test xfer-sync-public-delta-from-private {[sync_sql .rep.fossil "SELECT
     count(*) FROM delta WHERE rid NOT IN private AND srcid IN private"] > 0}
 

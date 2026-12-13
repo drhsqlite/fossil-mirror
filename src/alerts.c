@@ -2647,9 +2647,14 @@ EmailEvent *alert_compute_event_text(int *pnEvent, int doDigest){
   const char *zUrl = db_get("email-url","http://localhost:8080");
   const char *zFrom;
   const char *zSub;
+  const int bForum = db_table_exists("repository","forumpost");
 
-
-  /* First do non-forum post events */
+  /* First do non-forum post events. Events of type 'f' which are not
+  ** forum posts (i.e. attachments to forum posts) are also handled
+  ** here, as the forum-post loop below only handles actual posts.
+  ** Without this, notifications for forum attachments (in particular
+  ** ones pending moderation independently of their post) would never
+  ** be sent except as part of a digest. */
   db_prepare(&q,
     "SELECT"
     " CASE WHEN event.type='t'"
@@ -2670,9 +2675,13 @@ EmailEvent *alert_compute_event_text(int *pnEvent, int doDigest){
     " FROM temp.wantalert, event, blob"
     " WHERE blob.rid=event.objid"
     "   AND event.objid=substr(wantalert.eventId,2)+0"
-    "   AND (%d OR eventId NOT GLOB 'f*')"
+    "   AND (%d OR eventId NOT GLOB 'f*'%s)"
     " ORDER BY event.mtime",
-    doDigest
+    doDigest,
+    bForum
+      ? " OR NOT EXISTS(SELECT 1 FROM forumpost"
+        " WHERE forumpost.fpid=event.objid)"
+      : ""/*safe-for-%s*/
   );
   memset(&anchor, 0, sizeof(anchor));
   pLast = &anchor;
@@ -2689,7 +2698,11 @@ EmailEvent *alert_compute_event_text(int *pnEvent, int doDigest){
     p->pNext = 0;
     switch( p->type ){
       case 'c':  zType = "Check-In";        break;
-      /* case 'f':  -- forum posts omitted from this loop.  See below */
+      case 'f':
+        /* Forum posts are omitted from this loop (see below) except
+        ** in digests. Non-post 'f' events are forum attachments. */
+        zType = doDigest ? "" : "Forum Attachment";
+        break;
       case 't':  zType = "Ticket Change";   break;
       case 'w': {
         zType = "Wiki Edit";

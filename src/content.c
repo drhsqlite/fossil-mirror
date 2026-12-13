@@ -629,7 +629,7 @@ int content_put_ex(
     }
   }
   if( g.markPrivate || isPrivate ){
-    db_multi_exec("INSERT OR IGNORE INTO private VALUES(%d)", rid);
+    content_make_private(rid);
     markAsUnclustered = 0;
   }
   if( nBlob==0 ) blob_reset(&cmpr);
@@ -821,21 +821,53 @@ int content_is_private(int rid){
 
 /*
 ** Make sure an artifact is public.
+**
+** A public artifact must never be stored as a delta of a private one,
+** else it cannot be reconstructed by a peer which receives only the
+** public content, nor after private content is removed. If rid is
+** stored as a delta of a private artifact, it is expanded to its full
+** content.
 */
 void content_make_public(int rid){
   static Stmt s1;
+  int srcid;
   db_static_prepare(&s1,
     "DELETE FROM private WHERE rid=:rid"
   );
   db_bind_int(&s1, ":rid", rid);
   db_exec(&s1);
+  srcid = delta_source_rid(rid);
+  if( srcid>0 && content_is_private(srcid) ){
+    content_undelta(rid);
+  }
 }
 
 /*
-** Make sure an artifact is private
+** Make sure an artifact is private.
+**
+** Any public artifact stored as a delta of rid is first expanded to
+** its full content, for the reasons explained in content_make_public().
 */
 void content_make_private(int rid){
-  static Stmt s1;
+  static Stmt s1, s2;
+  if( !content_is_private(rid) ){
+    Bag toUndelta;
+    int x;
+    bag_init(&toUndelta);
+    db_static_prepare(&s2,
+      "SELECT rid FROM delta WHERE srcid=:rid"
+      "   AND NOT EXISTS(SELECT 1 FROM private WHERE private.rid=delta.rid)"
+    );
+    db_bind_int(&s2, ":rid", rid);
+    while( db_step(&s2)==SQLITE_ROW ){
+      bag_insert(&toUndelta, db_column_int(&s2, 0));
+    }
+    db_reset(&s2);
+    for(x=bag_first(&toUndelta); x>0; x=bag_next(&toUndelta, x)){
+      content_undelta(x);
+    }
+    bag_clear(&toUndelta);
+  }
   db_static_prepare(&s1,
     "INSERT OR IGNORE INTO private(rid) VALUES(:rid)"
   );

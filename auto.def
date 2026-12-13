@@ -200,6 +200,7 @@ if {![opt-bool internal-sqlite]} {
         # Success. Update symbols and return.
         #
         define USE_SYSTEM_SQLITE 1
+        define SQLITE3_ORIGIN 2
         define-append LIBS -lsqlite3
         define-append LIBS $extralibs
         return
@@ -621,7 +622,9 @@ proc handle-with-sqlite {} {
   define SQLITE3_OBJ.2 {}
   define SQLITE3_SHELL_SRC.2 {$(SQLITE3_SHELL_SRC.0)}
   if {$sq3path in {tree ""}} {
-    msg-result "Using sqlite3.c from this source tree."
+    if {![get-define USE_SYSTEM_SQLITE]} {
+      msg-result "Using sqlite3.c from this source tree."
+    }
   } else {
     # SQLITE3_ORIGIN:
     #   0 = local source tree

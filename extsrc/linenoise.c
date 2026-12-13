@@ -1870,19 +1870,20 @@ static const char *reduceSingleBuf(const char *buf, int availcols, int *cursor_p
      */
     int new_cursor_pos = *cursor_pos;
     const char *pt;
+    int col = 0;
+    int pos = 0;
 
     DRL("reduceSingleBuf: availcols=%d, cursor_pos=%d\n", availcols, *cursor_pos);
     /* Debug print the initial state */
-    int col = 0;
-    int pos = 0;
     for (pt = buf; *pt; ) {
         int w;
         int c;
+        int n;
         if (pos == *cursor_pos) {
             DRL("<cursor>");
         }
         DRL_CHAR(pt);
-        int n = utf8_inspect(pt, &c, &w);
+        n = utf8_inspect(pt, &c, &w);
         if (col < availcols && col + w >= availcols) {
             DRL("<avail>");
         }
@@ -2331,6 +2332,7 @@ static int insert_char(struct current *current, int pos, const char *ch, int chb
         /* Verify that it is a single character */
         int c;
         int width;
+        int oldchars;
         int n = utf8_inspect(ch, &c, &width);
         assert(n == chbytes);
 
@@ -2353,7 +2355,7 @@ static int insert_char(struct current *current, int pos, const char *ch, int chb
         /* Remember the old character count in case this does not increase
          * the character count
          */
-        int oldchars = sb_chars(current->buf);
+        oldchars = sb_chars(current->buf);
         sb_insert_chars(current->buf, pos, ch, chbytes);
         if (current->pos >= pos && oldchars != sb_chars(current->buf)) {
             current->pos++;
@@ -2738,11 +2740,11 @@ static int linenoiseEdit(struct current *current) {
                 int fixer = (current->pos == sb_chars(current->buf));
                 int offset;
                 int n = get_char_offset(current, current->pos - fixer, &offset);
+                char buf[32];
                 assert(n > 0);
                 /* We need to copy this char before we remove it so we can reinsert it
                  * This size should be good enough for all practical purposes. If not, do nothing
                  */
-                char buf[32];
                 if (n <= (int)sizeof(buf)) {
                     memcpy(buf, sb_str(current->buf) + offset, n);
                     remove_char(current, current->pos - fixer);

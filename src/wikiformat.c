@@ -603,6 +603,43 @@ int html_tag_length(const char *z){
 }
 
 /*
+** z points to text which might be the start of an HTML comment.  If it
+** is a complete HTML comment, return its length in bytes, including the
+** delimiters.  If it is not an HTML comment, or if the comment is not
+** terminated within the input, return 0.
+**
+** nIn is the number of bytes of input.  If nIn is negative then the
+** input ends at the first NUL byte.
+**
+** The end of the comment is determined the same way the HTML5 tokenizer
+** in web browsers determines it: the comment ends at the first "-->"
+** or "--!>", where the dashes of the "<!--" opener count toward a
+** "-->".  Thus "<!-->" and "<!--->" are complete (empty) comments.
+** Matching the browsers exactly matters: safe_html() passes the text
+** of a comment through without sanitizing it, so content which the
+** browser sees as being after the comment must not be counted as part
+** of the comment here.
+*/
+int html_comment_length(const char *z, int nIn){
+  int i;
+  if( nIn<0 ){
+    /* No strlen(): the NUL fails every comparison below, so the
+    ** scan stops there without reading past it. */
+    nIn = 0x7fffffff;
+  }
+  if( nIn<5 || z[0]!='<' || z[1]!='!' || z[2]!='-' || z[3]!='-' ){
+    return 0;
+  }
+  for(i=2; i+2<nIn && z[i]!=0; i++){
+    if( z[i]=='-' && z[i+1]=='-' ){
+      if( z[i+2]=='>' ) return i+3;
+      if( z[i+2]=='!' && i+3<nIn && z[i+3]=='>' ) return i+4;
+    }
+  }
+  return 0;
+}
+
+/*
 ** z points to a "\n" character.  Check to see if this newline is
 ** followed by one or more blank lines.  If it is, return the number
 ** of characters through the closing "\n".  If not, return 0.
@@ -2703,6 +2740,13 @@ void html_to_plaintext(const char *zIn, Blob *pOut, int mFlags){
   zIn += i;
   if( mFlags & HTOT_FLOW ) bFlow = 1;
   while( zIn[0] ){
+    if( zIn[0]=='<' && zIn[1]=='!'
+     && (n = html_comment_length(zIn, -1))>0
+    ){
+      /* HTML comments are not part of the text */
+      zIn += n;
+      continue;
+    }
     n = html_token_length(zIn);
     if( zIn[0]=='<' && n>1 ){
       int isCloseTag;
@@ -3012,6 +3056,15 @@ static void safe_html_append(Blob *pBlob, char *zHtml, int nHtml){
       blob_append(pBlob, zHtml+j, i-j);
       continue;
     }
+    if( zHtml[j+1]=='!'
+     && (n = html_comment_length(zHtml+j, nHtml-j))>0
+    ){
+      /* A complete HTML comment is inert, so pass it through as-is.
+      ** An unterminated "<!--" falls through and is escaped below. */
+      blob_append(pBlob, zHtml+j, n);
+      i = j + n;
+      continue;
+    }
     n = html_tag_length(zHtml+j);
     if( n==0 ){
       blob_append(pBlob, "&lt;", 4);
@@ -3124,6 +3177,10 @@ void safe_html_context(int eTrust){
 **        prevents tags in the embedded script from affecting the
 **        display of content that follows this script in the enclosing
 **        context.
+**
+** Complete HTML comments are passed through unchanged, as they are
+** inert.  An unterminated "<!--" is escaped.  See html_comment_length()
+** for how the end of a comment is found.
 **
 ** These modifications are intended to make the generated HTML safe
 ** to be embedded in a larger HTML document, such that the embedded
