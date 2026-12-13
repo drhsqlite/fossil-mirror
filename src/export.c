@@ -902,6 +902,18 @@ static void gitmirror_sanitize_name(char *z){
       zu[i] = '_';
     }
   }
+  /* git-check-ref-format also refuses components beginning with "." or
+  ** ending with ".lock".  git fast-import aborts on these so
+  ** mangle the "." to "_". */
+  for(i=0; zu[i]; i++){
+    if( zu[i]=='.' && (i==0 || zu[i-1]=='/') ){
+      zu[i] = '_';
+    }
+    if( zu[i]=='.' && strncmp((char*)&zu[i], ".lock", 5)==0
+     && (zu[i+5]==0 || zu[i+5]=='/') ){
+      zu[i] = '_';
+    }
+  }
 }
 
 /*

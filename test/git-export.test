@@ -334,6 +334,33 @@ test_eq git-export-names-dir-again [gitexport_refs] \
     "refs/heads/foo=two refs/heads/foo_bar=three refs/heads/master=one\
  refs/heads/master_z=six refs/heads/x/y=four refs/heads/x_2=five"
 
+# Git refuses ref name components beginning with "." or ending with
+# ".lock", and "git fast-import" aborts on them, which fails that export
+# and every later one.  The export is to mangle the "." to "_", in tags
+# as well as branches.
+
+test_setup
+
+gitexport_commit one
+gitexport_commit two --branch .hidden
+fossil update trunk
+gitexport_commit three --branch x.lock
+fossil update trunk
+gitexport_commit four --branch a/.b.lock
+fossil update trunk
+gitexport_commit five --branch a.lock/b
+fossil tag add .v1 current
+gitexport_export git-mirror
+test git-export-names-rules-status {$CODE == 0}
+test_eq git-export-names-rules [gitexport_reachable] [gitexport_checkins]
+test_eq git-export-names-rules-refs [gitexport_refs] \
+    "refs/heads/_hidden=two refs/heads/a/_b_lock=four\
+ refs/heads/a_lock/b=five refs/heads/master=one refs/heads/x_lock=three\
+ refs/tags/_v1=five"
+gitexport_commit six
+gitexport_export git-mirror
+test git-export-names-rules-again {$CODE == 0}
+
 # "git fast-import" fails.  The stand-in for git gives it the first 300
 # bytes of the stream.  The export is to stop with an error and record
 # nothing, so that the next export sends every check-in again.
