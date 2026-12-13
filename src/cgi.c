@@ -2672,18 +2672,31 @@ int cgi_http_server(
     **          permissions on the new socket to g.zSockMode and make the
     **          owner of the socket be g.zSockOwner.
     */
+    struct stat stSock;
+    int eSock;
     assert( g.zSockName!=0 );
     memset(&uxaddr, 0, sizeof(uxaddr));
     if( strlen(g.zSockName)>sizeof(uxaddr.sun_path) ){
       fossil_fatal("name of unix socket too big: %s\nmax size: %d\n",
                    g.zSockName, (int)sizeof(uxaddr.sun_path));
     }
-    if( file_isdir(g.zSockName, ExtFILE)!=0 ){
-      if( !file_issocket(g.zSockName) ){
+    if( g.zSockMode ){
+      char *zEnd = 0;
+      mSock = (mode_t)strtol(g.zSockMode, &zEnd, 0);
+      if( zEnd[0] ){
+        fossil_fatal("cannot change permissions on %s to \"%s\"",
+                     g.zSockName, g.zSockMode);
+      }
+    }
+    if( lstat(g.zSockName, &stSock)==0 ){
+      if( !S_ISSOCK(stSock.st_mode) ){
         fossil_fatal("cannot name socket \"%s\" because another object"
                      " with that name already exists", g.zSockName);
-      }else{
-        unlink(g.zSockName);
+      }
+      if( unlink(g.zSockName)!=0 && errno!=ENOENT ){
+        eSock = errno;
+        fossil_fatal("cannot remove stale socket \"%s\": %s",
+                     g.zSockName, strerror(eSock));
       }
     }
     uxaddr.sun_family = AF_UNIX;
@@ -2700,17 +2713,16 @@ int cgi_http_server(
     ** But use an alternative specified by --socket-mode if available.
     ** Set it through the umask that bind() uses to avoid a race
     ** condition. */
-    if( g.zSockMode ){
-      char *zEnd = 0;
-      mSock = (mode_t)strtol(g.zSockMode, &zEnd, 0);
-      if( zEnd[0] ){
-        fossil_fatal("cannot change permissions on %s to \"%s\"",
-                     g.zSockName, g.zSockMode);
-      }
-    }
     mOld = umask(~mSock & 0777);
     rc = bind(listen4, (struct sockaddr*)&uxaddr, sizeof(uxaddr));
+    eSock = errno;
     umask(mOld);
+    if( rc<0 ){
+      close(listen4);
+      fossil_fatal("cannot bind unix socket \"%s\": %s",
+                   g.zSockName, strerror(eSock));
+    }
+    g.fSockBound = 1;
     /* Set the owner of the socket if requested by --socket-owner.  This
     ** must wait until after bind(), after the filesystem object has been
     ** created.  See https://lkml.org/lkml/2004/11/1/84 and
@@ -2916,6 +2928,7 @@ int cgi_http_server(
         close(connection);
       }else{
         int nErr = 0, fd;
+        g.fSockBound = 0;
         g.zSockName = 0 /* avoid deleting the socket via atexit() */;
         close(0);
         fd = dup(connection);

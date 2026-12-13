@@ -1,5 +1,5 @@
-C Add\sfossil_constant_time_strcmp()\sin\ssrc/util.c\sand\suse\sit\sin\scgi_csrf_safe(),\slogin_resetpw_suffix_is_valid(),\sand\sanonymous\scaptcha\scookie\schecks\sin\ssrc/login.c\sinstead\sof\searly-exit\sfossil_strcmp().
-D 2026-12-13T22:36:02.990
+C In\scgi_http_server()\sand\sfossil_atexit(),\scheck\sUnix\ssocket\spaths\swith\slstat()\sso\ssymlinks\sare\srejected\srather\sthan\sfollowed,\svalidate\s--socket-mode\sbefore\sunlinking,\sreport\sunlink()\sand\sbind()\serrors,\sand\sonly\sunlink\sg.zSockName\son\sexit\safter\sbind()\ssucceeds.
+D 2026-12-13T23:01:05.689
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -406,7 +406,7 @@ F src/bundle.c 3e335aeab5387e4e83ed0ac9f49940eee160775a0a3c8e3a47eecea0b8aed5f5
 F src/cache.c e7c49243b8b30cc82358f3a81e9c3652de500481c16f7691d6d6c4528ecc5300
 F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5ca3251
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
-F src/cgi.c e7aeb53e874b0280d02b88776957f8c4959efa9a338f6b6963d2fc8bafa3a20c
+F src/cgi.c 9a851fc9da04a1b1c4d77ec8c0d1270e4468188f65b0dbeff7c730f030cebb77
 F src/chat.c 1336f81882986f1613066f9ce171882f836a8a334531f937d3d8624441d9e822
 F src/checkin.c 963eb27de38e9e80f1034b33572d513dc27e29bed5541e3a69d168831fa494e1
 F src/checkout.c 79d42d4e70ec74c4eeff809a901298f3b14ae84387ba4b309003e49c54e82baa
@@ -505,7 +505,7 @@ F src/loadctrl.c 0ce9781da21252ed7cd5bc7e7d32926bb7e8648dc2d5c4474521f5ea892f3cf
 F src/login.c 0b623d49ea83a88e58adb2b3496cd62daea1adfb74384031e2aebf056b9353b6
 F src/login.js 3a7accefb8586f3f4587d5bb34eeb393caee7fff9500951d653f3a401cf65b3a
 F src/lookslike.c efdf21fe8794cd51bf337acf64b347bdd4b2933ca78fd49bd2f08577ce891e7f
-F src/main.c 06030431d213c789a6f3421016874ed236fde8d05ccf2890297604ec8b64424b
+F src/main.c 3225d131976732787729400506583a92bfc22f67d635a1ba948b15a165552748
 F src/main.mk 3e5490811abfee2cda1d2ba4ae3fa086f4d2ddf8c9ab0bcdca0ea12d8f2798cb
 F src/manifest.c 3a1537e44d422812544ec8629395dca970426e3be431e7c69ff0400da35d0725
 F src/markdown.c 6d8f9e437cb2322efce172408af2746f7f8633d2c7e977b02a3c7465f84ceec2
@@ -1034,8 +1034,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P e3c6be76305b8016249279a6ea0059e46bd6d291e7ba2656dfb2627a9dff5c1a
-R 9079d6c339a2304eac1a29ac7d180ba1
+P 8df551aff30db248af05a892c83e18ee4576f2dc7dd1b8d7e7e7bdb113ba7af7
+R 41d8a3f9cbe9a670c9d3eea2aae8d509
 U dmestas
-Z 7561db699dbea0eb82fd726bb1f69dde
+Z eb699df07b5e8d049dd874c5c7677daf
 # Remove this line to create a well-formed Fossil manifest.

@@ -254,6 +254,7 @@ struct Global {
   const char *zSockName;  /* Name of the unix-domain socket file */
   const char *zSockMode;  /* File permissions for unix-domain socket */
   const char *zSockOwner; /* Owner, or owner:group for unix-domain socket */
+  int fSockBound;         /* True after unix-domain socket bind() succeeds */
 
   /* Information used to populate the RCVFROM table */
   int rcvid;              /* The rcvid.  0 if not yet defined. */
@@ -426,8 +427,11 @@ static void fossil_atexit(void) {
   memset(&g.json, 0, sizeof(g.json));
 #endif
 #if !defined(_WIN32)
-  if( g.zSockName && file_issocket(g.zSockName) ){
-    unlink(g.zSockName);
+  if( g.fSockBound && g.zSockName ){
+    struct stat stSock;
+    if( lstat(g.zSockName, &stSock)==0 && S_ISSOCK(stSock.st_mode) ){
+      unlink(g.zSockName);
+    }
   }
 #endif
   free(g.zErrMsg);
