@@ -1342,10 +1342,14 @@ static int gitmirror_send_checkin(
     "SELECT filename, uuid, perm FROM files_of_checkin(%Q)",
     zUuid
   );
-  if( pMan->nParent ){
+  /* git fast-import builds the commit's tree on top of the "from" commit,
+  ** or on an empty tree if there is none.  So write the files that differ
+  ** from that commit's check-in, which isn't always the first parent in
+  ** the P card. */
+  if( iParent>=0 ){
     blob_append_sql(&sql,
       " EXCEPT SELECT filename, uuid, perm FROM files_of_checkin(%Q)",
-      pMan->azParent[0]);
+      pMan->azParent[iParent]);
   }
   db_prepare(&q,
      "SELECT x.filename, x.perm,"

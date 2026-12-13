@@ -653,6 +653,58 @@ test_eq git-export-orphan-files \
     "five.txt\none.txt\ntwo.txt"
 test_eq git-export-orphan-reachable [gitexport_reachable] [gitexport_checkins]
 
+# The file names in the "M" lines of the commit with the comment COMMENT,
+# read from the fast-import stream in FILE.
+#
+proc gitexport_stream_files {file comment} {
+  set names {}
+  set current ""
+  set lines [split [read_file $file] \n]
+  for {set i 0} {$i < [llength $lines]} {incr i} {
+    set line [lindex $lines $i]
+    if {[string match "committer *" $line]} {
+      set current [lindex $lines [expr {$i + 2}]]
+    } elseif {$current eq $comment
+              && [regexp {^M [0-7]+ \S+ (.*)$} $line -> name]} {
+      lappend names $name
+    }
+  }
+  return [lsort $names]
+}
+
+# A merge check-in whose first parent is not in the repository.  "two" is
+# shunned, so the "merge" commit has only "three" as a parent, and
+# "git fast-import" builds its tree on top of "three".  The commit is to
+# have all the files of the check-in, and the stream is to write only
+# two.txt, the one file that "three" doesn't have.
+
+test_setup
+
+gitexport_commit_at one 00:50:01
+gitexport_commit_at two 00:50:02
+fossil update [checkin_hash one]
+gitexport_commit_at three 00:50:03 --branch side
+fossil update [checkin_hash two]
+fossil merge side
+fossil commit -m merge --no-warnings --date-override "2030-01-02 00:50:04"
+fossil sql "INSERT OR IGNORE INTO shun(uuid,mtime)\
+    VALUES('[checkin_hash two]', 0)"
+fossil rebuild
+gitexport_export git-mirror
+test git-export-merge-orphan-status {$CODE == 0}
+set gitexportMerge [gitexport_git git-mirror log --all --format=%H \
+    --grep=^merge$]
+test_eq git-export-merge-orphan-parents \
+    [gitexport_git git-mirror log --no-walk --format=%s $gitexportMerge^@] \
+    three
+test_eq git-export-merge-orphan-files \
+    [gitexport_git git-mirror ls-tree --name-only $gitexportMerge] \
+    "one.txt\nthree.txt\ntwo.txt"
+set gitexportStream [file normalize stream.txt]
+gitexport_export stream-mirror --debug $gitexportStream
+test_eq git-export-merge-orphan-stream \
+    [gitexport_stream_files $gitexportStream merge] two.txt
+
 # Three trips, each an export, a "git fast-export" and an import into a
 # new repository.  The first trip gives the branches "a b", "a_b" and
 # "master" the names of their refs.  The second and third are to give
