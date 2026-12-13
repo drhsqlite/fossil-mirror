@@ -792,7 +792,7 @@ int cgi_csrf_safe(int securityLevel){
       g.okCsrf = 1;
       if( cgi_is_post_request() ){
         g.okCsrf = 2;
-        if( fossil_strcmp(P("csrf"), g.zCsrfToken)==0 ){
+        if( fossil_constant_time_strcmp(P("csrf"), g.zCsrfToken)==0 ){
           g.okCsrf = 3;
         }
       }
