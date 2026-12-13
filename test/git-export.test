@@ -361,6 +361,101 @@ gitexport_commit six
 gitexport_export git-mirror
 test git-export-names-rules-again {$CODE == 0}
 
+# Fossil tags become Git tags.  A tag dated before the last export, which
+# a sync can bring, is still to be exported, because tags are chosen by
+# what is in force and not by date.  A cancelled tag is to be deleted,
+# and an export with nothing new is to say so.  If two tags sanitize to
+# the same Git name, the first in name order gets it.
+
+test_setup
+
+gitexport_commit one
+gitexport_export git-mirror
+fossil tag add --date-override "2020-01-01 00:00:00" oldtag current
+fossil tag add newtag current
+gitexport_export git-mirror
+test git-export-tags-status {$CODE == 0}
+test_eq git-export-tags [gitexport_git git-mirror tag] "newtag\noldtag"
+gitexport_export git-mirror
+test git-export-tags-unchanged {[string first "no changes" $RESULT] >= 0}
+fossil tag cancel oldtag current
+gitexport_export git-mirror
+test git-export-tags-cancel-status {$CODE == 0}
+test_eq git-export-tags-cancel [gitexport_git git-mirror tag] "newtag"
+gitexport_commit two
+fossil tag add "a b" current
+fossil tag add a_b current
+gitexport_export git-mirror
+test git-export-tags-same-name \
+    {[string first "another tag has the Git name" $RESULT] >= 0}
+test_eq git-export-tags-same-name-refs [gitexport_git git-mirror tag] \
+    "a_b\nnewtag"
+
+# A tag on two check-ins is to point to the newer check-in, even when the
+# older one was tagged later.
+fossil tag add release current
+gitexport_commit three
+fossil tag add release [checkin_hash one]
+gitexport_export git-mirror
+test_eq git-export-tags-newest \
+    [gitexport_git git-mirror log -1 --format=%s release] two
+
+# A tag cancelled on one check-in and added to another is to move.  The
+# export that moves it is to report the two tags sharing a Git name
+# once, and an export with nothing new is not to report them.
+fossil tag add moving [checkin_hash one]
+gitexport_export git-mirror
+fossil tag cancel moving [checkin_hash one]
+fossil tag add moving current
+gitexport_export git-mirror
+test_eq git-export-tags-moved \
+    [gitexport_git git-mirror log -1 --format=%s moving] three
+test_eq git-export-tags-same-name-once \
+    [regexp -all "another tag has the Git name" $RESULT] 1
+gitexport_export git-mirror
+test_eq git-export-tags-same-name-quiet \
+    [regexp -all "another tag has the Git name" $RESULT] 0
+
+# A mirror made before the export recorded its refs.  The first export
+# that records them assumes it wrote every tag in the mirror, so it
+# deletes a tag made by hand with "git tag".  A tag made by hand after
+# that is kept.
+
+test_setup
+
+gitexport_commit one
+fossil tag add ftag current
+gitexport_export git-mirror
+fossil sql "ATTACH 'git-mirror/.mirror_state/db' AS mirror;\
+    DELETE FROM mirror.mref"
+gitexport_git git-mirror tag handmade
+gitexport_export git-mirror
+test git-export-tags-adopt-status {$CODE == 0}
+test_eq git-export-tags-adopt [gitexport_git git-mirror tag] ftag
+gitexport_git git-mirror tag later
+gitexport_commit two
+gitexport_export git-mirror
+test_eq git-export-tags-adopt-later [gitexport_git git-mirror tag] \
+    "ftag\nlater"
+
+# The first export into a Git repository that already has its own commit
+# and tag.  The tag didn't come from an export, so it is kept.
+
+test_setup
+
+gitexport_commit one
+fossil tag add ftag current
+exec git init --quiet git-mirror 2>@1
+write_file git-mirror/x.txt "x\n"
+exec git -C git-mirror add x.txt 2>@1
+exec git -C git-mirror -c user.name=u -c user.email=u@example.org \
+    commit --quiet -m "git commit" 2>@1
+gitexport_git git-mirror tag usertag
+gitexport_export git-mirror
+test git-export-tags-foreign-status {$CODE == 0}
+test_eq git-export-tags-foreign [gitexport_git git-mirror tag] \
+    "ftag\nusertag"
+
 # "git fast-import" fails.  The stand-in for git gives it the first 300
 # bytes of the stream.  The export is to stop with an error and record
 # nothing, so that the next export sends every check-in again.
