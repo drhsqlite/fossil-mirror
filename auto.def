@@ -38,10 +38,14 @@ options {
 # Update the minimum required SQLite version number here, and also
 # in src/main.c near the sqlite3_libversion_number() call.  Take care
 # that both places agree!
+# ./configure reads the version from the define below with sed, so keep
+# the define on one line in this form.
 define MINIMUM_SQLITE_VERSION "3.54.0"
 
 # This is useful for people wanting Fossil to use an external SQLite library
 # to compare the one they have against the minimum required
+# ./configure answers --print-minimum-sqlite-version before it starts
+# autosetup.  This code runs only when autosetup is run directly.
 if {[opt-bool print-minimum-sqlite-version]} {
   puts [get-define MINIMUM_SQLITE_VERSION]
   exit 0
