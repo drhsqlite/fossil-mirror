@@ -106,6 +106,27 @@ test git-export-noemail-status {$CODE == 0}
 test_eq git-export-noemail [gitexport_git git-mirror log -1 --format=%ce] \
     nocontact@noemail.invalid
 
+# Users whose contact information has no email address: one is empty,
+# one is only a name.  Both should be exported as USER@noemail.invalid.
+# Keep existing valid-ish email addresses in the contact information.
+
+test_setup
+
+fossil user new blank "" secret
+fossil user new nameonly "Some Name" secret
+fossil user new mailed "Some Name <some@example.org>" secret
+gitexport_commit one --user-override blank
+gitexport_commit two --user-override nameonly
+gitexport_commit three --user-override mailed
+gitexport_export git-mirror
+test git-export-contact-status {$CODE == 0}
+test_eq git-export-contact \
+    [gitexport_git git-mirror log -3 --format=%s=%ce master] [join {
+      three=some@example.org
+      two=nameonly@noemail.invalid
+      one=blank@noemail.invalid
+    } \n]
+
 # A branch with two leaves.  The older leaf has a ref of its own, so
 # "git gc" keeps its commit and its files.  The check-in "again" has a
 # file with the content of a file of the older leaf, which the second

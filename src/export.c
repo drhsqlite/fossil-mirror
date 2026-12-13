@@ -1277,6 +1277,11 @@ static int gitmirror_send_checkin(
     zEmail = db_text(0, "SELECT email FROM fx_git WHERE user=%Q", pMan->zUser);
   } else {
     zEmail = db_text(0, "SELECT info FROM user WHERE login=%Q", pMan->zUser);
+    /* Contact information with no "@" has no email address */
+    if( zEmail && strchr(zEmail, '@')==0 ){
+      fossil_free(zEmail);
+      zEmail = 0;
+    }
   }
 
   /* Some repo 'info' fields return an empty string hence the second check */
