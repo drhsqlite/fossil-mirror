@@ -556,7 +556,7 @@ int blob_compare(const Blob *pA, const Blob *pB){
   szA = blob_size(pA);
   szB = blob_size(pB);
   sz = szA<szB ? szA : szB;
-  rc = memcmp(blob_buffer(pA), blob_buffer(pB), sz);
+  rc = sz>0 ? memcmp(blob_buffer(pA), blob_buffer(pB), sz) : 0;
   if( rc==0 ){
     rc = szA - szB;
   }

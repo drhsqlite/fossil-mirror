@@ -1,5 +1,5 @@
-C In\sblob_uncompress(),\scast\sheader\sbytes\sto\sunsigned\sint\sbefore\sshifting\sso\sa\sleading\sbyte\sof\s0x80\sor\sgreater\sdoes\snot\strigger\ssigned\sleft-shift\sundefined\sbehavior.
-D 2026-12-13T22:32:45.685
+C In\sblob_compare(),\sskip\scalling\smemcmp()\swhen\sthe\sminimum\sblob\ssize\sis\szero\sso\sa\sreset\sempty\sblob\swith\sa\sNULL\sdata\spointer\sis\snever\spassed\sto\smemcmp().
+D 2026-12-13T22:33:20.281
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -398,7 +398,7 @@ F src/backlink.c df29056b3234d39ad47051ba8da1ecf3cc155adbc20cf9218dd3ef20fe20c17
 F src/backoffice.c b7b9c26549593245206fceaac5f044a21da623271886230cf0c912202c65f22f
 F src/bag.c 4e12068e095a8ce749c62ce89414a29fcacbf962453f76ccda8db9b5928ab281
 F src/bisect.c 8a3df0598feb500028ab44923cffb29c8cfad6d85f96a10f0585fa7552e629bc
-F src/blob.c ba94482f27a3b29bb1a4262f06088490d1dbff5c357b569e989c6cea165599bf
+F src/blob.c a24e40a34a27295f652a60d440c0fc2bb8d70cc554db44cd1ed8fd7aa874e9e0
 F src/branch.c 62393ce42c11adb75b7c3468c853a4f093d806b6b03af82d32e2c04a3585cae1
 F src/browse.c a0ff8e6a87321663e4ebb223373aa7c9d9b4007c2e930327f48c94f4d0753234
 F src/builtin.c e0542610008a36413541d513f975d6410a9523395d0cbbf471d81d81cfae4265
@@ -1034,8 +1034,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2a89f7a3fb06d7b619d7cbaf7bcebdf7d2c2597bcc05970ded3f0204570977fe
-R 7d5404c223b63b15a5d6d8ea709e8c4c
+P ef920b9ed2fda7f332cbf37229a748da871c9133df9ed4b08f4033b084b77b5d
+R c356f5b8e4e89dcc2bfeaced7c8c2a70
 U dmestas
-Z 306be469dd6de54ac949cfbe8c1ccb9a
+Z 66fbac8971ea7727cbb7abbc40ec95ef
 # Remove this line to create a well-formed Fossil manifest.
