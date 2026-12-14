@@ -45,6 +45,7 @@ static struct {
   const char *zBranchSuf;     /* Appended to non-trunk branch names */
   const char *zTagPre;        /* Prepended to non-trunk tag names */
   const char *zTagSuf;        /* Appended to non-trunk tag names */
+  int forceFlag;              /* Import exports of check-ins we have */
 } gimport;
 
 /*
@@ -73,6 +74,7 @@ static struct {
   ImportFile *pInlineFile;    /* File marked "inline" */
   int fromLoaded;             /* True zFrom content loaded into aFile[] */
   int tagCommit;              /* True if the commit adds a tag */
+  int leafCommit;             /* True if the commit is on a leaf ref */
 } gg;
 
 /*
@@ -235,6 +237,37 @@ static void finish_tag(void){
 }
 
 /*
+** Use data accumulated in gg from a "reset refs/tags/TAGNAME" record to
+** add a new control artifact to the BLOB table.  "git fast-export"
+** writes a tag that has no message as such a record.  The record has no
+** date and no user, so the tag has the date and user of its check-in.
+*/
+static void finish_reset(void){
+  if( gg.zTag && gg.zFrom ){
+    int rid = fast_uuid_to_rid(gg.zFrom);
+    Manifest *pMan = rid>0 ? manifest_get(rid, CFTYPE_MANIFEST, 0) : 0;
+    if( pMan && pMan->zUser ){
+      Blob record, cksum;
+      char *zDate = db_text(0,
+          "SELECT strftime('%%Y-%%m-%%dT%%H:%%M:%%f',%.17g)", pMan->rDate);
+      blob_zero(&record);
+      blob_appendf(&record, "D %s\n", zDate);
+      blob_appendf(&record, "T +sym-%F%F%F %s\n", gimport.zTagPre, gg.zTag,
+          gimport.zTagSuf, gg.zFrom);
+      blob_appendf(&record, "U %F\n", pMan->zUser);
+      md5sum_blob(&record, &cksum);
+      blob_appendf(&record, "Z %b\n", &cksum);
+      fast_insert_content(&record, 0, 0, 0, 1);
+      blob_reset(&cksum);
+      blob_reset(&record);
+      fossil_free(zDate);
+    }
+    manifest_destroy(pMan);
+  }
+  import_reset(0);
+}
+
+/*
 ** Compare two ImportFile objects for sorting
 */
 static int mfile_cmp(const void *pLeft, const void *pRight){
@@ -256,17 +289,165 @@ static int string_cmp(const void *pLeft, const void *pRight){
 static void import_prior_files(void);
 
 /*
+** Stop the import if the commit in gg is an export of a check-in that
+** the repository already has.  "fossil git export" ends the message of
+** each commit with a "FossilOrigin-Name:" line that gives the hash of
+** its check-in, and importing the commit would add a copy of that
+** check-in.  The import is one transaction, which fossil_fatal() rolls
+** back, so nothing of the stream is written.
+*/
+static void git_check_round_trip(void){
+  static const char zTag[] = "FossilOrigin-Name: ";
+  const char *z = gg.zComment;
+  while( z && (z = strstr(z, zTag))!=0 ){
+    int n;
+    char *zHash;
+    z += sizeof(zTag)-1;
+    for(n=0; z[n] && !fossil_isspace(z[n]); n++){}
+    zHash = mprintf("%.*s", n, z);
+    if( hname_validate(zHash, n)!=HNAME_ERROR
+     && db_exists("SELECT 1 FROM blob, event"
+                  " WHERE blob.uuid=%Q AND event.objid=blob.rid"
+                  "   AND event.type='ci'", zHash) ){
+      fossil_fatal("commit %s \"%.*s\" is an export of check-in %s,"
+                   " which this repository already has, and importing"
+                   " it would add a copy (use --force to import anyway)",
+                   gg.zMark ? gg.zMark : "",
+                   (int)strcspn(gg.zComment, "\n"), gg.zComment, zHash);
+    }
+    fossil_free(zHash);
+  }
+}
+
+/*
+** Load into pOut the content of the file with hash zUuid from the commit
+** in gg.  Return 0 on success, or non-zero if the content isn't in the
+** repository.
+*/
+static int git_file_content(const char *zUuid, Blob *pOut){
+  int rid = zUuid ? fast_uuid_to_rid(zUuid) : 0;
+  blob_init(pOut, 0, 0);
+  if( rid<=0 ) return 1;
+  return content_get(rid, pOut)==0;
+}
+
+/*
+** Return true if the file with hash zUuid is what "fossil git export"
+** writes as zName for check-in zHash:
+**
+**    manifest.uuid   zHash and a newline
+**    manifest        the check-in's manifest plus the line that
+**                    sterilize_manifest() adds; without that line
+**                    it hashes to zHash
+*/
+static int git_export_file_proves(
+  const char *zName,
+  const char *zUuid,
+  const char *zHash
+){
+  static const char zExtra[] =
+      "# Remove this line to create a well-formed Fossil manifest.\n";
+  int nHash = (int)strlen(zHash);
+  int bOk = 0;
+  Blob content;
+  if( git_file_content(zUuid, &content) ) return 0;
+  if( fossil_strcmp(zName, "manifest.uuid")==0 ){
+    bOk = blob_size(&content)==nHash+1
+       && memcmp(blob_buffer(&content), zHash, nHash)==0
+       && blob_buffer(&content)[nHash]=='\n';
+  }else if( fossil_strcmp(zName, "manifest")==0 ){
+    char *z = blob_str(&content);
+    char *zLine = 0;
+    char *zAt;
+    for(zAt=z; (zAt = strstr(zAt, zExtra))!=0; zAt++) zLine = zAt;
+    if( zLine && (zLine==z || zLine[-1]=='\n') ){
+      Blob orig;
+      int nLine = (int)(sizeof(zExtra)-1);
+      blob_init(&orig, 0, 0);
+      blob_append(&orig, z, (int)(zLine-z));
+      blob_append(&orig, zLine+nLine, blob_size(&content)-(int)(zLine-z)-nLine);
+      bOk = hname_verify_hash(&orig, zHash, nHash)!=HNAME_ERROR;
+      blob_reset(&orig);
+    }
+  }
+  blob_reset(&content);
+  return bOk;
+}
+
+/*
+** Remove from the commit in gg what "fossil git export" adds to each
+** commit: the "FossilOrigin-Name:" lines at the end of the message, and
+** the files manifest, manifest.uuid and manifest.tags at the top of the
+** tree, which the export writes when the "manifest" setting is on.
+**
+** Only remove the files if they are provably the export's own.  The
+** commit must have manifest or manifest.uuid, and each one it has must
+** be what the export writes for the check-in in the last
+** "FossilOrigin-Name:" line.  Then remove all three, otherwise none, so
+** a user's own file called "manifest" is kept.
+*/
+static void git_remove_export_artifacts(void){
+  static const char zTag[] = "\n\nFossilOrigin-Name: ";
+  char *zHash = 0;
+  int bProof = 0;
+  int i;
+  if( gg.zComment==0 ) return;
+  for(;;){
+    char *zLast = 0;
+    char *z;
+    for(z=gg.zComment; (z = strstr(z, zTag))!=0; z++) zLast = z;
+    if( zLast==0 ) break;
+    if( strpbrk(zLast+sizeof(zTag)-1, " \t\r\n")!=0 ) break;
+    if( zHash==0 ) zHash = fossil_strdup(zLast+sizeof(zTag)-1);
+    *zLast = 0;
+  }
+  if( zHash==0 ) return;
+  if( hname_validate(zHash, (int)strlen(zHash))==HNAME_ERROR ){
+    fossil_free(zHash);
+    return;
+  }
+  for(i=0; i<gg.nFile; i++){
+    const char *zName = gg.aFile[i].zName;
+    if( gg.aFile[i].zUuid==0 ) continue;
+    if( fossil_strcmp(zName, "manifest")==0
+     || fossil_strcmp(zName, "manifest.uuid")==0
+    ){
+      if( !git_export_file_proves(zName, gg.aFile[i].zUuid, zHash) ){
+        fossil_free(zHash);
+        return;
+      }
+      bProof = 1;
+    }
+  }
+  fossil_free(zHash);
+  if( !bProof ) return;
+  for(i=0; i<gg.nFile; i++){
+    const char *zName = gg.aFile[i].zName;
+    if( fossil_strcmp(zName, "manifest")==0
+     || fossil_strcmp(zName, "manifest.uuid")==0
+     || fossil_strcmp(zName, "manifest.tags")==0
+    ){
+      fossil_free(gg.aFile[i].zUuid);
+      gg.aFile[i].zUuid = 0;
+    }
+  }
+}
+
+/*
 ** Use data accumulated in gg from a "commit" record to add a new
 ** manifest artifact to the BLOB table.
 */
 static void finish_commit(void){
   int i;
   char *zFromBranch;
+  char *zBranch;                  /* The branch of the new check-in */
   char *aTCard[4];                /* Array of T cards for manifest */
   int nTCard = 0;                 /* Entries used in aTCard[] */
   Blob record, cksum;
 
+  if( !gimport.forceFlag ) git_check_round_trip();
   import_prior_files();
+  git_remove_export_artifacts();
   if( gg.nFile ) qsort(gg.aFile, gg.nFile, sizeof(gg.aFile[0]), mfile_cmp);
   blob_zero(&record);
   blob_appendf(&record, "C %F\n", gg.zComment);
@@ -303,14 +484,23 @@ static void finish_commit(void){
     zFromBranch = 0;
   }
 
+  /* A commit on a tag ref, or on a leaf ref that "fossil git export"
+  ** makes for a check-in with no children, is on the branch of its
+  ** parent, or on the main branch if it has no parent. */
+  if( gg.tagCommit || gg.leafCommit ){
+    zBranch = fossil_strdup(zFromBranch ? zFromBranch : gimport.zTrunkName);
+  }else{
+    zBranch = fossil_strdup(gg.zBranch);
+  }
+
   /* Add the required "T" cards to the manifest. Make sure they are added
   ** in sorted order and without any duplicates. Otherwise, fossil will not
   ** recognize the document as a valid manifest. */
-  if( !gg.tagCommit && fossil_strcmp(zFromBranch, gg.zBranch)!=0 ){
+  if( fossil_strcmp(zFromBranch, zBranch)!=0 ){
     aTCard[nTCard++] = mprintf("T *branch * %F%F%F\n", gimport.zBranchPre,
-        gg.zBranch, gimport.zBranchSuf);
+        zBranch, gimport.zBranchSuf);
     aTCard[nTCard++] = mprintf("T *sym-%F%F%F *\n", gimport.zBranchPre,
-        gg.zBranch, gimport.zBranchSuf);
+        zBranch, gimport.zBranchSuf);
     if( zFromBranch ){
       aTCard[nTCard++] = mprintf("T -sym-%F%F%F *\n", gimport.zBranchPre,
           zFromBranch, gimport.zBranchSuf);
@@ -329,7 +519,8 @@ static void finish_commit(void){
 
   free(zFromBranch);
   db_multi_exec("INSERT INTO xbranch(tname, brnm) VALUES(%Q,%Q)",
-                gg.zMark, gg.zBranch);
+                gg.zMark, zBranch);
+  fossil_free(zBranch);
   blob_appendf(&record, "U %F\n", gg.zUser);
   md5sum_blob(&record, &cksum);
   blob_appendf(&record, "Z %b\n", &cksum);
@@ -596,6 +787,8 @@ static void git_fast_import(FILE *pIn){
       ** documentation.  We had to figure it out via trial and error.
       */
       nRef = (int)strlen(zRefName);
+      gg.leafCommit = strncmp(zRefName, "refs/heads/leaves/", 18)==0
+             && hname_validate(&zRefName[18], nRef-18)!=HNAME_ERROR;
       for(i=5; i<nRef && zRefName[i]!='/'; i++){}
       gg.tagCommit = nRef>=9
                   && strncmp(&zRefName[5], "tags", 4)==0; /* pattern B */
@@ -612,6 +805,11 @@ static void git_fast_import(FILE *pIn){
     }else
     if( strncmp(zLine, "reset ", 6)==0 ){
       gg.xFinish();
+      trim_newline(&zLine[6]);
+      if( strncmp(&zLine[6], "refs/tags/", 10)==0 && zLine[16]!=0 ){
+        gg.xFinish = finish_reset;
+        gg.zTag = fossil_strdup(&zLine[16]);
+      }
     }else
     if( strncmp(zLine, "checkpoint", 10)==0 ){
       gg.xFinish();
@@ -1785,6 +1983,7 @@ static void svn_dump_import(FILE *pIn){
 **                  --import-marks  FILE Restore marks table from FILE
 **                  --export-marks  FILE Save marks table to FILE
 **                  --rename-master NAME Renames the master branch to NAME
+**                                  in place of the main branch
 **                  --use-author    Uses author as the committer
 **                  --attribute     "EMAIL USER" Attribute commits to USER
 **                                  instead of Git committer EMAIL address
@@ -1808,7 +2007,9 @@ static void svn_dump_import(FILE *pIn){
 **
 ** Common Options:
 **   -i|--incremental     Allow importing into an existing repository
-**   -f|--force           Overwrite repository if already exists
+**   -f|--force           Overwrite repository if already exists.  With
+**                        --git --incremental, import commits that are
+**                        exports of check-ins the repository has
 **   -q|--quiet           Omit progress output
 **   --no-rebuild         Skip the "rebuilding metadata" step
 **   --no-vacuum          Skip the final VACUUM of the database file
@@ -1892,6 +2093,7 @@ void import_cmd(void){
        }
     }
   }
+  gimport.forceFlag = forceFlag;
   if( !(gimport.zTrunkName = find_option("rename-trunk", 0, 1)) ){
     gimport.zTrunkName = fossil_strdup(db_main_branch());
   }
@@ -1923,7 +2125,7 @@ void import_cmd(void){
     markfile_in = find_option("import-marks", 0, 1);
     markfile_out = find_option("export-marks", 0, 1);
     if( !(ggit.zMasterName = find_option("rename-master", 0, 1)) ){
-      ggit.zMasterName = "master";
+      ggit.zMasterName = gimport.zTrunkName;
     }
     ggit.authorFlag = find_option("use-author", 0, 0)!=0;
     /*

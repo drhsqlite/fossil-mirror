@@ -147,9 +147,10 @@ into Fossil using the [/help/import | fossil import] command.
 
 You can even decide to export your project back into git using the
 [/help/git | fossil git] command, which is how the Fossil project maintains
-[https://github.com/drhsqlite/fossil-mirror | its public GitHub mirror]. There
-is no limit to the number of times a tree can be imported and exported between
-Fossil and git.
+[https://github.com/drhsqlite/fossil-mirror | its public GitHub mirror]. You
+can import the exported Git repository into a new Fossil repository, but we
+[./fossil-git-decisions.md#round-trips | don't recommend round-trips] between
+Fossil and Git.
 
 The [https://git-scm.com/docs/git-fast-export|Git fast-export format] has become
 a popular way to move files between version management systems, including from

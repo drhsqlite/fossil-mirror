@@ -1677,6 +1677,14 @@ if {[catch {
 please set TEMP variable in environment, error: $error"
 }
 
+# git must not read the configuration of the user or the system.  A
+# setting such as init.defaultBranch changes the refs that
+# "fossil git export" and "git init" make.  The gitconfig file in
+# tempHomePath need not exist.
+#
+set ::env(GIT_CONFIG_GLOBAL) [file join $tempHomePath gitconfig]
+set ::env(GIT_CONFIG_NOSYSTEM) 1
+
 
 protInit $fossilexe
 protOut "***** Testing $fossilexe"

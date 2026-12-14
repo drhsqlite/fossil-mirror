@@ -122,8 +122,9 @@ by following these steps:
   
   *  If your Fossil user contact info is not set and this repository was not
      initially [imported from Git](./inout.wiki), `fossil git export` will
-     construct a generic `user@noemail.net` for the Git *committer* and *author*
-     email fields of each commit. However, Fossil will first attempt to parse an
+     construct a generic `user@noemail.invalid` for the Git *committer* and
+     *author* email fields of each commit. However, Fossil will first attempt
+     to parse an
      email address from your user contact info, which can be set through a
      Fossil [UI][ui] browser window or with the [`user contact`][usercmd]
      subcommand on the command line. Alternatively, if this repository was
@@ -131,6 +132,14 @@ by following these steps:
      [`fx_git`][fxgit] table will be queried for correspondent email addresses.
      Only if neither of these methods produce a user specified email will the
      abovementioned generic address be used.
+
+  *  [Decisions in Fossil's Git export and import](./fossil-git-decisions.md)
+     gives the rules that the export and the import follow.
+     [Fixing Git mirrors made by Fossil 2.28 or
+     earlier](./fixing-fossil-exports-to-git.md) has the steps to complete
+     and repack an older mirror.  [The lossy Git data model, and Fossil
+     comparisons](./fossil-vs-git-lossy-data-model.md) lists the history
+     that Git loses and Fossil keeps.
 
 [attr]: /help/import
 [fxgit]: ./inout.wiki#fx_git
