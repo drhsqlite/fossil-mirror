@@ -1,5 +1,5 @@
-C Fix\sdocs\sin\swww/\safter\sthe\smany\sGit\sexport\sand\simport\schanges.
-D 2026-12-14T11:56:24.043
+C Merge\strunk\sinto\sgit-fixes
+D 2026-12-14T11:57:51.938
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c32844a9ba5bd9ce9936616e6d08bbad50cdce5c9ddc7c15cf65ebdca44f6ba6
+P 971420b82bf4f0d1ef9dece7cf8a00174d421999744f83c0ec696b3c01040c5b a9bb178256f154397dbad1705e69f985908dbde87555b7d140e579f4d3f5a8e3
 R c4f402d1e1df41959d9d951e43886fcb
 U danshearer
-Z 27f37db39acf7ac0ae705a8cb49ceba6
+Z d4dfc5fd6d7f2019df7e4a8a03548f3d
 # Remove this line to create a well-formed Fossil manifest.
