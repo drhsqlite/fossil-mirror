@@ -1,5 +1,5 @@
-C Add\stests\sfor\s"fossil\sgit\sexport"\swith\sSHA-256\sGit\sobject\snames,\sand\sfor\s--autopush.\sTests\nskipped\sif\sthe\sinstalled\sgit\scan't\smake\sa\sSHA-256\srepository.\sFrom\sWarren\sYoung\svia\sforum,\nwho\sreported\smirroring\sto\sa\sSHA-256\sGitHub\srepo.
-D 2026-12-14T15:37:08.098
+C Fix\sthe\sGitHub\stoken\sinstructions\sin\smirrortogithub.md,\sand\sadd\sa\ssection\sfor\nother\sGit\sforges.\sNeither\sFossil\snor\sGit\sknow\sanything\sabout\saccess\stokens,\sthat's\nat\sthe\sforge\slevel.
+D 2026-12-14T15:43:11.312
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -964,7 +964,7 @@ F www/loadmgmt.md 7f8785a5d3be74ab34603c78f709a026bb1411a53ecdb74c130772857a06ac
 F www/makefile.wiki 4e2bf8b90e300b4ae1192e9fef5751ffef934a69721965c52f5362550154c4a0
 F www/mdtest/test1.md bd97ffb6d33e2bec242dca3b0be9f71b0736c5a60420f7bdd9cdbe9784baa140
 F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0fc00abbaf22e
-F www/mirrortogithub.md 2b6fbd5048c779e680476b74dc971b0dc5e546ed45e72809229f866eb2afbbea
+F www/mirrortogithub.md cae54aa1cafdd9820979ebe4ea52db7a5ee3593777c7b4fc30d6939693e8c32a
 F www/mkindex.tcl e048777c7ade471a585d9ae27fdbe2bc7fef907935633acf2170d708c4214344 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 22905e36b2424d44e47c959a955488c25d07bf813ba2996d9e5e553d9bba767c
-R 38dd3df1c9d4ed364189d271ac333ef8
+P 4f6ed5f5d3e88f6c926385e5d5749466eb0b3f91b49684289e6ad7033d30d114
+R 15dfc7f60718c02d5141fd37e1ef6091
 U danshearer
-Z b8bd462e30544f9b8737800266cc3fe2
+Z 1ef3c02785021c92f1e6403ff7e2b9ba
 # Remove this line to create a well-formed Fossil manifest.

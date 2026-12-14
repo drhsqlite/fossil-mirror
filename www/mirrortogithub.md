@@ -21,7 +21,7 @@ by following these steps:
     <blockquote>
     <pre>
     $ fossil git export /path/to/git/repo --autopush &bsol;
-      https://<font color="orange">username</font>:<font color="red">password</font>@github.com/username/project.git
+      https://<font color="orange">username</font>:<font color="red">token</font>@github.com/username/project.git
     </pre>
     </blockquote>
 
@@ -37,14 +37,30 @@ by following these steps:
     push the Git translation up to GitHub every time it is updated.
     
     The URL parameter is the same as the one GitHub gave you, but with
-    your GitHub <font color="orange">username</font> and <font
-    color="red">password</font> added.
-    
-    If your GitHub account uses two-factor authentication (2FA), you
-    will have to <a href="https://github.com/settings/tokens">generate
-    a personal access token</a> and use that in place of your actual
-    password in the URL. This token should have “repo” scope enabled,
-    only.
+    your GitHub <font color="orange">username</font> and a personal
+    access <font color="red">token</font> added.  GitHub doesn't accept
+    your account password for Git over HTTPS, so you have to
+    <a href="https://github.com/settings/tokens">generate a token</a>.
+    GitHub has two kinds, and either works.
+
+    For a fine-grained token, choose "Only select repositories" under
+    "Repository access" and pick the mirror project.  GitHub then offers
+    a list of repository permissions; set "Contents" to "Read and
+    write".  If you only see account permissions such as "Profile" and
+    "Starring", the token doesn't have access to a repository yet.  If
+    your project has files in <code>.github/workflows</code>, turn on
+    "Workflows" too.
+
+    For a classic token, enable the "repo" scope only, or "public_repo"
+    if the mirror is public.  Add "workflow" if your project has files
+    in <code>.github/workflows</code>.
+
+    Fossil remembers the URL, token included, in the
+    <code>.mirror_state</code> directory of the Git mirror and in the
+    Fossil repository file, so don't let other people read either
+    one.  If you push over SSH, give
+    the SSH URL (<code>git@github.com:username/project.git</code>) and
+    you don't need a token at all.
 
     You can also run the command above outside of any open checkout of
     your project by supplying the “<code>-R&nbsp;repository</code>”
@@ -70,6 +86,29 @@ by following these steps:
 7.  To see the status of your mirror, run:
 
           $ fossil git status
+
+## <a id='others'></a>Other Git Hosts
+
+Exporting to other Git hosts works, and only Step 3 in the above recipe is specific to GitHub.  Fossil builds an
+ordinary Git repository and runs "`git push --mirror URL`", so you supply
+`--autopush` with the URL of an empty project on any host that accepts
+a Git push.  Neither Git nor Fossil know about tokens, scopes, permissions etc, so
+each service has its own:
+
+  *  [GitLab](https://docs.gitlab.com/user/profile/personal_access_tokens/)
+     needs a personal or project access token with the
+     `write_repository` scope if your account uses two-factor
+     authentication.  GitLab accepts any non-blank username with a
+     token.
+
+  *  [Codeberg](https://docs.codeberg.org/security/2fa/) and other
+     Forgejo hosts accept your account password unless you've enabled
+     two-factor authentication.  With it enabled you need an access
+     token that has
+     [write access to repositories](https://forgejo.org/docs/latest/user/token-scope/),
+     the `write:repository` scope.
+
+There are plenty of other Git forges, including deployments of Forgejo, the software behind Codeberg.
 
 ## Notes:
 
