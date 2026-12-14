@@ -4,11 +4,11 @@ A Git mirror maintained by regular pushes from `fossil git export` of Fossil
 2.28 or earlier will have problems. This document contains the steps needed to
 reconstruct the most correct mirror possible.
 
-Mirrors made before 2.29 are likely:
+Mirrors made before 2.29 are probably:
 
 * Oversized, because Fossil 2.28 and earlier don't repack the mirror directory.
   For example, the Fossil mirror on GitHub was 13 times its repacked size, and
-  the the SQLite mirror 4 times larger.
+  the SQLite mirror 4 times larger.
 * Incomplete, because of several Fossil bugs mapping the Fossil data model to
   Git. Percentagewise this is unlikely to be high: the SQLite mirror was
   missing 213 check-ins out of 38,234, and the Fossil mirror 242 out of 21,482.

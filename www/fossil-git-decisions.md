@@ -234,7 +234,7 @@ repository with marks files: `git fast-export --export-marks=git.marks` writes
 each mark with its Git hash, `fossil import --git --export-marks fossil.marks`
 writes the same marks with their Fossil hashes, and joining the two files on
 the mark gives the check-in of each commit. The marks files are also what an
-incremental import needs ([inout.wiki](./inout.wiki)).
+incremental import (`fossil import --git --incremental`) needs.
 
 ## Round-trips
 

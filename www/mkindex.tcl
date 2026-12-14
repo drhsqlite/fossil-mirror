@@ -68,7 +68,7 @@ set doclist {
   fossil-is-not-relational.md {Introduction to the (Non-relational) Fossil Data Model}
   fossil_prompt.wiki {Fossilized Bash Prompt}
   fossil-v-git.wiki {Fossil Versus Git}
-  fossil-vs-git-lossy-data-model.md {The lossy Git datamodel, and Fossil comparisons}
+  fossil-vs-git-lossy-data-model.md {The lossy Git data model, and Fossil comparisons}
   gitusers.md {Git to Fossil Translation Guide}
   globs.md {File Name Glob Patterns}
   glossary.md {Glossary}

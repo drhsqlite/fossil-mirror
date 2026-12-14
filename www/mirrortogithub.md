@@ -137,7 +137,7 @@ by following these steps:
      gives the rules that the export and the import follow.
      [Fixing Git mirrors made by Fossil 2.28 or
      earlier](./fixing-fossil-exports-to-git.md) has the steps to complete
-     and repack an older mirror.  [The lossy Git datamodel, and Fossil
+     and repack an older mirror.  [The lossy Git data model, and Fossil
      comparisons](./fossil-vs-git-lossy-data-model.md) lists the history
      that Git loses and Fossil keeps.
 
