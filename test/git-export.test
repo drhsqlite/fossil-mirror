@@ -1052,4 +1052,81 @@ gitexport_export
 test git-export-nested-warning-again \
     {$CODE == 0 && [string first "second repository in .git" $RESULT] >= 0}
 
+# A mirror with SHA-256 object names, which have 64 hex digits where
+# SHA-1 names have 40.  The first export goes into a repository made by
+# "git init --object-format=sha256", and --autopush sends it to a bare
+# repository of the same format.  The mirror's state should record a
+# 64-digit name for every commit and file, and the second export should
+# add one commit and push it.
+
+proc gitexport_sorted_refs {mirror} {
+  return [lsort [split [gitexport_git $mirror for-each-ref] \n]]
+}
+
+test_setup
+
+if {[catch {exec git init --quiet --object-format=sha256 git-mirror 2>@1}]} {
+  test_skip_part "git can't make a repository with SHA-256 object names"
+} else {
+  exec git init --quiet --bare --object-format=sha256 sha256.git 2>@1
+  set gitexportRemote [file normalize sha256.git]
+  gitexport_commit one
+  gitexport_commit two --branch side
+  fossil update trunk
+  gitexport_commit three
+  fossil tag add v1 current
+  gitexport_export git-mirror --autopush $gitexportRemote
+  test git-export-sha256-status {$CODE == 0}
+  test git-export-sha256-name {[regexp {^[0-9a-f]{64}$} \
+      [gitexport_git git-mirror rev-parse master]]}
+  test_eq git-export-sha256-reachable [gitexport_reachable] \
+      [gitexport_checkins]
+  test_eq git-export-sha256-refs [gitexport_refs] \
+      "refs/heads/master=three refs/heads/side=two refs/tags/v1=three"
+  test git-export-sha256-fsck \
+      {![catch {gitexport_git git-mirror fsck --strict}]}
+  test_eq git-export-sha256-marks \
+      [fossil_sql "ATTACH 'git-mirror/.mirror_state/db' AS mirror;\
+          SELECT DISTINCT length(githash) FROM mirror.mmark"] 64
+  test_eq git-export-sha256-pushed [gitexport_sorted_refs $gitexportRemote] \
+      [gitexport_sorted_refs git-mirror]
+
+  set gitexportBefore [split [gitexport_git git-mirror rev-list --all] \n]
+  gitexport_commit four
+  gitexport_export git-mirror
+  test git-export-sha256-second-status {$CODE == 0}
+  set gitexportAfter [split [gitexport_git git-mirror rev-list --all] \n]
+  set gitexportNew {}
+  foreach gitexportName $gitexportAfter {
+    if {$gitexportName ni $gitexportBefore} {
+      lappend gitexportNew $gitexportName
+    }
+  }
+  test_eq git-export-sha256-second-new $gitexportNew \
+      [gitexport_git git-mirror rev-parse master]
+  test_eq git-export-sha256-second-kept \
+      [expr {[llength $gitexportAfter] - [llength $gitexportBefore]}] 1
+  test_eq git-export-sha256-second-marks \
+      [fossil_sql "ATTACH 'git-mirror/.mirror_state/db' AS mirror;\
+          SELECT DISTINCT length(githash) FROM mirror.mmark"] 64
+  test_eq git-export-sha256-second-pushed \
+      [gitexport_sorted_refs $gitexportRemote] \
+      [gitexport_sorted_refs git-mirror]
+
+  # A mirror that the export makes itself.  GIT_DEFAULT_HASH makes
+  # "git init" choose SHA-256, as the configuration of a user can.
+  #
+  set ::env(GIT_DEFAULT_HASH) sha256
+  gitexport_export git-default
+  unset ::env(GIT_DEFAULT_HASH)
+  test git-export-sha256-init-status {$CODE == 0}
+  test_eq git-export-sha256-init-format \
+      [gitexport_git git-default rev-parse --show-object-format] sha256
+  test_eq git-export-sha256-init-reachable [gitexport_reachable git-default] \
+      [gitexport_checkins]
+  test_eq git-export-sha256-init-same \
+      [gitexport_git git-default rev-parse master] \
+      [gitexport_git git-mirror rev-parse master]
+}
+
 test_cleanup
