@@ -119,7 +119,7 @@ thing that might logically be kept.
 Background: A card is a line in a Fossil manifest. An F card records a file
 and, if the file was renamed, its old name. A P card records the parents,
 merges included, and a T card records a tag, which is how Fossil stores a
-branch name. See [wiki page on Fossil data design details XXXXXX].
+branch name. See [Fossil File Formats](./fileformat.wiki).
 
 ## Git records ephemeral data
 
