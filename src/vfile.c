@@ -188,6 +188,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
     const char *zName;
     int chnged = 0;
     int oldChnged;
+    int isNotFile = 0;
 #ifndef _WIN32
     int origPerm;
     int currentPerm;
@@ -219,6 +220,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
         nErr++;
       }
       chnged = 1;
+      isNotFile = 1;
     }
     if( origSize!=currentSize ){
       if( chnged!=1 ){
@@ -226,7 +228,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
         ** need to check the mtime or hash */
         chnged = 1;
       }
-    }else if( chnged==1 && rid!=0 && !isDeleted ){
+    }else if( chnged==1 && rid!=0 && !isDeleted && !isNotFile ){
       /* File is believed to have changed but it is the same size.
       ** Double check that it really has changed by looking at content. */
       const char *zUuid = db_column_text(&q, 5);

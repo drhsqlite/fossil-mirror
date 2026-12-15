@@ -902,6 +902,18 @@ static void gitmirror_sanitize_name(char *z){
       zu[i] = '_';
     }
   }
+  /* git-check-ref-format also refuses components beginning with "." or
+  ** ending with ".lock".  git fast-import aborts on these so
+  ** mangle the "." to "_". */
+  for(i=0; zu[i]; i++){
+    if( zu[i]=='.' && (i==0 || zu[i-1]=='/') ){
+      zu[i] = '_';
+    }
+    if( zu[i]=='.' && strncmp((char*)&zu[i], ".lock", 5)==0
+     && (zu[i+5]==0 || zu[i+5]=='/') ){
+      zu[i] = '_';
+    }
+  }
 }
 
 /*
@@ -1052,6 +1064,79 @@ static int gitmirror_send_file(FILE *xCmd, const char *zUuid, int bPhantomOk){
 }
 
 /*
+** Return true if the ref name zB begins with zA followed by "/", ignoring
+** the case of ASCII letters.
+*/
+static int gitmirror_ref_within(const char *zA, const char *zB){
+  int n = (int)strlen(zA);
+  return fossil_strnicmp(zA, zB, n)==0 && zB[n]=='/';
+}
+
+/*
+** Return the Git branch name, under refs/heads/, for the Fossil branch
+** zBranch, or for check-ins with no branch if zBranch is NULL.
+**
+** The main branch is gitmirror_mainbranch.  Any other branch gets its
+** Fossil name as gitmirror_sanitize_name() changes it, followed by "_2",
+** "_3" and so on if an earlier branch already has that Git name.  Two
+** names that differ only in the case of ASCII letters are treated as one
+** name, because Windows and macOS keep each ref in a file and can't have
+** both files.  Git can't have both "a" and "a/b", so the later of two
+** such branches gets "_" in place of "/", or a number.  The MBRANCH table
+** of the mirror records each name, so that a branch keeps its Git name
+** from one export to the next.
+**
+** Space to hold the returned name is obtained from fossil_malloc().
+*/
+static char *gitmirror_branch_name(const char *zBranch){
+  const char *zKey = zBranch ? zBranch : "";
+  char *zBase;
+  char *zName;
+  int i;
+
+  if( zBranch && fossil_strcmp(zBranch, db_main_branch())==0 ){
+    assert( gitmirror_mainbranch!=0 );
+    return fossil_strdup(gitmirror_mainbranch);
+  }
+  zName = db_text(0, "SELECT gitname FROM mirror.mbranch WHERE branch=%Q",
+                  zKey);
+  if( zName ) return zName;
+  if( zBranch==0 ){
+    zBase = fossil_strdup("unknown");
+  }else{
+    zBase = fossil_strdup(zBranch);
+    gitmirror_sanitize_name(zBase);
+    /* refs/heads/leaves/ has the leaf refs */
+    if( strncmp(zBase, "leaves/", 7)==0 ) zBase[6] = '_';
+    if( gitmirror_ref_within(gitmirror_mainbranch, zBase)
+     || db_exists("SELECT 1 FROM mirror.mbranch"
+                  " WHERE lower(substr(%Q,1,length(gitname)+1))"
+                  "       =lower(gitname)||'/'", zBase)
+    ){
+      for(i=0; zBase[i]; i++){
+        if( zBase[i]=='/' ) zBase[i] = '_';
+      }
+    }
+  }
+  zName = fossil_strdup(zBase);
+  for(i=2; fossil_stricmp(zName, gitmirror_mainbranch)==0
+           || fossil_stricmp(zName, "leaves")==0
+           || gitmirror_ref_within(zName, gitmirror_mainbranch)
+           || db_exists("SELECT 1 FROM mirror.mbranch"
+                        " WHERE gitname=%Q COLLATE nocase"
+                        "    OR lower(substr(gitname,1,length(%Q)+1))"
+                        "       =lower(%Q)||'/'",
+                        zName, zName, zName); i++){
+    fossil_free(zName);
+    zName = mprintf("%s_%d", zBase, i);
+  }
+  fossil_free(zBase);
+  db_multi_exec("INSERT INTO mirror.mbranch(branch,gitname) VALUES(%Q,%Q)",
+                zKey, zName);
+  return zName;
+}
+
+/*
 ** Transfer a check-in over to the mirror.  "rid" is the BLOB.RID for
 ** the check-in to export.
 **
@@ -1086,8 +1171,11 @@ static int gitmirror_send_checkin(
   char *zEmail;         /* Contact info for Git committer field */
   int fManifest;        /* Should the manifest files be included? */
   int fPManifest = 0;   /* OR of the manifest files for all parents */
-  const char *zMainBranch;
+  char *zFossilBranch;  /* Fossil name of the check-in's branch, or NULL */
 
+  if( db_exists("SELECT 1 FROM gitmirror_skip WHERE rid=%d", rid) ){
+    return 1;
+  }
   pMan = manifest_get(rid, CFTYPE_MANIFEST, 0);
   if( pMan==0 ){
     /* Must be a phantom.  Return without doing anything, and in particular
@@ -1106,6 +1194,10 @@ static int gitmirror_send_checkin(
       int rc = gitmirror_send_checkin(xCmd, prid, pMan->azParent[i],
                                       pnLimit);
       if( rc || *pnLimit<=0 ){
+        if( rc ){
+          db_multi_exec("INSERT OR IGNORE INTO gitmirror_skip VALUES(%d)",
+                        rid);
+        }
         manifest_destroy(pMan);
         return 1;
       }
@@ -1132,57 +1224,71 @@ static int gitmirror_send_checkin(
   db_finalize(&q);
 
   /* If some required files could not be exported, abandon the check-in
-  ** export */
+  ** export.  The check-in and its descendants wait for a later export,
+  ** and this export goes on with the other check-ins. */
   if( nErr ){
     gitmirror_message(VERB_ERROR,
              "export of %s abandoned due to missing files\n", zUuid);
-    *pnLimit = 0;
+    db_multi_exec("INSERT OR IGNORE INTO gitmirror_skip VALUES(%d)", rid);
     manifest_destroy(pMan);
     return 1;
   }
 
   /* Figure out which branch this check-in is a member of */
-  zBranch = db_text(0,
+  zFossilBranch = db_text(0,
     "SELECT value FROM tagxref WHERE tagid=%d AND tagtype>0 AND rid=%d",
     TAG_BRANCH, rid
   );
-  zMainBranch = db_main_branch();
-  if( fossil_strcmp(zBranch, zMainBranch)==0 ){
-    assert( gitmirror_mainbranch!=0 );
-    fossil_free(zBranch);
-    zBranch = fossil_strdup(gitmirror_mainbranch);
-  }else if( zBranch==0 ){
-    zBranch = mprintf("unknown");
-  }else{
-    gitmirror_sanitize_name(zBranch);
-  }
+  zBranch = gitmirror_branch_name(zFossilBranch);
+  fossil_free(zFossilBranch);
 
-  /* Export the check-in */
+  /* Export the check-in.  git fast-import makes a commit that has no
+  ** "from" line a child of the newest commit on its ref, so a check-in
+  ** with no parent in the mirror comes after a "reset" of that ref. */
+  for(i=0; i<pMan->nParent; i++){
+    char *zPMark = gitmirror_find_mark(pMan->azParent[i], 0, 0);
+    int bInMirror = zPMark!=0;
+    fossil_free(zPMark);
+    if( bInMirror ) break;
+  }
+  if( i>=pMan->nParent ){
+    fprintf(xCmd, "reset refs/heads/%s\n", zBranch);
+  }
   fprintf(xCmd, "commit refs/heads/%s\n", zBranch);
   fossil_free(zBranch);
   zMark = gitmirror_find_mark(zUuid,0,1);
   fprintf(xCmd, "mark %s\n", zMark);
   fossil_free(zMark);
+  /* rDate is a Julian day number, which can be a little less than the
+  ** time of a whole second.  It is rounded to the millisecond, which is
+  ** the precision of a Fossil date, before the milliseconds are dropped,
+  ** so that the commit has the second of the check-in. */
   sqlite3_snprintf(sizeof(buf), buf, "%lld",
-     (sqlite3_int64)((pMan->rDate-2440587.5)*86400.0)
+     ((sqlite3_int64)((pMan->rDate-2440587.5)*86400000.0 + 0.5))/1000
   );
 
   /*
   ** Check for 'fx_' table from previous Git import, otherwise take contact info
   ** from user table for <emailaddr> in committer field. If no emailaddr, check
-  ** if username is in email form, otherwise use generic 'username@noemail.net'.
+  ** if username is in email form, otherwise use the generic
+  ** 'username@noemail.invalid'.
   */
   if (db_table_exists("repository", "fx_git")) {
     zEmail = db_text(0, "SELECT email FROM fx_git WHERE user=%Q", pMan->zUser);
   } else {
     zEmail = db_text(0, "SELECT info FROM user WHERE login=%Q", pMan->zUser);
+    /* Contact information with no "@" has no email address */
+    if( zEmail && strchr(zEmail, '@')==0 ){
+      fossil_free(zEmail);
+      zEmail = 0;
+    }
   }
 
   /* Some repo 'info' fields return an empty string hence the second check */
   if( zEmail==0 ){
-    /* If username is in emailaddr form, don't append '@noemail.net' */
+    /* If username is in emailaddr form, don't append '@noemail.invalid' */
     if( pMan->zUser==0 || strchr(pMan->zUser, '@')==0 ){
-      zEmail = mprintf("%s@noemail.net", pMan->zUser);
+      zEmail = mprintf("%s@noemail.invalid", pMan->zUser);
     } else {
       zEmail = fossil_strdup(pMan->zUser);
     }
@@ -1242,10 +1348,14 @@ static int gitmirror_send_checkin(
     "SELECT filename, uuid, perm FROM files_of_checkin(%Q)",
     zUuid
   );
-  if( pMan->nParent ){
+  /* git fast-import builds the commit's tree on top of the "from" commit,
+  ** or on an empty tree if there is none.  So write the files that differ
+  ** from that commit's check-in, which isn't always the first parent in
+  ** the P card. */
+  if( iParent>=0 ){
     blob_append_sql(&sql,
       " EXCEPT SELECT filename, uuid, perm FROM files_of_checkin(%Q)",
-      pMan->azParent[0]);
+      pMan->azParent[iParent]);
   }
   db_prepare(&q,
      "SELECT x.filename, x.perm,"
@@ -1305,6 +1415,44 @@ static int gitmirror_send_checkin(
   /* The check-in is finished, so decrement the counter */
   (*pnLimit)--;
   return 0;
+}
+
+/*
+** Stop with an error if zMirror is a bare Git repository, eg made by
+** "git clone --bare" or "git clone --mirror".  A bare repository
+** has HEAD, objects/ and refs/ in its top directory and no .git
+** subdirectory.  Doing "git init" would make a second repository in
+** zMirror/.git, and the export writes every check-in to that one
+** and none to the bare repository.
+**
+** A bare repository that already has a .git subdirectory is one where an
+** earlier export did that. We continue the export in this case using the
+** repo in .git, but give a warning.
+*/
+static void gitmirror_check_bare(const char *zMirror){
+  char *zGit = mprintf("%s/.git", zMirror);
+  char *zHead = mprintf("%s/HEAD", zMirror);
+  char *zObjects = mprintf("%s/objects", zMirror);
+  char *zRefs = mprintf("%s/refs", zMirror);
+  int hasGit = file_isdir(zGit, ExtFILE)!=0;
+  int isBare = file_isfile(zHead, ExtFILE)
+            && file_isdir(zObjects, ExtFILE)==1
+            && file_isdir(zRefs, ExtFILE)==1;
+  fossil_free(zGit);
+  fossil_free(zHead);
+  fossil_free(zObjects);
+  fossil_free(zRefs);
+  if( isBare && !hasGit ){
+    fossil_fatal("\"%s\" is a bare Git repository, and git export can't"
+                 " use one as a mirror.\nGive a new directory, or the"
+                 " directory of an earlier export.", zMirror);
+  }
+  if( isBare && hasGit ){
+    fossil_warning("\"%s\" is a bare Git repository with a second"
+                   " repository in .git.\nThe export is to the one in"
+                   " .git, and the bare repository isn't changed.",
+                   zMirror);
+  }
 }
 
 /*
@@ -1376,6 +1524,229 @@ static char *gitmirror_init(
 }
 
 /*
+** Run "git cat-file --batch-check" on the Git hashes that the query pQuery
+** returns, and insert each hash that Git doesn't have into the
+** temporary table LOSTHASH.  pQuery is finalized.
+*/
+static void gitmirror_find_lost(Stmt *pQuery){
+  Blob list = BLOB_INITIALIZER;
+  FILE *xCmd;
+  char zLine[200];
+  while( db_step(pQuery)==SQLITE_ROW ){
+    blob_appendf(&list, "%s\n", db_column_text(pQuery,0));
+  }
+  db_finalize(pQuery);
+  if( blob_size(&list)==0 ) return;
+  blob_write_to_file(&list, ".mirror_state/lost.txt");
+  blob_reset(&list);
+  xCmd = popen("git cat-file --batch-check <.mirror_state/lost.txt", "r");
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git cat-file\" command");
+  }
+  while( fgets(zLine, sizeof(zLine), xCmd) ){
+    char *z = strstr(zLine, " missing");
+    if( z==0 ) continue;
+    *z = 0;
+    db_multi_exec("INSERT OR IGNORE INTO losthash VALUES(%Q)", zLine);
+  }
+  if( pclose(xCmd) ){
+    fossil_fatal("git cat-file failed");
+  }
+  file_delete(".mirror_state/lost.txt");
+}
+
+/*
+** Remove from MMARK each check-in whose commit Git doesn't have, and
+** each file of such a check-in whose blob Git doesn't have, so that the
+** export sends them again.  "git gc" deletes a commit that no ref leads
+** to, with the history and the files that only that commit leads to, and
+** a leaf ref to that commit would make "git update-ref" fail.
+**
+** The first check is of the check-ins with no children in the mirror.
+** Each later check is of the parents of the check-ins the one before
+** found, until a check finds none.
+*/
+static void gitmirror_resend_lost(void){
+  Stmt q;
+  int nLost;
+  db_multi_exec(
+    "CREATE TEMP TABLE losthash(githash TEXT PRIMARY KEY);"
+    "CREATE TEMP TABLE lostckin(uuid TEXT PRIMARY KEY);"
+    "CREATE TEMP TABLE lostnew(uuid TEXT PRIMARY KEY);"
+  );
+  db_prepare(&q,
+    "SELECT m.githash FROM mirror.mmark m, blob, event e"
+    " WHERE NOT m.isfile AND m.githash IS NOT NULL"
+    "   AND blob.uuid=m.uuid AND e.objid=blob.rid AND e.type='ci'"
+    "   AND NOT EXISTS(SELECT 1 FROM plink, blob c, mirror.mmark mc"
+    "                   WHERE plink.pid=blob.rid AND c.rid=plink.cid"
+    "                     AND mc.uuid=c.uuid AND NOT mc.isfile"
+    "                     AND mc.githash IS NOT NULL)"
+  );
+  gitmirror_find_lost(&q);
+  for(;;){
+    db_multi_exec(
+      "DELETE FROM lostnew;"
+      "INSERT INTO lostnew SELECT uuid FROM mirror.mmark"
+      " WHERE NOT isfile AND githash IN losthash;"
+      "INSERT OR IGNORE INTO lostckin SELECT uuid FROM lostnew;"
+      "DELETE FROM mirror.mmark WHERE NOT isfile AND githash IN losthash;"
+      "DELETE FROM losthash;"
+    );
+    if( !db_exists("SELECT 1 FROM lostnew") ) break;
+    db_prepare(&q,
+      "SELECT DISTINCT m.githash"
+      "  FROM lostnew, blob c, plink, blob p, mirror.mmark m"
+      " WHERE c.uuid=lostnew.uuid AND plink.cid=c.rid AND p.rid=plink.pid"
+      "   AND m.uuid=p.uuid AND NOT m.isfile AND m.githash IS NOT NULL"
+    );
+    gitmirror_find_lost(&q);
+  }
+  nLost = db_int(0, "SELECT count(*) FROM lostckin");
+  if( nLost==0 ) return;
+  db_prepare(&q,
+    "SELECT DISTINCT m.githash"
+    "  FROM lostckin, files_of_checkin(lostckin.uuid) f, mirror.mmark m"
+    " WHERE m.uuid=f.uuid AND m.isfile AND m.githash IS NOT NULL"
+  );
+  gitmirror_find_lost(&q);
+  db_multi_exec(
+    "DELETE FROM mirror.mmark WHERE isfile AND githash IN losthash;"
+  );
+  gitmirror_message(VERB_NORMAL,
+     "%d check-ins whose commits git doesn't have are exported again\n",
+     nLost);
+}
+
+/*
+** Fill the temporary table NEWREF with every ref the export writes
+** (branch refs, leaf refs and tags) and the Git hash each should point
+** to.  Only check-ins already in the mirror count, so before
+** "git fast-import" runs NEWREF has the refs as if nothing new were
+** exported.  BRANCHTIP gets the check-ins the branch refs point to.
+** If bReport is true, report each tag skipped because another tag
+** already has its Git name.
+*/
+static void gitmirror_compute_refs(int bReport){
+  Stmt q;
+  db_multi_exec(
+    "DROP TABLE IF EXISTS temp.newref;"
+    "DROP TABLE IF EXISTS temp.branchtip;"
+    "CREATE TEMP TABLE newref(name TEXT PRIMARY KEY, githash TEXT);"
+    "CREATE TEMP TABLE branchtip(rid INTEGER PRIMARY KEY);"
+  );
+
+  /* The ref of every branch points to the newest check-in of the
+  ** branch, or of two with the same time, to the one with the greater
+  ** hash.  A tag can move an exported check-in to another branch, so
+  ** every branch is included, whatever the time of its check-ins. */
+  db_prepare(&q,
+    "SELECT name, githash, rid FROM ("
+    " SELECT"
+    "  tagxref.value AS name,"
+    "  mmark.githash AS githash,"
+    "  tagxref.rid AS rid,"
+    "  row_number() OVER (PARTITION BY tagxref.value"
+    "                     ORDER BY event.mtime DESC, blob.uuid DESC) AS n"
+    "  FROM tagxref, tag, event, blob, mirror.mmark"
+    "  WHERE tagxref.tagid=tag.tagid"
+    "  AND tagxref.tagtype>0"
+    "  AND tag.tagname='branch'"
+    "  AND event.objid=tagxref.rid"
+    "  AND blob.rid=tagxref.rid"
+    "  AND mmark.uuid=blob.uuid AND NOT mmark.isfile"
+    "  AND mmark.githash IS NOT NULL"
+    ") WHERE n=1"
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    char *zBrname = gitmirror_branch_name(db_column_text(&q,0));
+    const char *zObj = db_column_text(&q,1);
+    db_multi_exec("REPLACE INTO newref VALUES('refs/heads/%q',%Q)",
+                  zBrname, zObj);
+    db_multi_exec("INSERT OR IGNORE INTO branchtip VALUES(%d)",
+                  db_column_int(&q,2));
+    fossil_free(zBrname);
+  }
+  db_finalize(&q);
+
+  /* Git keeps only the commits that a ref leads to.  Every check-in
+  ** that has no children in the mirror, and that a branch ref doesn't
+  ** point to, has a ref under refs/heads/leaves/: the other leaves of a
+  ** forked branch, and check-ins with no branch tag. */
+  db_multi_exec(
+    "REPLACE INTO newref"
+    " SELECT 'refs/heads/leaves/'||blob.uuid, mmark.githash"
+    "  FROM event e, blob, mirror.mmark"
+    " WHERE e.type='ci' AND blob.rid=e.objid"
+    "   AND mmark.uuid=blob.uuid AND NOT mmark.isfile"
+    "   AND mmark.githash IS NOT NULL"
+    "   AND e.objid NOT IN branchtip"
+    "   AND NOT EXISTS(SELECT 1 FROM plink, blob c, mirror.mmark m"
+    "                   WHERE plink.pid=e.objid AND c.rid=plink.cid"
+    "                     AND m.uuid=c.uuid AND NOT m.isfile"
+    "                     AND m.githash IS NOT NULL)"
+  );
+
+  /* A Fossil tag "sym-NAME" in force on an exported check-in becomes the
+  ** lightweight Git tag refs/tags/NAME.  Git allows a tag on only one
+  ** commit, so a tag in force on several check-ins goes on the newest,
+  ** or on the one with the greater hash if two have the same time.
+  ** Choose tags by what is in force now, not by when they were made, so
+  ** that an older-dated tag arriving by sync is exported too.  If two
+  ** Fossil tags sanitize to the same Git name, the first in name order
+  ** gets it. */
+  db_prepare(&q,
+    "SELECT substr(tag.tagname,5), x.githash FROM ("
+    "  SELECT tagxref.tagid AS tagid, mmark.githash AS githash,"
+    "    row_number() OVER (PARTITION BY tagxref.tagid"
+    "                       ORDER BY event.mtime DESC, blob.uuid DESC) AS n"
+    "    FROM tagxref, blob, event, mirror.mmark"
+    "   WHERE tagxref.tagtype=1 AND blob.rid=tagxref.rid"
+    "     AND event.objid=tagxref.rid"
+    "     AND mmark.uuid=blob.uuid AND NOT mmark.isfile"
+    "     AND mmark.githash IS NOT NULL"
+    ") AS x, tag"
+    " WHERE x.n=1 AND tag.tagid=x.tagid AND tag.tagname GLOB 'sym-*'"
+    " ORDER BY tag.tagname"
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    char *zTag = fossil_strdup(db_column_text(&q,0));
+    gitmirror_sanitize_name(zTag);
+    if( zTag[0]==0 ){
+      /* Nothing left of the name after sanitizing */
+    }else if( db_exists("SELECT 1 FROM newref WHERE name='refs/tags/%q'",
+                        zTag) ){
+      if( bReport ){
+        gitmirror_message(VERB_NORMAL,
+            "tag \"%s\" not exported: another tag has the Git name"
+            " \"%s\"\n", db_column_text(&q,0), zTag);
+      }
+    }else{
+      db_multi_exec("INSERT INTO newref VALUES('refs/tags/%q',%Q)",
+                    zTag, db_column_text(&q,1));
+    }
+    fossil_free(zTag);
+  }
+  db_finalize(&q);
+}
+
+/*
+** Return true if NEWREF differs from MREF, the refs the last export
+** wrote: there is a ref to add or move, or a leaf or tag ref to delete.
+*/
+static int gitmirror_refs_changed(void){
+  return db_exists(
+      "SELECT 1 FROM newref"
+      " WHERE NOT EXISTS(SELECT 1 FROM mirror.mref"
+      "                   WHERE mref.name=newref.name"
+      "                     AND mref.githash=newref.githash)")
+   || db_exists(
+      "SELECT 1 FROM mirror.mref"
+      " WHERE (name GLOB 'refs/heads/leaves/*' OR name GLOB 'refs/tags/*')"
+      "   AND name NOT IN (SELECT name FROM newref)");
+}
+
+/*
 ** Implementation of the "fossil git export" command.
 */
 void gitmirror_export_command(void){
@@ -1398,6 +1769,8 @@ void gitmirror_export_command(void){
   FILE *pMarks;                   /* Git mark files */
   Stmt q;                         /* Queries */
   char zLine[200];                /* One line of a mark file */
+  char zRefLine[4100];            /* One line of "git for-each-ref" */
+  int bOldMirror;                 /* An export has written commits here */
 
   zDebug = find_option("debug",0,1);
   db_find_and_open_repository(0, 0);
@@ -1419,6 +1792,7 @@ void gitmirror_export_command(void){
   if( g.argc==4 ){
     Blob mirror;
     file_canonical_name(g.argv[3], &mirror, 0);
+    gitmirror_check_bare(blob_str(&mirror));
     db_set("last-git-export-repo", blob_str(&mirror), 0);
     blob_reset(&mirror);
   }
@@ -1427,6 +1801,7 @@ void gitmirror_export_command(void){
     if( bIfExists ) return;
     fossil_fatal("no Git repository specified");
   }
+  if( g.argc==3 ) gitmirror_check_bare(zMirror);
 
   if( zMainBr ){
     z = fossil_strdup(zMainBr);
@@ -1470,6 +1845,14 @@ void gitmirror_export_command(void){
     "  githash TEXT,\n"
     "  UNIQUE(uuid,isfile)\n"
     ");"
+    "CREATE TABLE IF NOT EXISTS mirror.mbranch(\n"
+    "  branch TEXT PRIMARY KEY,\n"
+    "  gitname TEXT UNIQUE\n"
+    ") WITHOUT ROWID;"
+    "CREATE TABLE IF NOT EXISTS mirror.mref(\n"
+    "  name TEXT PRIMARY KEY,\n"
+    "  githash TEXT\n"
+    ") WITHOUT ROWID;"
   );
   if( !db_table_has_column("mirror","mmark","isfile") ){
     db_multi_exec(
@@ -1519,12 +1902,24 @@ void gitmirror_export_command(void){
   }
 
 
+  /* If no export has written a commit here yet, any refs in the Git
+  ** repository are its own. */
+  bOldMirror = db_exists("SELECT 1 FROM mirror.mmark WHERE NOT isfile");
+
   /* See if there is any work to be done.  Exit early if not, before starting
-  ** the "git fast-import" command. */
+  ** the "git fast-import" command.  There is work if a check-in isn't in
+  ** the mirror yet, or if the refs would change.  Compare the refs
+  ** themselves and not tag times, because a sync can bring a tag dated
+  ** before the last export. */
+  gitmirror_compute_refs(0);
   if( !bForce
-   && !db_exists("SELECT 1 FROM event WHERE type IN ('ci','t')"
-                 " AND mtime>coalesce((SELECT value FROM mconfig"
-                                        " WHERE key='start'),0.0)")
+   && !gitmirror_refs_changed()
+   && !db_exists("SELECT 1 FROM event, blob"
+                 " WHERE type='ci' AND blob.rid=event.objid"
+                 " AND blob.uuid NOT IN (SELECT uuid FROM mirror.mmark"
+                                       " WHERE NOT isfile)"
+                 " AND NOT EXISTS (SELECT 1 FROM private"
+                                 " WHERE rid=blob.rid)")
   ){
     gitmirror_message(VERB_NORMAL, "no changes\n");
     db_commit_transaction();
@@ -1536,6 +1931,8 @@ void gitmirror_export_command(void){
   if( rc ) fossil_fatal("cannot change the working directory to \"%s\"",
                         zMirror);
 
+  if( !zDebug ) gitmirror_resend_lost();
+
   /* Start up the git fast-import command */
   if( zDebug ){
     if( fossil_strcmp(zDebug,"stdout")==0 ){
@@ -1545,7 +1942,11 @@ void gitmirror_export_command(void){
       if( xCmd==0 ) fossil_fatal("cannot open file \"%s\" for writing", zDebug);
     }
   }else{
-    zCmd = mprintf("git fast-import"
+    /* The newest check-in of a branch with two leaves can be on the
+    ** other leaf, and its commit is then not a descendant of the commit
+    ** the branch ref points to.  git fast-import moves the ref to such
+    ** a commit only with --force, and otherwise exits with a failure. */
+    zCmd = mprintf("git fast-import --force"
               " --export-marks=.mirror_state/marks.txt"
               " --quiet --done");
     gitmirror_message(VERB_NORMAL, "%s\n", zCmd);
@@ -1560,14 +1961,17 @@ void gitmirror_export_command(void){
     fossil_free(zCmd);
   }
 
-  /* Run the export */
+  /* Run the export.  A sync can bring a check-in that is older than
+  ** the newest check-in in the mirror, so the check-ins to export are
+  ** all those that the mirror doesn't have, whatever their time.
+  ** GITMIRROR_SKIP has the check-ins that this export can't send. */
   rEnd = 0.0;
   db_multi_exec(
+    "CREATE TEMP TABLE gitmirror_skip(rid INTEGER PRIMARY KEY);\n"
     "CREATE TEMP TABLE tomirror(objid,mtime,uuid);\n"
     "INSERT INTO tomirror "
     "SELECT objid, mtime, blob.uuid FROM event, blob\n"
     " WHERE type='ci'"
-    "   AND mtime>coalesce((SELECT value FROM mconfig WHERE key='start'),0.0)"
     "   AND blob.rid=event.objid"
     "   AND blob.uuid NOT IN (SELECT uuid FROM mirror.mmark WHERE NOT isfile)"
     "   AND NOT EXISTS (SELECT 1 FROM private WHERE rid=blob.rid);"
@@ -1587,7 +1991,7 @@ void gitmirror_export_command(void){
     const char *zUuid = db_column_text(&q, 2);
     if( rMTime>rEnd ) rEnd = rMTime;
     rc = gitmirror_send_checkin(xCmd, rid, zUuid, &nLimit);
-    if( rc ) break;
+    if( rc ) continue;
     gitmirror_message(VERB_NORMAL,"%d/%d      \r", nTotal-nLimit, nTotal);
     fflush(stdout);
   }
@@ -1595,8 +1999,8 @@ void gitmirror_export_command(void){
   fprintf(xCmd, "done\n");
   if( zDebug ){
     if( xCmd!=stdout ) fclose(xCmd);
-  }else{
-    pclose(xCmd);
+  }else if( pclose(xCmd) ){
+    fossil_fatal("git fast-import failed");
   }
   gitmirror_message(VERB_NORMAL, "%d check-ins added to the %s\n",
                     nTotal-nLimit, zMirror);
@@ -1631,66 +2035,85 @@ void gitmirror_export_command(void){
     "CREATE INDEX IF NOT EXISTS mirror.mmarkx1 ON mmark(githash);"
   );
 
-  /* Do any tags that have been created since the start time */
-  db_prepare(&q,
-    "SELECT substr(tagname,5), githash"
-    "  FROM (SELECT tagxref.tagid AS xtagid, tagname, rid, max(mtime) AS mtime"
-    "          FROM tagxref JOIN tag ON tag.tagid=tagxref.tagid"
-    "         WHERE tag.tagname GLOB 'sym-*'"
-    "           AND tagxref.tagtype=1"
-    "           AND tagxref.mtime > coalesce((SELECT value FROM mconfig"
-                                        " WHERE key='start'),0.0)"
-    "         GROUP BY tagxref.tagid) AS tx"
-    "       JOIN blob ON tx.rid=blob.rid"
-    "       JOIN mmark ON mmark.uuid=blob.uuid;"
-  );
-  while( db_step(&q)==SQLITE_ROW ){
-    char *zTagname = fossil_strdup(db_column_text(&q,0));
-    const char *zObj = db_column_text(&q,1);
-    char *zTagCmd;
-    gitmirror_sanitize_name(zTagname);
-    zTagCmd = mprintf("git tag -f %$ %$", zTagname, zObj);
-    fossil_free(zTagname);
-    gitmirror_message(VERB_NORMAL, "%s\n", zTagCmd);
-    fossil_system(zTagCmd);
-    fossil_free(zTagCmd);
-  }
-  db_finalize(&q);
+  /* The refs to write, now that the new commits have Git hashes */
+  gitmirror_compute_refs(1);
 
-  /* Update all references that might have changed since the start time */
-  db_prepare(&q,
-    "SELECT"
-    " tagxref.value AS name,"
-    " max(event.mtime) AS mtime,"
-    " mmark.githash AS gitckin"
-    " FROM tagxref, tag, event, blob, mmark"
-    " WHERE tagxref.tagid=tag.tagid"
-    " AND tagxref.tagtype>0"
-    " AND tag.tagname='branch'"
-    " AND event.objid=tagxref.rid"
-    " AND event.mtime > coalesce((SELECT value FROM mconfig"
-                                  " WHERE key='start'),0.0)"
-    " AND blob.rid=tagxref.rid"
-    " AND mmark.uuid=blob.uuid"
-    " GROUP BY 1"
-  );
-  while( db_step(&q)==SQLITE_ROW ){
-    char *zBrname = fossil_strdup(db_column_text(&q,0));
-    const char *zObj = db_column_text(&q,2);
-    char *zRefCmd;
-    if( fossil_strcmp(zBrname,"trunk")==0 ){
-      fossil_free(zBrname);
-      zBrname = fossil_strdup(gitmirror_mainbranch);
-    }else{
-      gitmirror_sanitize_name(zBrname);
+  /* Read the refs the mirror has now under refs/heads/ and refs/tags/.
+  ** A mirror made before the MREF table existed has refs that the export
+  ** wrote but never recorded, so the first export with the table records
+  ** every branch, leaf and tag ref it finds.  From then on the export
+  ** owns refs/tags/ in the mirror.  If no export had written a commit
+  ** yet, the tags are the Git repository's own: don't record them, so
+  ** that they are never deleted. */
+  db_multi_exec("CREATE TEMP TABLE oldref(name TEXT PRIMARY KEY)");
+  xCmd = popen("git for-each-ref refs/heads/ refs/tags/", "r");
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git for-each-ref\" command");
+  }
+  while( fgets(zRefLine, sizeof(zRefLine), xCmd) ){
+    char *zRef = strchr(zRefLine, '\t');
+    if( zRef==0 ) continue;
+    zRef++;
+    if( strchr(zRef, '\n')==0 ){
+      fossil_fatal("git for-each-ref gave a ref name too long to read");
     }
-    zRefCmd = mprintf("git update-ref \"refs/heads/%s\" %$", zBrname, zObj);
-    fossil_free(zBrname);
-    gitmirror_message(VERB_NORMAL, "%s\n", zRefCmd);
-    fossil_system(zRefCmd);
-    fossil_free(zRefCmd);
+    zRef[strcspn(zRef, "\r\n")] = 0;
+    db_multi_exec("INSERT OR IGNORE INTO oldref VALUES(%Q)", zRef);
+  }
+  if( pclose(xCmd) ){
+    fossil_fatal("git for-each-ref failed");
+  }
+  if( bOldMirror && !db_exists("SELECT 1 FROM mirror.mref") ){
+    db_multi_exec("INSERT OR IGNORE INTO mirror.mref(name)"
+                  " SELECT name FROM oldref");
+  }
+
+  /* Delete a leaf ref, or a tag ref that the export wrote, once the
+  ** export stops writing it.  That happens to a leaf ref when its
+  ** check-in gets a child or a branch ref, and to a tag ref when the
+  ** Fossil tag is cancelled.  Never delete a branch ref. */
+  db_multi_exec(
+    "CREATE TEMP TABLE delref(name TEXT PRIMARY KEY);"
+    "INSERT INTO delref SELECT name FROM oldref"
+    " WHERE name NOT IN (SELECT name FROM newref)"
+    "   AND (name GLOB 'refs/heads/leaves/*'"
+    "        OR (name GLOB 'refs/tags/*'"
+    "            AND name IN (SELECT name FROM mirror.mref)));"
+  );
+
+  /* One "git update-ref" sets all the refs, in one transaction: branch
+  ** refs, leaf refs and tags.  If any of them fails the export stops,
+  ** and the next export tries them all again. */
+  gitmirror_message(VERB_NORMAL, "git update-ref --stdin\n");
+#ifdef _WIN32
+  xCmd = popen("git update-ref --stdin", "wb");
+#else
+  xCmd = popen("git update-ref --stdin", "w");
+#endif
+  if( xCmd==0 ){
+    fossil_fatal("cannot start the \"git update-ref\" command");
+  }
+  db_prepare(&q, "SELECT name, githash FROM newref");
+  while( db_step(&q)==SQLITE_ROW ){
+    fprintf(xCmd, "update %s %s\n",
+            db_column_text(&q,0), db_column_text(&q,1));
   }
   db_finalize(&q);
+  db_prepare(&q, "SELECT name FROM delref");
+  while( db_step(&q)==SQLITE_ROW ){
+    gitmirror_message(VERB_EXTRA, "delete %s\n", db_column_text(&q,0));
+    fprintf(xCmd, "delete %s\n", db_column_text(&q,0));
+  }
+  db_finalize(&q);
+  if( pclose(xCmd) ){
+    fossil_fatal("git update-ref failed");
+  }
+  db_multi_exec(
+    "DELETE FROM mirror.mref WHERE name IN delref;"
+    "DELETE FROM mirror.mref WHERE githash IS NULL"
+    "   AND name NOT IN (SELECT name FROM oldref);"
+    "REPLACE INTO mirror.mref(name,githash) SELECT name, githash FROM newref;"
+  );
 
   /* Update the start time */
   if( rEnd>0.0 ){
@@ -1814,10 +2237,10 @@ void gitmirror_status_command(void){
     fossil_free(z);
   }
   n = db_int(0,
-    "SELECT count(*) FROM event"
-    " WHERE type='ci'"
-    "   AND mtime>coalesce((SELECT value FROM mconfig"
-                          "  WHERE key='start'),0.0)"
+    "SELECT count(*) FROM event, blob"
+    " WHERE type='ci' AND blob.rid=event.objid"
+    "   AND blob.uuid NOT IN (SELECT uuid FROM mmark WHERE NOT isfile)"
+    "   AND NOT EXISTS (SELECT 1 FROM private WHERE rid=blob.rid)"
   );
   z = db_text("master", "SELECT value FROM mconfig WHERE key='mainbranch'");
   fossil_print("Main-Branch: %s\n",z);

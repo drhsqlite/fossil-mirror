@@ -820,8 +820,12 @@ GitHub’s new default: your Fossil repo’s “trunk” branch becomes “maste
 when [mirroring to GitHub][mirgh] unless you give the `--mainbranch`
 option.
 
-We do not know what happens on subsequent exports if you later rename
-this branch on the GitHub side.
+If you later rename this branch on the GitHub side, the next export that
+has something to push creates “`master`” there again. The push also tries
+to delete the renamed branch. Git won’t delete a repository’s default
+branch, so the export fails. Tell Fossil the new name as well: run
+`fossil git export --mainbranch NAME` once, and later exports use it. The
+old “`master`” branch stays in the mirror and on GitHub.
 
 [mbgh]:  https://github.com/github/renaming
 [mirgh]: ./mirrortogithub.md

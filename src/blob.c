@@ -1272,7 +1272,8 @@ sqlite3_int64 blob_read_from_file(
   if( size<0 ){
     fossil_fatal("no such file: %s", zFilename);
   }
-  if( size==0 ){
+  /* A directory has no content, though some systems let it be read */
+  if( size==0 || file_isdir(zFilename, eFType)==1 ){
     return 0;
   }
   blob_resize(pBlob, size);
