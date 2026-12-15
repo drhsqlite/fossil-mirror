@@ -1,32 +1,44 @@
-# The lossy Git data model, and Fossil comparisons
+# The lossy Git data model compared to Fossil
 
-[Git](https://git-scm.com/) is designed to lose history in ways that
-[Fossil](https://fossil-scm.org/) does not, in most cases. This document is
-background for Fossil developers, and for anyone who keeps a Git mirror of a
-Fossil repository. We found 20 data loss modes, of which Fossil shares 5.
-It also shows where Git designed-in lossiness affects a Git repo written
-by `fossil git export`, and where attempts Fossil makes to mitigate these.
+Dan Shearer  
+December 2026
 
-## How each system decides what to keep
+Fossil aims precisely record versions of data so it can be completely
+constructed by whatever kinds of computers are used many human generations from
+today. Git has different aims.
+
+This is why [Git](https://git-scm.com/) is designed to lose history in ways
+that [Fossil](https://fossil-scm.org/) generally does not. This document
+identifies 20 data loss modes, of which Fossil shares 5. Moreover, Git records
+information in a commit that Fossil considers irrelevant, for example "author
+timezone" is a temporary and changable property a user chooses.
+
+Git's intentional lossiness affects how `fossil git export` is implemented.
+This documents discusses where Fossil attempts to mitigate these losses without
+compromising Fossil principles.
+
+## Principles of operation: what is recorded
 
 **Fossil** keeps every check-in. Artifacts are only ever added to a
-repository, and the only ways to remove one are `fossil purge`,
+repository, removable by the rare commands of last resort; `fossil purge`,
 `fossil scrub --private` and shunning. A branch is a tag, `branch=NAME`, on
-each of its check-ins, and the tag propagates to their descendants. A *leaf*
+each of its check-ins, and the tag propagates to commit descendants. A *leaf*
 is "a check-in with no children in the same branch"
 (`www/branching.wiki`). A branch can have any number of leaves, and a
 check-in doesn't have to belong to a branch at all.
 
-**Git** lets you edit history with rebase, amend, reset and branch deletion.
-The commits you replace stay in the repository until Git deletes them, and
-*reachability* decides when that is. A branch is a ref pointing at one
-commit, and Git keeps an object if it can be reached from:
+**Git** lets you edit history with the recommended and regularl-used command
+`git rebase`, also with `amend`, `reset` and branch deletion. Git has deletion
+criteria and expiry dates for commits the user has replaced deliberately or by
+accident, and Git uses the concept of *tree reachability* to decides when to
+delete. A branch is a ref pointing at one commit. Git will not delete an object
+if it can be reached from:
 
 * a branch, tag or remote-tracking branch
 * anything else under `refs/`
 * the index
-* a *reflog*, the log of the commits a branch or `HEAD` has pointed to, until
-  its entries expire
+* a *reflog*, the log of the commits a branch or `HEAD` has pointed to, with
+  expiry dates
 
 Everything else is unreachable. So Git keeps a commit if a ref points to it,
 or if it keeps any of the commit's descendants, on any branch. After a
@@ -35,9 +47,8 @@ some other ref points to them.
 
 ## What Git deletes after a set time
 
-`git gc` and `git maintenance` delete everything in this table once it's old
-enough. Fossil doesn't garbage-collect history, so none of the rows apply to
-it.
+`git gc` and `git maintenance` delete everything in the following table once
+it's old enough. Fossil has no deletion policy, so none of it applies.
 
 | What | Git default | Git source | Fossil |
 | --- | --- | --- | --- |
@@ -58,11 +69,11 @@ per-worktree refs, and the state of any rebase or merge in progress. If you
 delete the worktree's folder by hand, Git prunes this directory, reflog
 included, after 3 months.
 
-These sometimes combine. For instance, you can recover a commit that a
-rebase replaced for about 30 + 15 days, which is when its reflog entry
+Git's deletion rules sometimes combine. For instance, you can recover a commit
+replaced by a rebase for about 30 + 15 days. After that its reflog entry
 expires, then `git gc` prunes it.
 
-These commands delete unreachable objects:
+The following commands delete unreachable objects:
 
 * `git gc`, which you can run by hand and which Git also runs for you. The
   [git-gc documentation](https://git-scm.com/docs/git-gc) says: "When common
@@ -73,7 +84,7 @@ These commands delete unreachable objects:
 * `git prune`, which deletes them straight away, however new they are.
 * `git repack -ad`, which does the same unless you add `--keep-unreachable`.
 
-## What Git commands lose
+## How Git loses data
 
 Each command below either loses data when it runs or makes objects
 unreachable so that `git gc` deletes them later.
@@ -90,10 +101,11 @@ unreachable so that `git gc` deletes them later.
 | Clone and push | Git doesn't send reflogs, stashes, rerere data or unreachable objects, and `--depth` omits old history | by design | A clone copies every artifact that isn't private or shunned; [details](./backup.md) |
 | Uncommitted work | `reset --hard`, `restore` and `clean -f` overwrite or delete it, and running `git add` again makes the earlier staged blob unreachable | by design | Revertable with `fossil undo` |
 
-## What Git doesn't record
+## Data Git does not record
 
-Fossil records the first three rows and Git doesn't. Neither system records
-the last three.
+Fossil records the first three rows and Git doesn't. Neither Git nor Fossil
+records the last three rows, which are included because they seem the sort of
+thing that might logically be kept.
 
 | Information | Git | Fossil | Reference |
 | --- | --- | --- | --- |
@@ -104,15 +116,36 @@ the last three.
 | Timestamps and permissions | Doesn't store mtimes, and stores only the executable bit and symlinks | The same: `x` and `l` only. `update --setmtime` sets each file's time to that of its last check-in | [docs](./fileformat.wiki), [source](../src/update.c) |
 | Merge conflict resolution | Stores only the final result | Stores only the final result, but `fossil commit` refuses unresolved conflict markers unless you give `--allow-conflict` | [source](../src/checkin.c) |
 
-A card is a line in a Fossil manifest. An F card records a file and, if the
-file was renamed, its old name. A P card records the parents, merges
-included. A Q card records a cherry-pick or a backout, and a T card records a
-tag, which is how Fossil stores a branch name.
+Background: A card is a line in a Fossil manifest. An F card records a file
+and, if the file was renamed, its old name. A P card records the parents,
+merges included, and a T card records a tag, which is how Fossil stores a
+branch name. See [wiki page on Fossil data design details XXXXXX].
 
-## What Fossil doesn't keep
+## Git records ephemeral data
 
-Not everything in a Fossil repository is an artifact, and some artifacts can
-be removed.
+Think of "ephemeral" in the context of many decades from now, which is the
+Fossil world view.
+
+A Git commit has four fields a Fossil check-in leaves out, which presents a
+mapping problem when Fossil is importing and exporting. Git needs the first two
+because it rewrites commits causing churn in the Git DAG. The other two are
+changeable user interface items - an arbitary hint on how to display a time,
+and how a person spelled their name on one particular computer.
+
+| Git records | Why, and what goes wrong | Fossil |
+| --- | --- | --- |
+| Both author and a committer | Git rewrites commits. After a rebase, a cherry-pick or an amend, the commit still has its first author, and whoever ran the command is the committer. The second person is there to say who last rewrote the commit | One user. A check-in is never rewritten. A cherry-pick is a new check-in by the user who made it, with a Q card pointing at the original |
+| Two times | The author's time stays and the committer's time changes with each rewrite. `git log` shows the author's time, so a commit that was rebased today shows the date it was first written | One time, when the check-in was made |
+| A time zone with each time | An offset such as `-0700`, copied from the clock settings of the computer the commit was made on. A time zone says how to display a time, not when something happened. The offset is part of the commit's text, so it is part of the commit's hash | UTC. The time is converted for display |
+| A name and an email address | Free text from the configuration of each clone, so one person turns up under several spellings. Git has the `.mailmap` file to map them back to one | A login. The person's name and email address are stored once, as the contact information of the login |
+
+[Decisions in Fossil's Git export and import](./fossil-git-decisions.md)
+explains what `fossil import --git` does with each of these mapping issues.
+
+## Data Fossil doesn't keep
+
+Not everything in a Fossil repository is an artifact, and some rare artifacts
+can be removed.
 
 | What | Fossil behavior | Reference |
 | --- | --- | --- |
@@ -122,24 +155,29 @@ be removed.
 | Purged check-ins | `fossil purge` moves them to a graveyard, and `fossil purge obliterate` makes them unrecoverable | [source](../src/purge.c) |
 | Shunned artifacts | Removed when the repository is rebuilt, and refused in every later push or pull | [docs](./shunning.wiki) |
 
-[Unversioned](./unvers.wiki) files are in the repository and they sync, but Fossil stores
-them without history, for "ephemeral content such as builds or frequently
-changing web pages.". The Fossil repository stores
-its download page as unversioned content.
+[Unversioned](./unvers.wiki) files are in the repository and they sync, but
+Fossil stores them without history, for "ephemeral content such as builds or
+frequently changing web pages.". The Fossil repository stores its download page
+as unversioned content.
 
 ## Making Git keep more
 
-Git's ability to discard history is useful. You can publish a curated
-history, remove a leaked secret or an oversized file with ordinary commands,
-and keep the repository small. In Fossil, removing a secret or an oversized
-file takes shunning or `fossil purge`, and there's no rebase.
+Git's ability to discard history is useful, just not for long-term accurate
+storage. A Git user can publish a curated history, has ordinary everyday
+commands to remove a leaked secret or an oversized file, and can keep the
+repository small. In Fossil, removing a secret or an oversized file takes
+extra effort such as shunning or `fossil purge`, and the concept of rebase
+doesn't even arise.
 
 To make Git keep most of what it would otherwise expire, set
 `gc.reflogExpire`, `gc.reflogExpireUnreachable` and `gc.pruneExpire` to
 `never`, and set `core.logAllRefUpdates=always` so that tag changes are logged
 too. Deleting a branch still deletes its reflog.
 
-## What `fossil git export` does about Git's losses
+These actions still won't make a Git repo as faithful as the Fossil record, but
+they do reduce the differences between the two data models.
+
+## What `fossil git export` can do about Git lossiness
 
 `fossil git export` copies check-ins from a Fossil repository into a Git
 repository, where `git gc` deletes any commit that a ref doesn't reach. It
@@ -174,14 +212,4 @@ author.
   files that the export adds, and puts trunk and the commits of leaf refs
   back on their Fossil branches.
 
-A mirror made by Fossil 2.28 or earlier can be missing check-ins. [Fixing Git
-mirrors made by Fossil 2.28 or earlier](./fixing-fossil-exports-to-git.md)
-has the evidence from the GitHub mirrors of Fossil and SQLite, and the
-steps to complete a mirror.
 
-## Source Code Referenced
-
-The above was written based on these commits:
-
-* Git master as of [2026-11-16](https://github.com/git/git/commit/e1ec09b)
-* Fossil trunk as of [2026-12-05](/info/dafca28e84)

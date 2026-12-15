@@ -1,5 +1,5 @@
-C Further\sdetail\sadded\sto\sprevious;\senough\sthat\sI\sremoved\sa\sfew\ndigressions\sto\skeep\sthe\spresentation\scoherent.
-D 2026-12-14T16:25:40.481
+C Edited\sto\sreflect\sanother\smanual\swalkthrough\sof\sGit's\sdataloss\smodes,\sand\sconsidering\sthe\nrationale\sbehind\sdata\sFossil\somits\sfrom\scommits\scompared\sto\sGit.\sAlso\simproved\sreadability\nand\smade\smore\sconcise.
+D 2026-12-15T07:24:05.980
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -906,7 +906,7 @@ F www/fossil-from-msvc.wiki f73f0667b1f268e61e276007ad000c4205e740ba
 F www/fossil-git-decisions.md 4a422d0f0a2e734b790a5c2d45061cc2edd480718fe680ce8eb77563bffcb583
 F www/fossil-is-not-relational.md 896e86ebb3e2802d8f9e9650525f2586b7c987bfe58e574c19afac9302f17caf
 F www/fossil-v-git.wiki cc0cb04c00540ebbf1be206f98e43b28a80dbd9fe9cbaf7e9e08c0c3664e85f8
-F www/fossil-vs-git-lossy-data-model.md 93232b99cf81910f00368c102fa74019fef836cba1f552b3e656b454ad650244
+F www/fossil-vs-git-lossy-data-model.md a300dda51aa4673dbce001ca1ca74f9612f12fee414cd8e9a722eb65a0864733
 F www/fossil.eps dd303bdc475ef1aa3b1cfca07b5ed70397370394
 F www/fossil.gif 590c4da59ebd76b65da0c9ba610d661f1bcb0146
 F www/fossil2.eps fb372ab5154d581923bf0f4044644af259991872
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P ddfc290944bf62433fe3b270f18231fd1bec1f88bde6eeabaedfb1b0521f89b2
-R c1669b842bca2f3b22baf007916da670
-U wyoung
-Z 39ef5737bbf89ba61a3dab3a27875a66
+P 2dd4513347ec877784aa4ef370f4237c8450ff94b4cec4af7ba694361fcce52a
+R ae5e40b26a462a2b42674c43ff9736f3
+U danshearer
+Z 9f72a5bf7e1beedde366072d647abc02
 # Remove this line to create a well-formed Fossil manifest.
