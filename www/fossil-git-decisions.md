@@ -197,24 +197,25 @@ has no `branch` tag, not the first.
 Git's `master` on the main branch of the repository, usually trunk, and not on
 a branch called `master`.
 
-**19.** A Git commit has an author and a committer, and a Fossil check-in has
-one user. By default the check-in has the committer's identity and time, and
-the author is not kept; with `--use-author` it has the identity and time of the
-author, and the committer is not kept. The Fossil user is the login with
-contact information that is exactly the Git identity, `NAME <EMAIL>`. If there
-is no such login, the Fossil user is the email address.
-`--attribute "EMAIL USER"` says which login to use for an email address.
+**19.** A Git commit specifies both author and committer, while a Fossil check-in has
+a single username. By default Fossil keeps the committer's identity and time, and
+discards the author; with `--use-author` it keeps the author instead.
+The Fossil user is the login with
+contact information corresponding exactly to the Git identity, `NAME <EMAIL>`. If there
+is no such login, the Fossil user is the email address, and the name is not
+kept. The time of the check-in is in UTC. A Git time zone is an ephemeral user interface concept
+Fossil discards. `--attribute "EMAIL USER"` says which login to use for an email address.
 Fossil records this in the `fx_git` table, where later imports use it, and
-where `fossil git export` looks up the email address for that login.
+so `fossil git export` can map the email address to a login.
 
 **20.** Git doesn't record renames. `fossil import --git` records a rename, as
-`fossil mv` does, only where the stream has a rename command, and
-`git fast-export` writes those only when given `-M`, which finds renames
-by content similarity as `git log -M` does. Without `-M` a renamed file
+`fossil mv` does, only where the stream has a rename command, but these are only
+recorded by `git fast-export` with `-M`. `-M` deduces renames
+by content similarity the same way `git log -M` does. Without `-M` a renamed file
 shows up as one file deleted and another added, and Fossil's history of the
 file stops at the rename, so a one-off import should use
-`git fast-export --all -M`. A copy, which `-C` finds, becomes a new
-file, because Fossil has no record of copies.
+`git fast-export --all -M`. A Git file copy is deduced by `-C`, and it becomes a new
+file in Fossil because copies are not distinguished in Fossil.
 
 **21.** `fossil import --git` makes a Fossil tag from a Git lightweight tag,
 which is a ref with no tag object. That is the kind `fossil git export`
@@ -235,6 +236,18 @@ each mark with its Git hash, `fossil import --git --export-marks fossil.marks`
 writes the same marks with their Fossil hashes, and joining the two files on
 the mark gives the check-in of each commit. The marks files are also what an
 incremental import (`fossil import --git --incremental`) needs.
+
+The import doesn't keep Git signatures either. A Git signature signs the text
+of the Git commit or tag, and a Fossil check-in has different text, so the
+signature can't be checked against the check-in. `git fast-export` leaves the
+signature out of every signed commit unless you give it
+`--signed-commits=verbatim`, and `fossil import --git` stops at a stream that
+has one. `git fast-export` stops at a signed tag unless you give it
+`--signed-tags=strip`, which leaves the signature out, or
+`--signed-tags=verbatim`, which puts the signature in the comment of the
+Fossil tag. If the signatures matter to you, keep a copy of the Git
+repository, such as a `git bundle`, where `git verify-commit` and
+`git verify-tag` still work.
 
 ## Round-trips
 
