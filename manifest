@@ -1,5 +1,5 @@
-C Change\sthe\srecommended\sOpenSSL\sversion\sto\s3.5.1
-D 2026-12-16T07:52:42.338
+C Fix\s"fossil\sgdiff"\sso\sthat\sit\sonce\sagain\shonors\sthe\s"gdiff-command"\ssetting.\sSince\scheck-in\s[f3c2b9a29e540d11],\sgdiff_using_tk()\swas\scalled\sbefore\sany\sdatabase\swas\sopened,\sso\sthe\ssetting\swas\snever\sseen\sand\sthe\sTcl/Tk\sdiff\swas\salways\sused.
+D 2026-12-16T17:23:06.664
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -430,7 +430,7 @@ F src/descendants.c 4bb7fb447369984f041da4a5ec05c201383bde3a59d18c537293d520712a
 F src/diff.c 0e73597446742981449a1dd1a823e0036f876f2b33f44527c3e5b6d66b004e12
 F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
 F src/diff.tcl e3a2ec40d2652bb5048fa490d3ddb50d44a2e12bac8c55e93f0112a5b3207184
-F src/diffcmd.c de89310489017122ede51ebdd46800498f9e56afab55d0626d36ef6a9f3aa3ac
+F src/diffcmd.c 706404a938aaca0869a4e260b40b0a5239299d799e6bf70440404ed9f7495350
 F src/dispatch.c 7a218db23a627bcf68a4021aa819ae43829de522a2410b75982a79e79f4e7ef0
 F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
 F src/encode.c e7e28493c434f65998a683d5fbae1a50e484a72f3b6c0584128c06c9761bb436
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P d7577013056c88c32b3ad33bc49c99692bb38274f74863fd675c6a7058750289
-R d9da9612f8c01bdf1ec3fa585d2fb5ee
-U danield
-Z 9a47039496129dcb5f5cca10841ebb2f
+P 72d42ace8ea3be883f75931e0aa5dcd5b578f4f6b1f4d337a52dffd0c51b7a35
+R 96943344cdaa98250c66c181a9f6413e
+U mgagnon
+Z 17dd09028c8c1d08c69dbce59016c617
 # Remove this line to create a well-formed Fossil manifest.
