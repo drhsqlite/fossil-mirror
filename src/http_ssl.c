@@ -1033,7 +1033,7 @@ void test_tlsconfig_info(void){
     if( verbose ){
       fossil_print("\n"
          "  The version of the OpenSSL library being used\n"
-         "  by this instance of Fossil.  Version 3.0.0 or\n"
+         "  by this instance of Fossil.  Version 3.5.1 or\n"
          "  later is recommended.\n\n"
       );
     }
