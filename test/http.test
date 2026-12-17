@@ -19,7 +19,8 @@
 #
 # The HTTPS tests need openssl and a fossil built with TLS support.  The
 # tests that reset a connection, and the HTTPS tests that check what
-# fossil does with a reply, need python3 to run http-relay.py.
+# fossil does with a reply, need python3 to run http-relay.py.  Without
+# python3, http-python3-installed fails.
 #
 
 require_no_open_checkout
@@ -44,10 +45,34 @@ foreach var {SSL_CERT_FILE SSL_CERT_DIR} {
 test_setup ""
 fossil test-th-eval {hasfeature ssl}
 set haveTls [expr {[normalize_result] eq "1" && [auto_execok openssl] ne ""}]
-set havePython [expr {[auto_execok python3] ne ""}]
+
+# Return the name of a Python 3 command that can run http-relay.py, or an
+# empty string if there is none.  Some systems only install Python with
+# its version in the name, such as python3.12.
+#
+proc http_python {} {
+  set versions [list]
+  foreach dir [split $::env(PATH) $::tcl_platform(pathSeparator)] {
+    foreach name [glob -nocomplain -tails -directory $dir python3.*] {
+      if {[regexp {^python3\.\d+$} $name]} {lappend versions $name}
+    }
+  }
+  foreach name [concat python3 [lsort -dictionary -decreasing $versions]] {
+    if {![catch {exec $name -I -c "import ssl"}]} {return $name}
+  }
+  return ""
+}
+set httpPython [http_python]
+set havePython [expr {$httpPython ne ""}]
 if {!$haveTls} {
   test_skip_part "the HTTPS tests: they need openssl and a fossil with TLS"
 }
+if {!$havePython} {
+  test_skip_part "the tests that use http-relay.py: they need python3 and\
+      its ssl module"
+}
+test_report http-python3-installed $havePython "" [list \
+    "Install Python 3 with its ssl module.  http-relay.py needs it."]
 set haveIpv6 [expr {![catch {close [socket -server list -myaddr ::1 0]}]}]
 set httpPids [list]
 set httpFossilServers [list]
@@ -99,7 +124,7 @@ proc http_listen_close {} {
 #
 proc http_relay {args} {
   set log relay-[getSeqNo].log
-  lappend ::httpPids {*}[exec python3 -I \
+  lappend ::httpPids {*}[exec $::httpPython -I \
       [file join $::testfiledir http-relay.py] {*}$args >& $log &]
   for {set i 0} {$i < 100} {incr i} {
     after 100

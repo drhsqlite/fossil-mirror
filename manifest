@@ -1,5 +1,5 @@
-C Fix\srobustness\sbugs\sin\sthe\stest\ssuite,\swhere\sdifferences\sin\sthe\senvironment\ncause\serratic\sresults.\sFix\ssome\sof\sthese\sby\sdetecting\sthe\sproblem\sand\sskipping\na\stest(s).\sUpdated\sdocs.
-D 2026-12-17T15:45:13.385
+C http.test\sneeds\shttp-relay.py\sto\sdo\sserver-side\stasks\sTcl\scannot.\nMake\sthe\stest\ssuite\spython\sdependency\smore\srobust\swith\sdetectoion\nand\strying\sharder\sto\sguess\sthe\sname\sof\sthe\sinstalled\spython.
+D 2026-12-17T15:48:58.969
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -614,7 +614,7 @@ F src/xsystem.c c8c87776fa160083216bd35c69292a6c3b58870e4c9f6ff1859426b99ea1c106
 F src/zip.c fc5b5c2714c937ecaae4fc2e915cd01f0bde284e543e203b921641ca33c9154d
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md ac86aecc2899bfc55ca5a5e67fe351773715e2d021e2ca7661f95232372230f3
+F test/README.md eed31bb21bc5a4636718dafb7cb7ca504f7102d0a7e223df2e3367d65a24aad2
 F test/addremove.test 3dfd55b98df3ecc3094782610ee8c3440a1b3e17677d8ef2a96146dd75be0c01
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
@@ -645,7 +645,7 @@ F test/glob.test 3b2fbff1bd6cc3693251cd4357b482f982620985e57fac614a0134628a2e720
 F test/graph-test-1.wiki 005464d7086c690588eee46e29f551145178c0eed085f5063f647b0d1231197e
 F test/graph-test-2.md 4dc6143ec96d321846ee7814d762c71d01d76336069074307241bf02ee93546f
 F test/http-relay.py 8d1d701bcb1eeeff7cc984b650458cc6d6990d8115ad8c2f28de581f64517b10
-F test/http.test 7b9b27d250bc56d508eab098b72e7a0c553b239f56fc30215ed011f50e9e7f3a
+F test/http.test 97511f95be712e0d443c07c3b1ea9dd64faae31fa9418dbe998077e8b968681d
 F test/import.test 9ef5099cba177aa4bbf4891d7b439fb815b637e89c54b72a4d73eb5b0532ca71
 F test/integrity.test ab4b6f2d7cdcc0a510c122eb6c3549d8300f408ba22bd4cff1bcffdbc26e4182
 F test/json.test de12eac3e1e27ff953962169c764831135953187306208816ea83bce6ce30dc9
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P afbb5a59b77707b22673499cd3bb19918aa2eace50f6c665b89f64d8f6e6729e
-R 4cd595f9e42f992c8477c54e49eb29d4
+P 11129176b73e221664f34183b02c05590cbb62e079760ee96b52f3eab47264c0
+R f48fd52f1dfff0fc831db927e5030a25
 U danshearer
-Z 09cf7cf66f639f956dc2e750697e5a97
+Z 0870e53843363a5c86181a795b05e32a
 # Remove this line to create a well-formed Fossil manifest.

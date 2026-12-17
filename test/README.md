@@ -89,6 +89,11 @@ A new test should only require adding another `.test` file.
 * Tcl 8.6 or later, we also test with Tcl 9.0 which is now common. `configure` finds `tclsh`, and `make test` fails if it finds none.
 * A writable temporary directory, from `TMPDIR`, `TEMP` or `TMP`, falling back to `/tmp`. All writes are made to the temporary directory, except with `-prot`
   which writes a session log to wherever it was started from.
+* Python 3 with its `ssl` module, for the tests in `http` that run
+  `http-relay.py`. The command can be `python3` or have its version in the
+  name, such as `python3.12`. Don't assume it's installed, whatever the
+  platform. If it's missing, the test `http-python3-installed` fails, and so
+  does `make test`.
 * `src/` which must be at the same level in the same directory as `test/`, reflecting the source tree layout. The tests (at least) `settings.test` and `settings-repo.test` need the source to do their job.
 
 Tests are skipped when their requirements are missing:
@@ -98,7 +103,6 @@ Tests are skipped when their requirements are missing:
 | a TCP connection over the loopback interface | `http`, `unversioned`, the HTTP tests in `sync`, and the HTTP clone in `powerloss` |
 | `-assurance ci` or `stress` | `powerloss` |
 | `openssl` and a Fossil built with TLS support | the HTTPS tests in `http` |
-| `python3` | the tests in `http` that run `http-relay.py` |
 | a system that resolves `localhost.`, with the dot | the trailing dot tests in `http` |
 | a C compiler (`cc`, or `CC`), `LD_PRELOAD`, `tools/powerloss/powerloss.c` from the source tree, and a Fossil that isn't statically linked | `powerloss` |
 | a Unix shell | `ssh`, `xfer-client`, and the no-reply and merge-tool tests in `sync` and `regress` |
