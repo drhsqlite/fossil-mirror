@@ -35,6 +35,10 @@ proc gitexport_commit {name args} {
       --date-override "2030-01-01 $time" {*}$args
 }
 
+# "fossil commit" and "fossil update" warn on standard error when a branch
+# has more than one leaf, which the "fossil" procedure counts as a
+# failure.  Calls that make a second leaf have -expectError.
+
 # git writes progress to standard error, which the "fossil" procedure
 # counts as a failure.
 #
@@ -223,7 +227,7 @@ gitexport_git git-mirror update-ref -d \
     refs/heads/leaves/[checkin_hash older]
 gitexport_git git-mirror reflog expire --expire=now --all
 gitexport_git git-mirror gc --quiet --prune=now
-gitexport_commit newest
+gitexport_commit newest -expectError
 gitexport_export git-mirror
 test git-export-lost-status {$CODE == 0}
 test_eq git-export-lost-reachable [gitexport_reachable] [gitexport_checkins]
@@ -964,8 +968,8 @@ exec git -C trip-0 fast-export --all --export-marks=[file normalize git.marks] \
 fossil_raw -seconds 60 import --git --export-marks fossil.marks \
     marks.fossil all.fi
 test git-export-marks-first {$CODE == 0}
-fossil update trunk
-gitexport_commit seven
+fossil update trunk -expectError
+gitexport_commit seven -expectError
 gitexport_export trip-0
 exec git -C trip-0 fast-export --all \
     --import-marks=[file normalize git.marks] \

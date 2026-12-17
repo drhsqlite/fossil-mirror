@@ -624,16 +624,17 @@ fossil_raw purge cat $purgeSecretFile -R s3.fossil
 test purge-scrub-private-graveyard-cat {$CODE == 1}
 
 # A public item in the graveyard that is stored as a delta from a private
-# one is kept and can still be read.  "fossil publish" leaves such deltas:
-# the older version of a file is stored as a delta from the newer, and
-# only the older is published.
+# one is kept and can still be read.  A repository can
+# have such a delta from an earlier version of fossil: version 1 of a file
+# is a delta from version 2, and only version 1 is published.
 fossil update secret
 set purgeSecret2 [purge_commit secret.txt "${purgeSecretText}one more\n" \
     purge-secret-2]
 set purgeSecretFile2 [checkin_file_hash $purgeSecret2 secret.txt]
 fossil update trunk
 file copy .rep.fossil s6.fossil
-fossil publish $purgeSecret -R s6.fossil
+fossil sql -R s6.fossil "DELETE FROM private WHERE rid IN
+    (SELECT rid FROM blob WHERE uuid IN ('$purgeSecret','$purgeSecretFile'))"
 test purge-scrub-publish {$CODE == 0}
 test purge-scrub-public-from-private {[purge_sql "SELECT count(*) FROM delta
     WHERE rid=(SELECT rid FROM blob WHERE uuid='$purgeSecretFile')
