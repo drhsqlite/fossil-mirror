@@ -57,6 +57,12 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+/* Only glibc has pread64().  Other C libraries have a 64-bit off_t. */
+#ifndef __GLIBC__
+# define pread64 pread
+# define off64_t off_t
+#endif
+
 #define MAXFD 4096       /* Size of azFdPath[].  Higher fds are not tracked */
 #define MAXFILE 64       /* Size of aFile[] */
 #define MAXPATH 4096     /* Size of a buffer for a file name */
@@ -79,6 +85,8 @@ static struct {
   FILE *pFile;                  /* The open FILE */
   char *zPath;                  /* Its path, from strdup() */
 } aFile[MAXFILE];
+
+static int bInFwrite;           /* True while fwrite() runs real_fwrite() */
 
 /*
 ** The C library's versions of the functions that this library replaces.
@@ -542,12 +550,15 @@ ssize_t pwrite64(int fd, const void *p, size_t n, off64_t off){
 /*
 ** Replaces write().  A write to a tracked file runs under the lock, and
 ** in kill mode it is a stop point.
+**
+** In some C libraries fwrite() calls this write().  The replacement for
+** fwrite() then has the lock and counts the stop point.
 */
 ssize_t write(int fd, const void *p, size_t n){
   const char *z = fd_path(fd);
   State s;
   ssize_t rc;
-  if( z==0 ) return real_write(fd, p, n);
+  if( z==0 || bInFwrite ) return real_write(fd, p, n);
   state_lock(&s);
   rc = real_write(fd, p, n);
   changed(&s, bKillMode, "write", z);
@@ -619,7 +630,9 @@ size_t fwrite(const void *p, size_t sz, size_t n, FILE *f){
   if( real_fwrite==0 ) real_fwrite = dlsym(RTLD_NEXT, "fwrite");
   if( zPath==0 ) return real_fwrite(p, sz, n, f);
   state_lock(&s);
+  bInFwrite = 1;
   rc = real_fwrite(p, sz, n, f);
+  bInFwrite = 0;
   changed(&s, bKillMode, "fwrite", zPath);
   return rc;
 }

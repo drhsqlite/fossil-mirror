@@ -1,5 +1,5 @@
-C Remove\s-specs\soption\sfrom\sTcl\slinker\sflags.\sIt\sis\spossible\sto\sbuild\sTcl\swith\n-specs=FILE,\swhich\stells\sgcc\sto\sread\sextra\ssettings\sfrom\sFILE.\sThat's\swhat\nFedora\sdoes,\sbut\sFILE\sis\sspecific\sto\sthe\sFedora\spackaging\stoolchain\sso\sit\nbreaks\sFossil.
-D 2026-12-17T15:24:29.472
+C Port\spowerloss.c\sto\sNetBSD,\sFreeBSD\sand\smusl\s(the\slibc\son\sAlpine\sand\sothers)\nby\scatering\sfor\ssmall\sdifferences\sin\sthe\s4\slibc's.\sStill\swon't\swork\son\smacOS\sor\s\nWindows.
+D 2026-12-17T15:32:58.394
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -807,8 +807,8 @@ F tools/man_page_command_list.tcl 8f7f2c0717cb7e2ddece0a92bd10809bb16a1d8c3aa8bf
 F tools/mkbuiltin.c 8752297a4a10324fab61542fd6e0a3163ce1ac00b093acd66ca86e089317321c
 F tools/mkindex.c ab9760d4ab795e9e04e1e730866320f9f9def3493fb1b84379c39cbf6463aba2
 F tools/mkversion.c 50e3be4716625ffea38d0f8248051de7372b78282744f33dde201bed5dd977cb
-F tools/powerloss/README-POWERLOSS.md d3635c5c8d0009802ca9ec47adc1081134d634714d8942331880e849072090c5
-F tools/powerloss/powerloss.c 83838c2ee7d4725323052c33de1a097e02759f16750a6cc7f03b8ec67eca629e
+F tools/powerloss/README-POWERLOSS.md 8db8228cb222621d27aef1e9384567077cc62cf763583f43880d2a2a2e683eb4
+F tools/powerloss/powerloss.c b71c98f3ced0420ae567e21daf420363f9c5f931bf17d3e5bd74ec5433c7d93c
 F tools/powerloss/powerloss.sh 4ce465cfa60f5c299ba6f83dcba038532831a2cfc8625d96691beec0f0c40dfa
 F tools/randomize-js-names.tcl f298b424ec278c1df2cd5333011b9cab77525ec21813e6160577810997f028b9
 F tools/skintxt2config.c b542d5e56db4aa69100e85061db820f6b1c9734cf292bda2d67445d364a5e154
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 8438ea9e08206081d11f0025670c85536c52d531ea8cb35efe27f3b207e67ad7
-R 0615a0e207033a875405d5a6937025c1
+P 6c4ecf2915d0b4bb8a5e78ba1cdd2a5774819370842b909edc4ddb66fb4276fc
+R bc1e46b6968bbdba730ed8fcc36b9e00
 U danshearer
-Z 535d3388fd874f77aebb347fa935da4e
+Z 0bb1b7b8af04940c540ebb8b5033c29f
 # Remove this line to create a well-formed Fossil manifest.
