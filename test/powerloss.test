@@ -58,7 +58,9 @@ if {$cc eq ""} {set cc cc}
 set shim [file join $workDir powerloss.so]
 if {[catch {exec {*}$cc -shared -fPIC -o $shim $shimSource} err] &&
     [catch {exec {*}$cc -shared -fPIC -o $shim $shimSource -ldl} err]} {
-  test_skip "$cc cannot build tools/powerloss/powerloss.c: $err"
+  protOut $err
+  test_skip "$cc cannot build tools/powerloss/powerloss.c:\
+[lindex [split $err \n] 0]"
 }
 
 # Runs fossil with ARGS in directory DIR, with the NAME=VALUE settings of

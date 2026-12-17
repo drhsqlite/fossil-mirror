@@ -36,13 +36,15 @@ Where `merge1` and `update` are names of test files, eg `test/update.test`.
 
 Options are:
 
-* `-quiet` prints only failures, skipped files and the summary. It writes
-  everything else to `fossil-test-PID.log` in the temporary directory, where
-  PID is the process ID of the run, and the summary gives the path. The log
-  has the output of every `fossil` command and the expected and actual values
-  of each known bug, so you don't have to run the tests again to see them.
+* `-quiet` prints one line for each test file, with its name and result, and
+  then the summary. `make test` uses it unless you add `-verbose`. Everything else goes to
+  `fossil-test-PID.log` in the temporary directory, where PID is the process
+  ID of the run, and the second line gives the path. The log has the output
+  of every `fossil` command, and the expected and actual values of each
+  failure and known bug, so you don't have to run the tests again to see
+  them. The summary gives the reason for each of the first 20 failures.
 * `-verbose` prints the output of every `fossil` command, and the expected and
-  actual values of each known bug.
+  actual values of each known bug. It turns `-quiet` off.
 * `-strict` counts the failure of a known bug as a failure.
 * `-halt` stops at the first failure.
 * `-keep` leaves the temporary repositories in place.
@@ -65,7 +67,7 @@ Options are:
   half a second of them. The Coverage table below says which files need
   which level.
 
- `make test TESTFLAGS="-quiet update"` passes options and names via `make`.
+ `make test TESTFLAGS="-strict update"` passes options and names via `make`.
 
 Assurance recipes:
 
@@ -83,6 +85,22 @@ higher `-assurance` level to run in full, and lists all known bugs reported as
 and known bugs do not change the exit status unless `-strict` is given.
 
 A new test should only require adding another `.test` file.
+
+## Package builds and CI
+
+`make test` runs as any user, including root, and doesn't need a network, a
+terminal or a home directory. It fails if any test fails, and the summary
+gives the reason for each of the first 20 failures.
+
+* Set `TMPDIR` to a directory that your build system keeps if you want the
+  log of a failed run. The directory must exist, otherwise the log goes to
+  another temporary directory.
+* Install Python 3, and `openssl` and `git` if you can. Without Python,
+  `make test` fails. Without the other two, it skips tests and says so.
+* Use `make test TESTFLAGS="-assurance ci"` for a more thorough run, which
+  needs a C compiler for `powerloss`.
+* Test an installed binary with
+  `tclsh test/tester.tcl /usr/bin/fossil -quiet`.
 
 ## Requirements
 
@@ -208,7 +226,7 @@ test_cleanup
 * Comment a procedure only if its name and arguments don't say what it does. Don't repeat the code in a comment.
 * Call your global variables what you like. `tester.tcl` removes them when your file ends, so two files can't collide. Don't set a variable that `tester.tcl` owns, such as `RESULT`, `CODE`, `testdir` or `fossilexe`.
 * If the file needs something the system might not have, call `test_skip` near the top so the summary shows it.
-* If part of the file runs for minutes at some `-assurance` level, call `test_long_running` just before that part. It prints a line even with `-quiet`, so a run that is busy doesn't look like one that has hung.
+* If part of the file runs for minutes at some `-assurance` level, call `test_long_running` just before that part. With `-quiet` it prints "(long-running)" after the file's name, so a run that is busy doesn't look like one that has hung.
 * `fossil ARGS` counts output on standard error as a failure and can't tell a crash from an error. If your test expects either, reads the output as bytes, gives `fossil` input or needs a time limit, use `fossil_raw ARGS`, which sets `CODE` to the exit status, `crash` or `timeout`. Don't call `exec $::fossilexe` yourself, unless the test has to leave `fossil` running in the background.
 * Read a file with `read_file` and write one with `write_file`.
 * If a test needs a program to stand in for a server, `ssh` or a merge tool, look in `standin/` before writing another script inside a Tcl string. `test_standin NAME DESTINATION` copies one into the test's directory.
@@ -249,7 +267,7 @@ If you suspect an output-change bug, use `-verbose` to print the output of every
 
 When a test finds a fault that is not yet fixed, add `knownBug` as the test's last argument, so that the suite still exits with status 0. A known bug that passes is reported as `OK (knownBug)?`. Don't forget to remove `knownBug` when you're sure the fault is fixed.
 
-If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` or `UNEXPECTED SUCCESS` line on every run, even with `-quiet`. With `-knownBug` you only see that line under `-strict`.
+If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` or `UNEXPECTED SUCCESS` line on every run, which `-quiet` writes to the log. With `-knownBug` you only see that line under `-strict`.
 
 A test marked `knownBug` should fail on every applicable system. If the fault only shows up in some environments, the test must set up the relevant environment. If Fossil really does behave differently on some system depending how the system is configured (for example decomposed pathnames on macOS, which vary depending whether the filesystem is HFS+ or APFS) the test must check the behavior. The test suite avoids operating system names by testing for behaviors instead, wherever possible. If a test needs something the system might not have, that becomes a requirement and you can use `test_skip` for.
 

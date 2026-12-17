@@ -70,6 +70,12 @@ foreach var {FOSSIL_USER LOGNAME USERNAME} {
 unset var
 set ::env(USER) fossiltest
 
+if {[catch {exec $fossilexe version} res]} {
+  puts stderr "cannot run $fossilexe: $res"
+  exit 1
+}
+unset res
+
 set dirty_ckout 1
 if {!$outside_fossil_repo} {
   set savedPwd [pwd]
@@ -84,12 +90,12 @@ if {!$outside_fossil_repo} {
 set argv [lrange $argv 1 end]
 
 foreach option {keep halt prot verbose quiet strict} {
-  set i [lsearch -exact $argv -$option]
-  set [string toupper $option] [expr {$i >= 0}]
-  if {$i >= 0} {
-    set argv [lreplace $argv $i $i]
-  }
+  set others [lsearch -all -inline -not -exact $argv -$option]
+  set [string toupper $option] [expr {[llength $others] < [llength $argv]}]
+  set argv $others
 }
+unset others
+if {$VERBOSE} {set QUIET 0}
 
 # Default random-trial count for fuzz loops (delta1, merge2, …). Override
 # with -trials N. When the flag is omitted, expensive inputs ("large",
@@ -139,6 +145,13 @@ foreach arg $argv {
   }
 }
 
+foreach arg $argv {
+  if {![file exists $testfiledir/$arg.test]} {
+    puts stderr "no such test file: $testfiledir/$arg.test"
+    exit 1
+  }
+}
+
 if {[llength $argv]==0} {
   foreach f [lsort [glob $testfiledir/*.test]] {
     set base [file root [file tail $f]]
@@ -170,6 +183,9 @@ proc protInit {cmd} {
 
 # write protocol
 #
+# With -quiet, standard output gets MSG only if NOQUIET is true.  The log
+# gets every MSG.
+#
 proc protOut {msg {noQuiet 0}} {
   if {$noQuiet || !$::QUIET} {
     puts stdout $msg
@@ -194,6 +210,37 @@ proc protDetail {msg} {
   } elseif {$::quietLog ne ""} {
     puts $::quietLog $msg
   }
+}
+
+# A -quiet run prints one line for each test file: the name of the file
+# when it starts, and its result when it ends.
+#
+proc quietStart {} {
+  if {!$::QUIET} return
+  set ::quietBefore [list $::test_count [llength $::bad_test] \
+                         [llength $::ignored_test]]
+  puts -nonewline stdout [format "%-18s " $::testfile]
+  flush stdout
+}
+
+proc quietResult {} {
+  if {!$::QUIET} return
+  lassign $::quietBefore count bad ignored
+  set count [expr {$::test_count - $count}]
+  set bad [expr {[llength $::bad_test] - $bad}]
+  set ignored [expr {[llength $::ignored_test] - $ignored}]
+  set skipped [expr {$::testfile in $::level_limited_tests
+      || [lsearch -exact -index 0 $::skipped_tests $::testfile] >= 0}]
+  if {$bad > 0} {
+    set result "FAILED $bad of $count tests"
+  } elseif {$count <= 1 && $skipped} {
+    # The one test is test-framework-NAME.
+    set result skipped
+  } else {
+    set result "OK $count tests"
+    if {$ignored > 0} {append result ", $ignored known bugs"}
+  }
+  puts stdout $result
 }
 
 # print elapsed time
@@ -247,7 +294,8 @@ proc fossil {args} {
 # A command that fails without -expectError among the arguments gets an
 # ERROR line, and a command that succeeds with -expectError gets an
 # UNEXPECTED SUCCESS line.  The line has the test file and the command,
-# and the output of the command follows it.  Where that status is a
+# and the output of the command follows it.  -quiet writes these lines
+# only to the log.  Where that status is a
 # known bug, -knownBug among the arguments limits these lines to -strict
 # runs.
 #
@@ -303,9 +351,9 @@ proc fossil_maybe_answer {answer args} {
   if {$wrongStatus && (!$knownBug || $::STRICT)} {
     set what [expr {$rc ? "ERROR ($rc)" : "UNEXPECTED SUCCESS"}]
     set where [expr {[info exists ::testfile] ? " in $::testfile" : ""}]
-    protOut "$what$where: $LASTCMD" 1
+    protOut "$what$where: $LASTCMD"
     foreach line [split $result \n] {
-      protOut "  $line" 1
+      protOut "  $line"
     }
   } else {
     protDetail "RESULT ($rc): $result"
@@ -922,11 +970,15 @@ proc test_skip {reason} {
 }
 
 # Print that the current test file starts tests that take minutes at
-# the current -assurance level.  The line is printed under -quiet too,
-# where the run would otherwise print nothing until those tests end.
+# the current -assurance level.  With -quiet, this goes between the name
+# of the file and its result.
 #
 proc test_long_running {} {
-  protOut "***** $::testfile: starting long-running tests..." 1
+  protOut "***** $::testfile: starting long-running tests..."
+  if {$::QUIET} {
+    puts -nonewline stdout "(long-running) "
+    flush stdout
+  }
 }
 
 # Record that some tests of the current test file are skipped because
@@ -946,7 +998,8 @@ proc test_skip_part {reason} {
     }
     return
   }
-  lappend skipped_tests [list $testfile $reason]
+  set skip [list $testfile $reason]
+  if {$skip ni $skipped_tests} {lappend skipped_tests $skip}
 }
 
 # Record test NAME as failed because of REASON, then stop the current
@@ -1216,8 +1269,8 @@ proc test_status_list {name result expected {constraints ""}} {
   if {$result eq $expected} {
     test $name 1 $constraints
   } else {
-    protOut "  Expected:\n    [join $expected "\n    "]" 1
-    protOut "  Got:\n    [join $result "\n    "]" 1
+    protOut "  Expected:\n    [join $expected "\n    "]"
+    protOut "  Got:\n    [join $result "\n    "]"
     test $name 0 $constraints
   }
 }
@@ -1231,12 +1284,12 @@ proc test_file_contents {name path expected {constraints ""}} {
     if {!$passed} {
       set expectedLines [split $expected "\n"]
       set resultLines [split $result "\n"]
-      protOut "  Expected:\n    [join $expectedLines "\n    "]" 1
-      protOut "  Got:\n    [join $resultLines "\n    "]" 1
+      protOut "  Expected:\n    [join $expectedLines "\n    "]"
+      protOut "  Got:\n    [join $resultLines "\n    "]"
     }
   } else {
     set passed 0
-    protOut "  File does not exist: $path" 1
+    protOut "  File does not exist: $path"
   }
   test $name $passed $constraints
 }
@@ -1306,15 +1359,29 @@ proc test_location {} {
   return $where
 }
 
+# Return DETAIL, the lines of a failure, as one line for the final
+# summary.  It has at most 200 characters.
+#
+proc failure_reason {detail} {
+  set text [string trim [join $detail " "]]
+  regsub -all {\s+} $text " " text
+  regsub -all {[^[:print:]]} $text "?" text
+  if {[string length $text] > 200} {
+    set text "[string range $text 0 196]..."
+  }
+  return $text
+}
+
 # Count test NAME as passed if OK is true, and as failed otherwise.
 # For a failure that is not a known bug, write each line of DETAIL
-# after the failure line.  A known bug is reported with the place in
-# its test file from test_location; -quiet leaves that line out, and
-# the final summary lists the test.  DETAIL of a known bug is written
-# with protDetail.
+# after the failure line.  -quiet writes both only to the log, and the
+# final summary lists the test and the start of DETAIL.  A known bug
+# is reported with the place in its test file from test_location; -quiet
+# leaves that line out, and the final summary lists the test.  DETAIL of a
+# known bug is written with protDetail.
 #
 proc test_report {name ok constraints detail} {
-  global bad_test ignored_test ignored_by_file test_count
+  global bad_test bad_reason ignored_test ignored_by_file test_count
   incr test_count
   set knownBug [expr {"knownBug" in $constraints}]
   if {$ok} {
@@ -1332,12 +1399,22 @@ proc test_report {name ok constraints detail} {
       lappend ignored_test $name
       dict incr ignored_by_file $::testfile
     } else {
-      protOut "test $name FAILED!" 1
+      protOut "test $name FAILED!"
       foreach line $detail {
-        protOut "  $line" 1
+        protOut "  $line"
       }
       lappend bad_test $name
-      if {$::HALT} {printElapsedTime; exit 1}
+      lappend bad_reason [failure_reason $detail]
+      if {$::HALT} {
+        if {$::QUIET} {
+          quietResult
+          protOut "***** Stopped at the failure of $name:" 1
+          protOut "*****   [lindex $bad_reason end]" 1
+          protOut "***** Full output of this run: $::quietLogName" 1
+        }
+        printElapsedTime
+        exit 1
+      }
     }
   }
 }
@@ -1402,6 +1479,7 @@ proc test_match {name actual pattern {constraints ""}} {
   test_report $name [regexp -- $pattern $actual] $constraints $detail
 }
 set bad_test {}
+set bad_reason {}
 set ignored_test {}
 set ignored_by_file [dict create]
 set skipped_tests {}
@@ -1689,8 +1767,9 @@ if {[catch {
   set tempFile [file join $tempPath temporary_[pid].txt]
   write_file $tempFile [clock seconds]; file delete $tempFile
 } error] != 0} {
-  error "Could not write file \"$tempFile\" in directory \"$tempPath\",\
-please set TMPDIR or TEMP variable in environment, error: $error"
+  puts stderr "cannot write to the temporary directory: $error"
+  puts stderr "Set TMPDIR to a directory that the tests can write to."
+  exit 1
 }
 
 set tempHomePath [file join $tempPath home_[pid]]
@@ -1722,7 +1801,10 @@ set ::env(GIT_CONFIG_NOSYSTEM) 1
 
 protInit $fossilexe
 protOut "***** Testing $fossilexe"
-protOut "***** assurance: $::ASSURANCE" 1
+protOut "***** Test assurance level: $::ASSURANCE" 1
+if {$::QUIET} {
+  protOut "***** Full output of this run: $quietLogName" 1
+}
 
 # Classify the temp volume before any .test file runs.  Always, for
 # every -assurance level and even when unicode-pathnames is not
@@ -1754,6 +1836,7 @@ foreach testfile $argv {
   set globalsBefore [info globals]
   lappend globalsBefore globalsBefore
   protOut "***** $testfile ******"
+  quietStart
   if { [catch {source $testfiledir/$testfile.test} testerror testopts] } {
     test_report test-framework-$testfile 0 "" [list "error: $testerror"]
     protOut "!!!!! $testfile: $testerror"
@@ -1769,6 +1852,7 @@ foreach testfile $argv {
     test test-framework-$testfile 1
   }
   protOut "***** End of $testfile: [llength $bad_test] errors so far ******"
+  quietResult
   unset_new_globals $globalsBefore
 }
 cd $startPwd
@@ -1778,13 +1862,15 @@ unset ::tempKeepHome; delete_temporary_home
 close $possibly_fd0
 
 set nErr [llength $bad_test]
-if {$nErr>0 || !$::QUIET} {
-  protOut "***** Final results: $nErr errors out of $test_count tests" 1
-}
+protOut "***** Final results: $nErr errors out of $test_count tests" 1
 if {$nErr>0} {
   protOut "***** Failures:" 1
-  foreach name $bad_test {
-    protOut "*****   $name" 1
+  set nShown 0
+  foreach name $bad_test reason $bad_reason {
+    protOut "*****   $name: $reason" [expr {[incr nShown] <= 20}]
+  }
+  if {$nErr>20 && $::QUIET} {
+    protOut "*****   and [expr {$nErr-20}] more, listed in the log" 1
   }
 }
 set nIgnored [llength $ignored_test]
@@ -1815,12 +1901,12 @@ if {$nSkipped>0} {
 set nLimited [llength $level_limited_tests]
 if {$nLimited>0} {
   set files [expr {$nLimited==1 ? "test file" : "test files"}]
-  protOut "***** Limited by -assurance $::ASSURANCE: $nLimited $files" 1
+  protOut "***** Limited by assurance level $::ASSURANCE: $nLimited $files" 1
 }
-if {$::QUIET} {
-  protOut "***** Full output of this run: $quietLogName" 1
-}
-if {[llength $bad_test]>0} {
+if {$nErr>0} {
+  if {$::QUIET} {
+    protOut "***** Full output of this run: $quietLogName" 1
+  }
   printElapsedTime
   exit 1
 }
