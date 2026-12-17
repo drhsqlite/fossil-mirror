@@ -1,5 +1,5 @@
-C Fix\s"fossil\sserver"\swhere\stwo\sservers\sstarted\sat\ssimilar\stimes\scould\suse\sthe\nsame\sport,\sso\sthe\sbrowser\ssometimes\sshowed\sthe\swrong\sone;\stry\sthe\snext\sport.\nFix\ssilent\sfailure\sin\s"fossil\sui".\sAdd\stest.
-D 2026-12-17T15:15:36.045
+C Tcl\s8.7\sand\slater\sdon't\shave\sTcl_MakeSafe(),\sbut\sthe\sTH1\scommand\swas\ssilently\s\nsucceeding.\sInstead,\sfail\swith\sa\smessage\ssuggesting\sthat\swe\scould\simplement\na\sMakeSafe\sourselves.\sFound\sby\srunning\sth1-tcl.test\son\sFedora,\swhich\shas\sTcl\s9.
+D 2026-12-17T15:19:06.200
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -587,7 +587,7 @@ F src/th.c 0e1835070bd53fda86c6f6a27a0c245b5a1d11b07d2c5f6ebc9f7e9611541c9a
 F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 3696e3c0fae6ee0296e499ab4ee715c4ddea3dd0234e0dfae9acc493ded65334
-F src/th_tcl.c a3d1d8f2e5e645a54a2f70c60f01c3d04a706ecad60468b3949540ba0c78242c
+F src/th_tcl.c 7a562869f2a90ecb5ec13be32c82aa5618ec413bc32409cff52d290e28b01afc
 F src/timeline.c 0e756c8ca1a7f6c807cf91fb5e479a09436129ffd6a5f82dc952dbe3953fa243
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
@@ -705,7 +705,7 @@ F test/th1-hooks-input.txt a08c24abac1d1592a1116f8396a53f03a47f25d3
 F test/th1-hooks.test e0ffa230f491af2ddf23a364162f3efd211897ca59b9bc0d000dd3842f382519
 F test/th1-repo.test 411d9a4460b32fbb27f0be47c41928045a76884537fc650ca35a15544aa2f597
 F test/th1-taint.test ef9484e4c0375851ba87c303558f9b4e347a1e265b8a9cc46579b5445a6590e9
-F test/th1-tcl.test ce6467039c90743545c65cae91733fe7865fc25353c6abb89e4bfeee17ff2cb3
+F test/th1-tcl.test 4351fa88f1cfb0faac06024da75a8966260f7527c5ce6a9f40f4d96ae3a98d51
 F test/th1-tcl1.txt c60e664b138a2189b637c254d55a05819db1521d
 F test/th1-tcl2.txt 9f7e7ea7cc6c75df78c5efb761d10a4e8e354401
 F test/th1-tcl3.txt 208d6e2a9a68969df9220f6f6c190402a62b4919
@@ -1022,7 +1022,7 @@ F www/style.wiki 9d3a6bca777c933c95b55d15cfc76f228d15f172d0ed16d0a0a8df479704c06
 F www/sync.wiki fcc503bbdd5578f47934cafc77f271d0f93d1ed6bf0107ce731f5799a1535774
 F www/tech_overview.wiki 6d6a67e9d982eaf8d1f98b18c97282bdeaddfd4c20b98ce24715ce30785a3313
 F www/th1-hooks.md 01090d9200962b10c5068bd32a9de39f5972db651270040441f4ff7fd030641b
-F www/th1.md 5dd5405d51b23078f194493d179d618d17a879d67d10b28cfb05ff6ad2af2627
+F www/th1.md 41fcdd2b5f114b548505585ddfcfb7204a702b07ffddad764a3b32facaaa4340
 F www/theory1.wiki 23fe43903706feb8d6852c9e1174f20b10aa4a6a82aa716992b5e31f70745303
 F www/tickets.wiki d46ce2febd0160a67a7b804d9ee68ef0c8a5f482255247d157cb4ded882333ed
 F www/title-test.md 5579cbcda122eff4f5d0343683cd48f365b92d1054131629a3d0be7af113275c
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 8a6ddb29aa5b8bbcbd35ddad5b36b3450356a1835ae580b714411977a5b88502
-R d75bd5e9ecb2e64682cfbecc95272240
+P 97f311ddc3394d8db4f133b46ee58d3f723cd9d22e55b5336defdd750082bb27
+R 0759a3492570d68aabc1a4927b353096
 U danshearer
-Z 371f0dc44ae1960e69a4669616500a19
+Z 693b164db1da3497d1a81351dfbfa6c6
 # Remove this line to create a well-formed Fossil manifest.

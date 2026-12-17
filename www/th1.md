@@ -905,6 +905,9 @@ commands and variables.  This operation cannot be undone.  The Tcl
 interpreter will remain "safe" until the process terminates.  The Tcl
 interpreter will be created automatically if it has not been already.
 
+Tcl 8.7 and later can't make an existing interpreter "safe".  If Fossil is
+built with one of those, this command stops the script with an error.
+
 <a id="tclReady"></a>TH1 tclReady Command
 -------------------------------------------
 
