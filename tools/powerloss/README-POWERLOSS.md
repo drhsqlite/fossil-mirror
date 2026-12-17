@@ -65,7 +65,7 @@ system crashes or the power fails, the disk has only what the process synced.
   with status 77.
 * **Killed process** (`STOP_MODE=kill`): each `pwrite()` or `write()` to those
   files is also a stop point, and so is each `fwrite()` to one that was opened
-  with `fopen()`. The C library's own write from inside `fwrite()` cannot be
+  with `fopen()`. In most C libraries, the write inside `fwrite()` cannot be
   intercepted, so without this a file written through stdio, such as the
   repository that `fossil clone` copies from a file, would have no stop points.
   At the stop point the library exits with status 77 and leaves every file as

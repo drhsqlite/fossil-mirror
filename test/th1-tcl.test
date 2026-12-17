@@ -150,6 +150,19 @@ test th1-tcl-10 {[normalize_result] eq \
 
 ###############################################################################
 
+# Tcl 8.7 and later cannot make an interpreter "safe".
+
+fossil test-th-eval "tclEval info tclversion"
+
+if {[package vcompare [normalize_result] 8.7] >= 0} {
+  fossil test-th-eval "tclMakeSafe; tclEval set x 2"
+  test th1-tcl-18 {[string match "TH_ERROR: could not make Tcl\
+interpreter 'safe': *Tcl_CreateChild()*" [normalize_result]]}
+  test_skip "th1-tcl-11 to th1-tcl-17: need Tcl 8.6 or earlier"
+}
+
+###############################################################################
+
 fossil test-th-eval "list \[tclIsSafe\] \[tclMakeSafe\] \[tclIsSafe\]"
 test_eq th1-tcl-11 [normalize_result] {0 {} 1}
 
