@@ -806,6 +806,13 @@ proc handle-with-tcl {} {
   #
   set tclconfig(TCL_LD_FLAGS) [string map [list -ldl ""] \
                                  $tclconfig(TCL_LD_FLAGS)]
+  #
+  # NOTE: Remove "-specs=FILE" from the TCL_LD_FLAGS.  Some Linux
+  #       distributions use it to build their Tcl package, but FILE is
+  #       part of their packaging tools and is often not installed.
+  #
+  regsub -all -- {-specs=[^ ]*} $tclconfig(TCL_LD_FLAGS) "" \
+      tclconfig(TCL_LD_FLAGS)
   define-append EXTRA_LDFLAGS $tclconfig(TCL_LD_FLAGS)
   define FOSSIL_ENABLE_TCL
 }; # handle-with-tcl
