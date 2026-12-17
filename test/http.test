@@ -196,15 +196,7 @@ proc http_proxy {name chan request} {
                          [string range $reply 0 [expr {$end - 1}]]] \n]
   set body [string range $reply [expr {$end + 4}] end]
   set length [string length $body]
-  # chunk-short leaves the byte before $half where fossil expects the end
-  # of a line.  fossil ignores white space there, and a zero byte ends the
-  # line, so split the body after some other byte.
   set half [expr {$length / 2}]
-  while {$half < $length
-         && [string index $body [expr {$half - 1}]] in
-            [list " " \t \n \v \f \r \0]} {
-    incr half
-  }
   set cl [lsearch -regexp $header {(?i)^content-length:}]
   set ct [lsearch -regexp $header {(?i)^content-type:}]
   switch -- $name {
@@ -238,7 +230,11 @@ proc http_proxy {name chan request} {
       lappend header "Transfer-Encoding: chunked"
     }
     set size $half
-    if {$name eq "chunk-short"} {incr size -1}
+    if {$name eq "chunk-short"} {
+      # White space where the CRLF should be must be an error.
+      incr size -1
+      set body [string replace $body $size $size " "]
+    }
     set first [format %x $size]
     switch -- $name {
       chunk-extension-empty {append first ";"}
