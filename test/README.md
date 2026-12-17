@@ -36,8 +36,13 @@ Where `merge1` and `update` are names of test files, eg `test/update.test`.
 
 Options are:
 
-* `-quiet` prints only failures, skipped files and the summary.
-* `-verbose` prints the output of every `fossil` command.
+* `-quiet` prints only failures, skipped files and the summary. It writes
+  everything else to `fossil-test-PID.log` in the temporary directory, where
+  PID is the process ID of the run, and the summary gives the path. The log
+  has the output of every `fossil` command and the expected and actual values
+  of each known bug, so you don't have to run the tests again to see them.
+* `-verbose` prints the output of every `fossil` command, and the expected and
+  actual values of each known bug.
 * `-strict` counts the failure of a known bug as a failure.
 * `-halt` stops at the first failure.
 * `-keep` leaves the temporary repositories in place.
@@ -52,8 +57,10 @@ Options are:
   `powerloss`. `ci` adds `powerloss`, the full hand-written cases of
   `unicode-pathnames` and `utf`, and the slower tests of `content`,
   `cgi`, `login` and `config`. `stress` adds generated cases for
-  `unicode-pathnames` and `utf`, and the rest of the coverage tests,
-  which aim at every branch and condition of the code they test. At
+  `unicode-pathnames` and `utf`, every stop point of `powerloss`, where
+  `ci` stops a killed process at a sample of them, and the rest of the
+  coverage tests, which aim at every branch and condition of the code
+  they test. At
   `smoke` each coverage test file runs only its first sections, about
   half a second of them. The Coverage table below says which files need
   which level.
@@ -72,8 +79,8 @@ make test TESTFLAGS="-assurance stress"            # ci plus generated cases
 fail. Failed tests are reported with what it expected vs what it got. The
 summary lists skipped files with a reason, counts the files that need a
 higher `-assurance` level to run in full, and lists all known bugs reported as
-`FAILED (knownBug)`. Skips and known bugs do not change the exit status unless
-`-strict` is given.
+`FAILED (knownBug)`, or with `-quiet` counts them for each test file. Skips
+and known bugs do not change the exit status unless `-strict` is given.
 
 A new test should only require adding another `.test` file.
 
@@ -196,6 +203,7 @@ test_cleanup
 * Comment a procedure only if its name and arguments don't say what it does. Don't repeat the code in a comment.
 * Call your global variables what you like. `tester.tcl` removes them when your file ends, so two files can't collide. Don't set a variable that `tester.tcl` owns, such as `RESULT`, `CODE`, `testdir` or `fossilexe`.
 * If the file needs something the system might not have, call `test_skip` near the top so the summary shows it.
+* If part of the file runs for minutes at some `-assurance` level, call `test_long_running` just before that part. It prints a line even with `-quiet`, so a run that is busy doesn't look like one that has hung.
 * `fossil ARGS` counts output on standard error as a failure and can't tell a crash from an error. If your test expects either, reads the output as bytes, gives `fossil` input or needs a time limit, use `fossil_raw ARGS`, which sets `CODE` to the exit status, `crash` or `timeout`. Don't call `exec $::fossilexe` yourself, unless the test has to leave `fossil` running in the background.
 * Read a file with `read_file` and write one with `write_file`.
 * If a test needs a program to stand in for a server, `ssh` or a merge tool, look in `standin/` before writing another script inside a Tcl string. `test_standin NAME DESTINATION` copies one into the test's directory.
@@ -236,7 +244,7 @@ If you suspect an output-change bug, use `-verbose` to print the output of every
 
 When a test finds a fault that is not yet fixed, add `knownBug` as the test's last argument, so that the suite still exits with status 0. A known bug that passes is reported as `OK (knownBug)?`. Don't forget to remove `knownBug` when you're sure the fault is fixed.
 
-If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` line on every run, even with `-quiet`. With `-knownBug` you only see the error line under `-strict`.
+If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` or `UNEXPECTED SUCCESS` line on every run, even with `-quiet`. With `-knownBug` you only see that line under `-strict`.
 
 A test marked `knownBug` should fail on every applicable system. If the fault only shows up in some environments, the test must set up the relevant environment. If Fossil really does behave differently on some system depending how the system is configured (for example decomposed pathnames on macOS, which vary depending whether the filesystem is HFS+ or APFS) the test must check the behavior. The test suite avoids operating system names by testing for behaviors instead, wherever possible. If a test needs something the system might not have, that becomes a requirement and you can use `test_skip` for.
 

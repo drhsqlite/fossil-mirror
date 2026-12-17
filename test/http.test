@@ -135,7 +135,6 @@ proc http_server {repository args} {
 #
 fossil new r.fossil
 fossil user capabilities nobody gio -R r.fossil
-fossil settings backoffice-disable 1 -R r.fossil
 file mkdir co
 cd co
 fossil open ../r.fossil
@@ -340,7 +339,8 @@ foreach {name body} [list eight-tokens "a b c d e f g h\n" \
 
 # Servers that close or reset the connection at once.  fossil must fail
 # with a message, not end on a signal such as SIGPIPE.  Each clone runs
-# three times.
+# three times.  A reset can arrive before connect() returns, and fossil
+# then reports that it cannot connect to the host.
 #
 if {$havePython} {
   set resetPort [http_relay 127.0.0.1 reset]
@@ -350,7 +350,8 @@ for {set i 1} {$i <= 3} {incr i} {
       [http_clone http://127.0.0.1:$closePort/] {server did not reply}
   if {$havePython} {
     test_match http-sigpipe-http-reset-$i \
-        [http_clone http://127.0.0.1:$resetPort/] {server did not reply}
+        [http_clone http://127.0.0.1:$resetPort/] \
+        {server did not reply|cannot connect to host}
   }
   if {$haveTls} {
     test_match http-sigpipe-https-close-$i \
@@ -360,7 +361,7 @@ for {set i 1} {$i <= 3} {incr i} {
   if {$haveTls && $havePython} {
     test_match http-sigpipe-https-reset-$i \
         [http_clone https://127.0.0.1:$resetPort/] \
-        {Error establishing SSL connection}
+        {Error establishing SSL connection|cannot connect to host}
   }
 }
 if {$haveTls && $havePython} {

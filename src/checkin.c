@@ -1304,7 +1304,7 @@ void clean_cmd(void){
           fossil_free(zPrompt);
           cReply = fossil_toupper(blob_str(&ans)[0]);
           blob_reset(&ans);
-          if( cReply=='N' ) continue;
+          if( cReply!='Y' && cReply!='A' ) continue;
           if( cReply=='A' ){
             allFileFlag = 1;
             alwaysPrompt = 0;
@@ -1991,6 +1991,8 @@ static void create_manifest(
     if( pFile==0
       || (cmp = fossil_strcmp(pFile->zName,zName))!=0
       || fossil_strcmp(pFile->zUuid, zUuid)!=0
+      || manifest_file_mperm(pFile)!=(isExe ? PERM_EXE :
+                                       isLink ? PERM_LNK : PERM_REG)
     ){
       if( zOrig && !isSelected ){ zName = zOrig; zOrig = 0; }
       if( zOrig==0 || fossil_strcmp(zOrig,zName)==0 ){
@@ -2870,6 +2872,17 @@ void commit_cmd(void){
     }
     db_finalize(&q);
   }
+
+  /* With the case-sensitive setting off, two tracked names that differ
+  ** only in letter case are one file on disk, so committing either of
+  ** them would record that file's content under both names.
+  */
+  vfile_check_case_collisions(
+    "SELECT pathname FROM vfile WHERE vid=%d AND NOT deleted"
+    "   AND pathname %s IN (SELECT pathname FROM vfile"
+    "                        WHERE vid=%d AND NOT deleted"
+    "                          AND is_selected(id))",
+    vid, filename_collation(), vid);
 
   db_begin_transaction();
   db_record_repository_filename(0);

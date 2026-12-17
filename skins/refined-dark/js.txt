@@ -1,6 +1,8 @@
 document.addEventListener('DOMContentLoaded', function () {
 (function () {
   'use strict';
+  if (window.__fossilRefinedBase) return;
+  window.__fossilRefinedBase = true;
 
   /* ─────────────────────────────────────────────────────────────────────
      1. isDark patch
@@ -307,6 +309,99 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   /* ─────────────────────────────────────────────────────────────────────
+     8. Chat embedded attachments (fossil-rendered Markdown / Wiki / text)
+     Fossil's /chat-download?render returns bare HTML with no stylesheet or
+     color-scheme, so embedded iframes render white-on-black Times New Roman.
+     Theme unstyled same-origin chat iframes using the active skin tokens and
+     re-measure height so Fossil's initial resize does not clip the content.
+  ───────────────────────────────────────────────────────────────────── */
+  function styleChatEmbeds() {
+    if (!document.body || !document.body.classList.contains('chat')) return;
+
+    function buildEmbedCss() {
+      var cs = getComputedStyle(document.documentElement);
+      function tok(name, fb) {
+        var v = cs.getPropertyValue(name).trim();
+        return v || fb;
+      }
+      var scheme = cs.colorScheme || 'dark';
+      return [
+        ':root { color-scheme: ' + scheme + '; }',
+        'html, body { background: ' + tok('--bg', '#1c1e22') + '; color: ' + tok('--text', '#e8e9eb') + '; font-family: ' + tok('--font', 'system-ui, sans-serif') + '; line-height: 1.5; margin: 0; padding: 14px 18px; overflow-wrap: anywhere; }',
+        'a { color: ' + tok('--link', '#7fb6ef') + '; text-decoration: none; }',
+        'a:hover { color: ' + tok('--link-hover', '#a3cbf5') + '; text-decoration: underline; }',
+        'a:visited { color: ' + tok('--visited', '#a6b8e8') + '; }',
+        'h1, h2, h3, h4, h5, h6 { color: ' + tok('--text', '#e8e9eb') + '; line-height: 1.28; margin: 1.1em 0 0.45em; }',
+        'body > :first-child { margin-top: 0; }',
+        'body > :last-child { margin-bottom: 0; }',
+        'hr { border: 0; border-top: 1px solid ' + tok('--border', '#41454e') + '; margin: 1em 0; }',
+        'code, pre, tt, kbd { font-family: ' + tok('--mono', 'ui-monospace, monospace') + '; }',
+        ':not(pre) > code { background: ' + tok('--surface', '#272a30') + '; border: 1px solid ' + tok('--border', '#41454e') + '; border-radius: 3px; padding: 0.06em 0.35em; font-size: 0.92em; }',
+        'pre { background: ' + tok('--surface', '#272a30') + '; border: 1px solid ' + tok('--border', '#41454e') + '; border-radius: 5px; padding: 10px 12px; overflow-x: auto; line-height: 1.38; font-size: 0.92em; }',
+        'blockquote { border-left: 3px solid ' + tok('--link', '#7fb6ef') + '; background: ' + tok('--surface', '#272a30') + '; margin: 0.75em 0; padding: 0.35em 1em; border-radius: 0 4px 4px 0; }',
+        'table { border-collapse: collapse; background: ' + tok('--surface', '#272a30') + '; border: 1px solid ' + tok('--border', '#41454e') + '; margin: 0.75em 0; max-width: 100%; }',
+        'th, td { border: 1px solid ' + tok('--border', '#41454e') + '; padding: 5px 9px; text-align: left; }',
+        'th { background: ' + tok('--surface2', '#31353d') + '; }',
+        'img, svg { max-width: 100%; height: auto; }'
+      ].join('\n');
+    }
+
+    function applyToFrame(iframe) {
+      try {
+        var doc = iframe.contentDocument;
+        if (!doc || !doc.body) return;
+        if (doc.documentElement.tagName.toLowerCase() === 'svg') return;
+        if (doc.querySelector('link[rel="stylesheet"], style:not(#fossil-skin-embed-style)')) return;
+        var st = doc.getElementById('fossil-skin-embed-style');
+        if (!st) {
+          st = doc.createElement('style');
+          st.id = 'fossil-skin-embed-style';
+          (doc.head || doc.documentElement).appendChild(st);
+        }
+        st.textContent = buildEmbedCss();
+        requestAnimationFrame(function () {
+          try {
+            if (!iframe.classList.contains('hidden') && doc.documentElement) {
+              iframe.style.height = '0px';
+              iframe.style.maxHeight = '';
+              var h = doc.documentElement.scrollHeight;
+              if (h > 0) {
+                iframe.style.maxHeight = iframe.style.height = h + 'px';
+              }
+            }
+          } catch (_) {}
+        });
+      } catch (_) {}
+    }
+
+    function watchFrame(iframe) {
+      if (iframe.getAttribute('data-skin-embed')) return;
+      iframe.setAttribute('data-skin-embed', '1');
+      iframe.addEventListener('load', function () { applyToFrame(iframe); });
+      if (iframe.contentDocument && iframe.contentDocument.readyState === 'complete') {
+        applyToFrame(iframe);
+      }
+    }
+
+    document.querySelectorAll('.message-widget-content iframe').forEach(watchFrame);
+    var mo = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var n = added[j];
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === 'IFRAME' && n.closest('.message-widget-content')) {
+            watchFrame(n);
+          } else if (n.querySelectorAll) {
+            n.querySelectorAll('.message-widget-content iframe').forEach(watchFrame);
+          }
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
      Execute all fixes
      The script is deferred so the DOM is fully parsed when this runs.
      Fossil's inline config scripts have already executed, so
@@ -322,6 +417,12 @@ document.addEventListener('DOMContentLoaded', function () {
   showActiveMenuItem();
   fixSortableHeaders();
   addWeekdays();
+  if (document.body.classList.contains('cpage-tkthistory')) {
+    document.querySelectorAll('.submenu a.sml-status, .submenu a[href*="/tktview"]').forEach(function (a) {
+      if (a.textContent.trim() === 'Status') a.textContent = 'View ticket';
+    });
+  }
+  styleChatEmbeds();
 
   /* Re-run after window.load: Fossil's timeline renderer inserts
      .tl-canvas SVG elements into td.timelineGraph on load, and

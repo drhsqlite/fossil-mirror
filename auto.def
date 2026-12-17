@@ -38,10 +38,14 @@ options {
 # Update the minimum required SQLite version number here, and also
 # in src/main.c near the sqlite3_libversion_number() call.  Take care
 # that both places agree!
+# ./configure reads the version from the define below with sed, so keep
+# the define on one line in this form.
 define MINIMUM_SQLITE_VERSION "3.54.0"
 
 # This is useful for people wanting Fossil to use an external SQLite library
 # to compare the one they have against the minimum required
+# ./configure answers --print-minimum-sqlite-version before it starts
+# autosetup.  This code runs only when autosetup is run directly.
 if {[opt-bool print-minimum-sqlite-version]} {
   puts [get-define MINIMUM_SQLITE_VERSION]
   exit 0
@@ -196,6 +200,7 @@ if {![opt-bool internal-sqlite]} {
         # Success. Update symbols and return.
         #
         define USE_SYSTEM_SQLITE 1
+        define SQLITE3_ORIGIN 2
         define-append LIBS -lsqlite3
         define-append LIBS $extralibs
         return
@@ -502,12 +507,22 @@ proc handle-with-openssl {} {
       set found [check-for-openssl "openssl in source tree" "$cflags $ldflags" $ssllibs]
     } else {
       if {$ssldirs in {auto ""}} {
-        catch {
-          # TODO?: use autosetup's pkg-config support
-          set cflags [exec pkg-config openssl --cflags-only-I]
-          set ldflags [exec pkg-config openssl --libs-only-L]
-          set found [check-for-openssl "ssl via pkg-config" "$cflags $ldflags"]
-        } msg
+        if {[string match *-netbsd* [get-define host]]} {
+          # Prefer NetBSD's base OpenSSL when it works. pkg-config is
+          # from pkgsrc and selects the separately-installed OpenSSL.
+          set cflags ""
+          set ldflags ""
+          set found [check-for-openssl "NetBSD base OpenSSL"]
+        }
+        if {!$found} {
+          catch {
+            # TODO?: use autosetup's pkg-config support
+            set cflags [exec pkg-config openssl --cflags-only-I]
+            set ldflags [exec pkg-config openssl --libs-only-L]
+            set found [check-for-openssl "ssl via pkg-config" \
+                         "$cflags $ldflags"]
+          } msg
+        }
         if {!$found} {
           set ssldirs "{} /usr/sfw /usr/local/ssl /usr/lib/ssl /usr/ssl \
                              /usr/pkg /usr/local /usr /usr/local/opt/openssl \
@@ -607,7 +622,9 @@ proc handle-with-sqlite {} {
   define SQLITE3_OBJ.2 {}
   define SQLITE3_SHELL_SRC.2 {$(SQLITE3_SHELL_SRC.0)}
   if {$sq3path in {tree ""}} {
-    msg-result "Using sqlite3.c from this source tree."
+    if {![get-define USE_SYSTEM_SQLITE]} {
+      msg-result "Using sqlite3.c from this source tree."
+    }
   } else {
     # SQLITE3_ORIGIN:
     #   0 = local source tree

@@ -2587,6 +2587,43 @@ static int isValidLocalDb(const char *zDbName){
 }
 
 /*
+** Never leave a check-out database in WAL mode. This is called 
+** every time a check-out database is opened.  A check-out
+** database in WAL mode is changed to DELETE, and if that fails
+** the command stops.
+**
+** A check-in writes the repository and the check-out database in one
+** transaction, which can only be atomic if all databases are in a 
+** rollback journal mode.
+**
+** WAL is the only journal mode that persists in a database file.
+*/
+static void db_local_journal_mode_check(void){
+  char *zMode = db_text(0, "PRAGMA localdb.journal_mode");
+  if( fossil_stricmp(zMode, "wal")==0 ){
+    sqlite3_exec(g.db, "PRAGMA localdb.journal_mode=DELETE", 0, 0, 0);
+    fossil_free(zMode);
+    zMode = db_text(0, "PRAGMA localdb.journal_mode");
+    if( fossil_stricmp(zMode, "wal")==0 ){
+      fossil_fatal("cannot change the check-out database from WAL to"
+                   " DELETE journal mode while another process has it"
+                   " open");
+    }
+  }
+  fossil_free(zMode);
+}
+/*
+** Set synchronous=FULL on the repository db while a check-out database is
+** active. This means SQLite syncs the WAL before the check-out database
+** commits, so on a powerloss event the worst that can happen is that the
+** checkout db is behind the repo db, requiring an update. A journal mode
+** db will already be at FULL.
+*/
+static void db_repository_sync_full(void){
+  db_multi_exec("PRAGMA repository.synchronous=FULL");
+}
+
+/*
 ** Locate the root directory of the local repository tree.  The root
 ** directory is found by searching for a file named "_FOSSIL_" or ".fslckout"
 ** that contains a valid repository database.
@@ -2619,6 +2656,7 @@ int db_open_local_v2(const char *zDbName, int bRootOnly){
     for(i=0; i<count(aDbName); i++){
       sqlite3_snprintf(sizeof(zPwd)-n, &zPwd[n], "/%s", aDbName[i]);
       if( isValidLocalDb(zPwd) ){
+        db_local_journal_mode_check();
         if( db_open_config(0, 1)==0 ){
           return 0; /* Configuration could not be opened */
         }
@@ -2631,6 +2669,7 @@ int db_open_local_v2(const char *zDbName, int bRootOnly){
         }
         g.zLocalRoot = mprintf("%s/", zPwd);
         g.localOpen = 1;
+        if( g.repositoryOpen ) db_repository_sync_full();
         db_open_repository(zDbName);
         return 1;
       }
@@ -2768,6 +2807,7 @@ void db_open_repository(const char *zDbName){
   db_open_or_attach(g.zRepositoryName, "repository");
   g.repositoryOpen = 1;
   db_multi_exec("PRAGMA repository.cache_size=-32000");
+  if( g.localOpen ) db_repository_sync_full();
   sqlite3_file_control(g.db, "repository", SQLITE_FCNTL_DATA_VERSION,
                        &g.iRepoDataVers);
 
@@ -4277,6 +4317,7 @@ void db_record_repository_filename(const char *zName){
 ** See also: [[close]], [[clone]]
 */
 void cmd_open(void){
+  char *zSql;
   int emptyFlag;
   int keepFlag;
   int forceMissingFlag;
@@ -4426,14 +4467,13 @@ void cmd_open(void){
 #else
 # define LOCALDB_NAME "./.fslckout"
 #endif
+  zSql = mprintf("REPLACE INTO vvar(name,value) VALUES('repository',%Q);",
+                 zRepo);
   db_init_database(LOCALDB_NAME, zLocalSchema, zLocalSchemaVmerge,
-#ifdef FOSSIL_LOCAL_WAL
-                   "COMMIT; PRAGMA journal_mode=WAL; BEGIN;",
-#endif
-                   (char*)0);
+                   zSql, (char*)0);
+  fossil_free(zSql);
   db_delete_on_failure(LOCALDB_NAME);
   db_open_local(0);
-  db_lset("repository", zRepo);
   db_record_repository_filename(zRepo);
   db_set_checkout(0, 0); /* manifest files handled by checkout_cmd */
   azNewArgv[0] = g.argv[0];
@@ -4754,7 +4794,7 @@ struct Setting {
 ** purposes.  Example: *.jpg,*.png  The parsing rules are complex;
 ** see https://fossil-scm.org/home/doc/trunk/www/globs.md#syntax
 */
-#if defined(_WIN32)||defined(__CYGWIN__)||defined(__DARWIN__)
+#if defined(_WIN32)||defined(__CYGWIN__)||defined(__APPLE__)
 /*
 ** SETTING: case-sensitive  boolean default=off
 ** If TRUE, the files whose names differ only in case
@@ -4763,7 +4803,7 @@ struct Setting {
 ** TRUE for unix and FALSE for Cygwin, Mac and Windows.
 */
 #endif
-#if !(defined(_WIN32)||defined(__CYGWIN__)||defined(__DARWIN__))
+#if !(defined(_WIN32)||defined(__CYGWIN__)||defined(__APPLE__))
 /*
 ** SETTING: case-sensitive  boolean default=on
 ** If TRUE, the files whose names differ only in case

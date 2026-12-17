@@ -19,11 +19,9 @@ The 3rd argument to the "fossil import"
 command is the name of a new Fossil repository that is created to hold the Git
 content.
 
-The --git option is not actually required.  The git-fast-export file format
-is currently the only VCS interchange format that Fossil understands.  But
-future versions of Fossil might be enhanced to understand other VCS
-interchange formats, and so for compatibility, use of the
---git option is recommended.
+The --git option is not actually required, because the git-fast-export
+file format is the default.  The "fossil import" command also understands
+the svnadmin-dump file format, with the --svn option.
 
 <a id="fx_git"></a>
 Note that in new imports, Fossil defaults to using the email component of the
@@ -58,84 +56,25 @@ any dependency on the amount of data involved.
 
 <h2>Fossil → Git</h2>
 
-To convert a Fossil repository into a Git repository, run commands like
-this:
+To convert a Fossil repository into a Git repository, run this command
+from a checkout of the Fossil project:
 
 <pre>
-git init new-repo
-cd new-repo
-fossil export --git ../repo.fossil | git fast-import
+fossil git export /path/to/new-repo
 </pre>
 
-In other words, create a new Git repository, then pipe the output from the
-"fossil export --git" command into the "git fast-import" command.
+Fossil creates a Git repository in that directory if there isn't one
+already.  Run the command again whenever there are new check-ins and
+Fossil adds them to the Git repository.  Outside of a checkout, add the
+"-R repo.fossil" option.
 
-Note that the "fossil export --git" command only exports the versioned files.
+Note that the "fossil git export" command only exports the versioned files.
 Tickets and wiki and events are not exported, since Git does not understand
-those concepts.
+those concepts.  See the [./mirrorlimitations.md | list of limitations]
+for the other differences.
 
-As with the "import" command, the --git option is not required
-since the git-fast-export file format is currently the only VCS interchange
-format that Fossil will generate.  However,
-future versions of Fossil might add the ability to generate other
-VCS interchange formats, and so for compatibility, the use of the --git
-option is recommended.
-
-<h2>Mirror A Fossil Repository In Git</h2>
-
-Fossil version 2.9 and later supports a simple mechanism for
-doing a Git or
-[./mirrortogithub.md|GitHub mirror of a Fossil repository].
-See that separate document for details.  Fossil is self-hosting,
+The same command can also push to GitHub or another Git host after each
+export.  See [./mirrortogithub.md | How To Mirror A Fossil Repository On
+GitHub] for details.  Fossil is self-hosting,
 but a [https://github.com/drhsqlite/fossil-mirror|GitHub mirror of Fossil]
 is available as a proof-of-concept.
-
-<h2>Bidirectional Synchronization</h2>
-Fossil also has the ability to synchronize with a Git repository via repeated
-imports and/or exports.  To do this, it uses marks files to store a record of
-artifacts which are known by both Git and Fossil to exist at a given point in
-time.
-
-To illustrate, consider the example of a remote Fossil repository that a
-user wants to import into a local Git repository.  First, the user would clone
-the remote repository and import it into a new Git repository:
-
-<pre>
-fossil clone /path/to/remote/repo.fossil repo.fossil
-mkdir repo
-cd repo
-fossil open ../repo.fossil
-mkdir ../repo.git
-cd ../repo.git
-git init .
-fossil export --git --export-marks ../repo/fossil.marks  \
-       ../repo.fossil | git fast-import                  \
-       --export-marks=../repo/git.marks
-</pre>
-
-Once the import has completed, the user would need to <tt>git checkout
-trunk</tt>.  At any point after this, new changes can be imported from the
-remote Fossil repository:
-
-<pre>
-cd ../repo
-fossil pull
-cd ../repo.git
-fossil export --git --import-marks ../repo/fossil.marks  \
-       --export-marks ../repo/fossil.marks               \
-       ../repo.fossil | git fast-import                  \
-       --import-marks=../repo/git.marks                  \
-       --export-marks=../repo/git.marks
-</pre>
-
-Changes in the Git repository can be exported to the Fossil repository and then
-pushed to the remote:
-
-<pre>
-git fast-export --import-marks=../repo/git.marks                  \
-    --export-marks=../repo/git.marks --all | fossil import --git  \
-    --incremental --import-marks ../repo/fossil.marks             \
-    --export-marks ../repo/fossil.marks ../repo.fossil
-cd ../repo
-fossil push
-</pre>

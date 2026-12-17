@@ -8,50 +8,87 @@ by following these steps:
     into that account.
 
 2.  Create a new project.  GitHub will ask you if you want to prepopulate
-    your project with various things like a README file.  Answer "no" to
-    everything.  You want a completely blank project.  GitHub will then
-    supply you with a URL for your project that will look something
-    like this:
+    your project with various things like a README file.  Answer “no” to
+    everything, since all that will come from your Fossil repo; the Git
+    side starts as a completely blank project.
+
+    The only real choice on this screen is whether you wish to stick to
+    the legacy SHA-1 hashes or try out the new SHA-256 support;
+    <code>fossil git export</code> supports either.  Do be aware, you
+    cannot change your mind on this later short of completely rebuilding
+    the repository with the new hash scheme.  Unlike the Fossil
+    [SHA-1 to SHA-3 transition](./hashpolicy.wiki), Git’s alternative
+    is all-or-nothing.
+
+    GitHub will then supply you with a URL for your project that will
+    look something like this:
 
           https://github.com/username/project.git
 
-3.  Back on your workstation, move to a checkout for your Fossil
+3.  Back in your terminal, move to a checkout for your Fossil
     project and type:
 
     <blockquote>
     <pre>
-    $ fossil git export /path/to/git/repo --autopush &bsol;
-      https://<font color="orange">username</font>:<font color="red">password</font>@github.com/username/project.git
+    $ git clone https://github.com/username/project.git ../mirror.git
+    $ fossil git export ../mirror.git --autopush &bsol;
+      https://<font color="orange">username</font>:<font color="red">token</font>@github.com/username/project.git
     </pre>
     </blockquote>
 
-    In place of the <code>/path/to...</code> argument above, put in
-    some directory name that is <i>outside</i> of your Fossil checkout. If
-    you keep multiple Fossil checkouts in a directory of their own,
-    consider using <code>../git-mirror</code> to place the Git export
-    mirror alongside them, for example.  Fossil will create this
-    directory if necessary.  This directory will become a Git
-    repository that holds a translation of your Fossil repository.
+    The first command is not strictly necessary when the GitHub repo
+    uses the defaults, but if you chose the SHA-256 option above, it
+    ensures the local mirror gets initialized the same way.  If you let
+    Fossil create the directory itself — as it can and will — it uses
+    the `git` defaults, which might conflict with the hash setting.
+
+    That <code>../mirror.git</code> peer directory’s name is an example;
+    you may name it as you like.  The critical element is that it be
+    <i>outside</i> of your Fossil checkout.  This scheme works well when
+    you keep multiple Fossil checkouts in a directory of their own, as
+    in the [recommended](./ckout-workflows.md)
+    <code>~/src/REPO/trunk</code> scheme.  The Git mirror becomes a peer
+    to your long-lived checkouts.
 
     The <code>--autopush</code> option tells Fossil that you want to
     push the Git translation up to GitHub every time it is updated.
     
     The URL parameter is the same as the one GitHub gave you, but with
     your GitHub <font color="orange">username</font> and <font
-    color="red">password</font> added.
-    
-    If your GitHub account uses two-factor authentication (2FA), you
-    will have to <a href="https://github.com/settings/tokens">generate
-    a personal access token</a> and use that in place of your actual
-    password in the URL. This token should have “repo” scope enabled,
-    only.
+    color="red">token</font> substituted in.  Technically this last may
+    be a password, but when you follow GitHub’s recommendation to use
+    two-factor authentication (2FA), you have to [generate a personal
+    access token](https://github.com/settings/tokens) (PAT) instead and
+    use that in place of your actual password in the URL.  GitHub has
+    two kinds of token, and either works.
 
-    You can also run the command above outside of any open checkout of
-    your project by supplying the “<code>-R&nbsp;repository</code>”
-    option.
+    Select “Generate new token”, not the “(classic)” form.  Disable
+    Expiration, because this will end up baked into the mirror setup;
+    that comes at a small cost to security, but you limit the blast
+    radius by choosing “Only select repositories” under “Repository
+    access” and picking the new mirror repo.  Under Permissions, click
+    “Add permissions”, then add “Contents” and set it to “Read and
+    write”.  (You will not see this option if you did not bind the PAT
+    to a specific repo.)  That implicitly adds the Metadata permission,
+    read-only. If your project has files in
+    <code>.github/workflows</code>, add the “Workflows” permission, too.
+
+    After you click “Generate token,” copy the value beginning with
+    <code>github_pat_…</code> into the command above. You might want to
+    record it in a password manager, because GitHub will never show it
+    again after that screen closes.  The token acts like a
+    single-purpose password, good for nothing other than updating this
+    repo mirror.
+
+    Fossil remembers the URL, token included, in the
+    <code>.mirror_state</code> directory of the Git mirror and in the
+    Fossil repository file, so don’t let other people read either
+    one.  If you push over SSH, give
+    the SSH URL (<code>git@github.com:username/project.git</code>) and
+    you don’t need a token at all.
 
 4.  Get some coffee.  Depending on the size of your project, the
-    initial "<code>fossil git export</code>" command in the previous
+    initial “<code>fossil git export</code>” command in the previous
     step might run for several minutes.
 
 5.  And you are done!  Assuming everything worked, your project is now
@@ -71,14 +108,37 @@ by following these steps:
 
           $ fossil git status
 
+## <a id='others'></a>Other Git Hosts
+
+Exporting to other Git hosts works, and only Step 3 in the above recipe is specific to GitHub.  Fossil builds an
+ordinary Git repository and runs “`git push --mirror URL`”, so you supply
+`--autopush` with the URL of an empty project on any host that accepts
+a Git push.  Neither Git nor Fossil know about tokens, scopes, permissions etc, so
+each service has its own:
+
+  *  [GitLab](https://docs.gitlab.com/user/profile/personal_access_tokens/)
+     needs a personal or project access token with the
+     `write_repository` scope if your account uses two-factor
+     authentication.  GitLab accepts any non-blank username with a
+     token.
+
+  *  [Codeberg](https://docs.codeberg.org/security/2fa/) and other
+     Forgejo hosts accept your account password unless you’ve enabled
+     two-factor authentication.  With it enabled you need an access
+     token that has
+     [write access to repositories](https://forgejo.org/docs/latest/user/token-scope/),
+     the `write:repository` scope.
+
+There are plenty of other Git forges, including deployments of Forgejo, the software behind Codeberg.
+
 ## Notes:
 
-  *  Unless you specify --force, the mirroring only happens if the Fossil
-     repo has changed, with Fossil reporting "no changes", because Fossil 
+  *  Unless you specify `--force`, the mirroring only happens if the Fossil
+     repo has changed, with Fossil reporting “no changes”, because Fossil 
      does not care about the success or failure of the mirror run. If a mirror
      run failed (for example, due to an incorrect password, or a transient
      error at github.com), Fossil will not retry until there has been a repo
-     change or --force is supplied.
+     change or `--force` is supplied.
 
   *  The mirroring is one-way.  If you check in changes on GitHub, those
      changes will not be reabsorbed by Fossil.  There are technical problems
@@ -88,20 +148,20 @@ by following these steps:
 
      This also means that you cannot accept pull requests on GitHub.
 
-  *  The "`fossil git export`" command creates subprocesses that run "`git`"
+  *  The “`fossil git export`” command creates subprocesses that run “`git`”
      commands, so you must have Git installed on your machine for any
      of this to work.
 
   *  The Git repository will have an extra unmanaged top-level directory named
-     "`.mirror_state`" that contains one or more files.  Those files are
+     “`.mirror_state`” that contains one or more files.  Those files are
      used to store the intermediate state of the translation so that
-     subsequent invocations of "`fossil git export`" will know where you
+     subsequent invocations of “`fossil git export`” will know where you
      left off the last time and what new content needs to be moved over into
      Git.  Be careful not to mess with the `.mirror_state` directory or
      any of its contents.  Do not put those files under Git management.  Do
      not edit or delete them.
 
-  *  The name of the "trunk" branch is automatically translated into "master"
+  *  The name of the “trunk” branch is automatically translated into “master”
      in the Git mirror unless you give the `--mainbranch` option.
 
   *  Only check-ins and simple tags are translated to Git.  Git does not
@@ -122,8 +182,9 @@ by following these steps:
   
   *  If your Fossil user contact info is not set and this repository was not
      initially [imported from Git](./inout.wiki), `fossil git export` will
-     construct a generic `user@noemail.net` for the Git *committer* and *author*
-     email fields of each commit. However, Fossil will first attempt to parse an
+     construct a generic `user@noemail.invalid` for the Git *committer* and
+     *author* email fields of each commit. However, Fossil will first attempt
+     to parse an
      email address from your user contact info, which can be set through a
      Fossil [UI][ui] browser window or with the [`user contact`][usercmd]
      subcommand on the command line. Alternatively, if this repository was
@@ -131,6 +192,14 @@ by following these steps:
      [`fx_git`][fxgit] table will be queried for correspondent email addresses.
      Only if neither of these methods produce a user specified email will the
      abovementioned generic address be used.
+
+  *  [Decisions in Fossil’s Git export and import](./fossil-git-decisions.md)
+     gives the rules that the export and the import follow.
+     [Fixing Git mirrors made by Fossil 2.28 or
+     earlier](./fixing-fossil-exports-to-git.md) has the steps to complete
+     and repack an older mirror.  [The lossy Git data model, and Fossil
+     comparisons](./fossil-vs-git-lossy-data-model.md) lists the history
+     that Git loses and Fossil keeps.
 
 [attr]: /help/import
 [fxgit]: ./inout.wiki#fx_git
@@ -161,6 +230,6 @@ that runs at 17 minutes after the hour, every hour that does:
     /usr/bin/fossil git export -R /home/www/fossil/fossil.fossil
     /usr/bin/fossil git export -R /home/www/fossil/sqlite.fossil
 
-The initial two "sync" commands pull in changes from the primary
+The initial two “sync” commands pull in changes from the primary
 Fossil repositories for Fossil and SQLite.  The last two lines
 export the changes to Git and push the results up to GitHub.

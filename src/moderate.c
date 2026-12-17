@@ -166,11 +166,11 @@ void moderation_disapprove(int objid){
 void moderation_approve(char class, int rid){
   if( !moderation_pending(rid) ) return;
   db_begin_transaction();
+  content_make_public(rid);
   db_multi_exec(
-    "DELETE FROM private WHERE rid=%d;"
     "INSERT OR IGNORE INTO unclustered VALUES(%d);"
     "INSERT OR IGNORE INTO unsent VALUES(%d);",
-    rid, rid, rid
+    rid, rid
   );
   db_multi_exec("DELETE FROM modreq WHERE objid=%d", rid);
   admin_log("Approved moderation of rid %c-%d.", class, rid);

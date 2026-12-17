@@ -211,10 +211,7 @@ int tag_insert(
       break;
     }
     case TAG_PRIVATE: {
-      db_multi_exec(
-        "INSERT OR IGNORE INTO private(rid) VALUES(%d);",
-        rid
-      );
+      content_make_private(rid);
     }
   }
   if( zCol ){

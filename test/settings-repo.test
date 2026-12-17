@@ -44,23 +44,32 @@ set all_settings [get_all_settings]
 
 #
 # Spot-check the TH1 "setting" bridge on a small fixed sample only.
-# Every setting still gets full CLI set/unset/get coverage below;
 # th1.test already exercises TH1 setting more broadly.
 #
 set th1_sample [list autosync ignore-glob manifest]
 
-foreach name $all_settings {
-  #
-  # HACK: Make 100% sure that there are no non-default setting values
-  #       present anywhere.
-  #
-  if {$name eq "manifest"} {
-    fossil unset $name --exact --global -expectError
-  } else {
-    fossil unset $name --exact --global
+#
+# At -assurance smoke, returns the settings in NAMES that are in
+# th1_sample or that get_sample_settings returns, which is the first
+# setting in NAMES for each distinct KINDS value from
+# get_source_settings.  At ci and stress, returns NAMES, so the tests
+# below run the CLI set, unset and get commands on every setting.
+#
+proc smoke_sample {names} {
+  if {[test_assurance] ne "smoke"} {
+    return $names
   }
-  fossil unset $name --exact
+  set sample [concat $::th1_sample [get_sample_settings $names]]
+  return [lmap name $names {
+    expr {$name in $sample ? $name : [continue]}
+  }]
 }
+
+if {[test_assurance] eq "smoke"} {
+  test_skip_part "all but one setting of each flag combination need\
+-assurance ci or stress"
+}
+set all_settings [smoke_sample $all_settings]
 
 foreach name $th1_sample {
   #
@@ -210,7 +219,7 @@ foreach name $all_settings {
 set pattern(5) \
   {^%name%[ ]+\n  \(overridden by contents of file \.fossil-settings/%name%\)$}
 
-set versionable_settings [get_versionable_settings]
+set versionable_settings [smoke_sample [get_versionable_settings]]
 file mkdir .fossil-settings
 
 foreach name $versionable_settings {

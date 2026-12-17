@@ -170,6 +170,15 @@ static void http_build_header(
   if( g.url.subpath ){
     /* The subpath is already percent-encoded. */
     blob_append(pHdr, g.url.subpath, -1);
+  }else if( g.url.useProxy && !g.url.isHttps ){
+    /* Append absolute target name with no user/password
+     * for proxies. See RFC 9112 section 3.2.2. */
+    blob_appendf(pHdr, "http://%s", g.url.hostname);
+    if( g.url.proxyUrlPath==0 || g.url.proxyUrlPath[0]==0 ){
+      blob_append_char(pHdr, '/');
+    }else{
+      http_append_request_target(pHdr, g.url.proxyUrlPath);
+    }
   }else if( g.url.path==0 || g.url.path[0]==0 ){
     blob_append_char(pHdr, '/');
   }else{
@@ -729,6 +738,8 @@ int http_exchange(
       int wasHttps;
       int wasProxy;
       int priorUrlFlags;
+      UrlData target;
+      char *zTarget;
 
       if ( --maxRedirect == 0){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
@@ -759,20 +770,32 @@ int http_exchange(
       wasHttps = g.url.isHttps;
       wasProxy = g.url.useProxy;
       priorUrlFlags = g.url.flags;
-      url_parse(&zLine[i], 0);
-      if( wasHttps && !g.url.isHttps ){
+      if( zLine[i]=='/' && zLine[i+1]!='/' ){
+        /* RFC 9110 section 10.2.2 allows a relative reference.  This is
+        ** an absolute path on the same server. */
+        zTarget = mprintf("%s://%s%s", g.url.isHttps ? "https" : "http",
+                          g.url.hostname, &zLine[i]);
+      }else{
+        zTarget = fossil_strdup(&zLine[i]);
+      }
+      url_parse_local(zTarget, 0, &target);
+      fossil_free(zTarget);
+      if( wasHttps && !target.isHttps ){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
           fossil_warning("cannot redirect from HTTPS to HTTP");
         }
+        url_unparse(&target);
         goto write_err;
       }
-      if( g.url.isSsh || g.url.isFile ){
+      if( target.isSsh || target.isFile ){
         if( (mHttpFlags & HTTP_QUIET)==0 ){
           fossil_warning("cannot redirect to %s", &zLine[i]);
         }
+        url_unparse(&target);
         goto write_err;
       }
       transport_close(&g.url);
+      g.url = target;
       transport_global_shutdown(&g.url);
       fSeenHttpAuth = 0;
       if( g.zHttpAuth ) free(g.zHttpAuth);
@@ -885,7 +908,7 @@ int http_exchange(
         fossil_warning("chunked reply: invalid chunk size");
         goto write_err;
       }
-      if( !http_chunk_ext_ok(&zChunk[j]) ){
+      if( !http_chunk_ext_ok(&zChunk[j]) || transport_line_has_nul() ){
         fossil_warning("chunked reply: malformed chunk size line");
         goto write_err;
       }
@@ -1101,7 +1124,9 @@ void test_httpmsg_command(void){
     zOutFile = "-";
     mHttpFlags |= HTTP_QUIET;
   }
-  http_exchange(&in, &out, mHttpFlags, 4, zMimetype);
+  if( http_exchange(&in, &out, mHttpFlags, 4, zMimetype) ){
+    fossil_fatal("HTTP request to %s failed", g.url.canonical);
+  }
   if( zOutFile ) blob_write_to_file(&out, zOutFile);
   blob_zero(&in);
   blob_zero(&out);

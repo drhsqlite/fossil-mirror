@@ -155,6 +155,7 @@ void clone_cmd(void){
   int allowNested = find_option("nested",0,0)!=0; /* Used by open */
   const char *zRepo = 0;      /* Name of the new local repository file */
   const char *zWorkDir = 0;   /* Open in this directory, if not zero */
+  char *zTmp;                 /* The clone is made in this file */
 
 
   /* Also clone private branches */
@@ -211,12 +212,26 @@ void clone_cmd(void){
       fossil_fatal("there is already an open tree at %s", g.zLocalRoot);
     }
   }
+  /* The clone is made in zTmp, which is renamed to zRepo once the clone
+  ** is complete. A zTmp left by an interrupted clone is deleted, with
+  ** journals.
+  */
+  zTmp = mprintf("%s-clone-tmp", zRepo);
+  {
+    static const char *const azSuffix[] = { "", "-journal", "-wal", "-shm" };
+    int i;
+    for(i=0; i<count(azSuffix); i++){
+      char *zFile = mprintf("%s%s", zTmp, azSuffix[i]);
+      file_delete(zFile);
+      fossil_free(zFile);
+    }
+  }
   url_parse(g.argv[2], urlFlags);
   if( zDefaultUser==0 && g.url.user!=0 ) zDefaultUser = g.url.user;
   if( g.url.isFile ){
-    file_copy(g.url.name, zRepo);
+    file_copy(g.url.name, zTmp);
     db_close(1);
-    db_open_repository(zRepo);
+    db_open_repository(zTmp);
     db_open_config(1,0);
     db_record_repository_filename(zRepo);
     url_remember();
@@ -231,8 +246,8 @@ void clone_cmd(void){
     fossil_print("Repository cloned into %s\n", zRepo);
   }else{
     db_close_config();
-    db_create_repository(zRepo);
-    db_open_repository(zRepo);
+    db_create_repository(zTmp);
+    db_open_repository(zTmp);
     db_open_config(0,0);
     db_begin_transaction();
     db_record_repository_filename(zRepo);
@@ -271,7 +286,7 @@ void clone_cmd(void){
     db_end_transaction(0);
     db_close(1);
     if( nErr ){
-      file_delete(zRepo);
+      file_delete(zTmp);
       if( g.fHttpTrace ){
         fossil_fatal(
           "server returned an error - clone aborted\n\n%s",
@@ -284,7 +299,7 @@ void clone_cmd(void){
         );
       }
     }
-    db_open_repository(zRepo);
+    db_open_repository(zTmp);
   }
   db_begin_transaction();
   if( db_exists("SELECT 1 FROM delta WHERE srcId IN phantom") ){
@@ -292,7 +307,12 @@ void clone_cmd(void){
                  " the clone is probably incomplete and unusable.");
   }
   fossil_print("Rebuilding repository meta-data...\n");
-  rebuild_db(1, 0);
+  if( rebuild_db(1, 0, 1)>0 ){
+    db_end_transaction(1);
+    db_close(1);
+    file_delete(zTmp);
+    fossil_fatal("clone failed an artifact hash check");
+  }
   if( !noCompress ){
     int nDelta = 0;
     i64 nByte;
@@ -320,6 +340,11 @@ void clone_cmd(void){
   zPassword = db_text(0, "SELECT pw FROM user WHERE login=%Q", g.zLogin);
   fossil_print("admin-user: %s (password is \"%s\")\n", g.zLogin, zPassword);
   hash_user_password(g.zLogin);
+  db_close(1);
+  if( file_rename(zTmp, zRepo, 0, 0) ){
+    fossil_fatal("cannot rename %s to %s", zTmp, zRepo);
+  }
+  fossil_free(zTmp);
   if( zWorkDir!=0 && zWorkDir[0]!=0 && !noOpen ){
     Blob cmd;
     fossil_print("opening the new %s repository in directory %s...\n",

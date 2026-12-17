@@ -187,9 +187,6 @@ set ::env(FOSSIL_USER) "JSON-TEST-USER"
 
 test_setup
 
-# Stop backoffice from running during this test as it can cause hangs.
-fossil settings backoffice-disable 1
-
 # Check for basic envelope fields in the result with an error
 fossil_json -expectError
 test_json_envelope json-enverr [concat resultCode fossil timestamp \

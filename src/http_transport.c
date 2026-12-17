@@ -39,8 +39,9 @@ static struct {
   char *zInFile;          /* Name of inbound file for FILE: */
   FILE *pLog;             /* Log output here */
   int bTest;              /* file:// testing */
+  int bLineNul;           /* The last line received contained a NUL */
 } transport = {
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
 /*
@@ -513,6 +514,7 @@ char *transport_receive_line(UrlData *pUrlData){
   int iStart;
 
   i = iStart = transport.iCursor;
+  transport.bLineNul = 0;
   while(1){
     if( i >= transport.nUsed ){
       transport_load_buffer(pUrlData, pUrlData->isSsh ? 2 : 10000);
@@ -523,6 +525,9 @@ char *transport_receive_line(UrlData *pUrlData){
         transport.iCursor = i;
         break;
       }
+    }
+    if( transport.pBuf[i]==0 ){
+      transport.bLineNul = 1;
     }
     if( transport.pBuf[i]=='\n' ){
       transport.iCursor = i+1;
@@ -536,6 +541,14 @@ char *transport_receive_line(UrlData *pUrlData){
   }
   if( g.fSshTrace ) printf("Got line: [%s]\n", &transport.pBuf[iStart]);
   return &transport.pBuf[iStart];
+}
+
+/*
+** Return true if the line that transport_receive_line() most recently
+** returned contained a NUL byte, which ends the line.
+*/
+int transport_line_has_nul(void){
+  return transport.bLineNul;
 }
 
 /*

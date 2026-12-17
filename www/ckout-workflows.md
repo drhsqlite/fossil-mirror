@@ -1,10 +1,10 @@
 # Check-Out Workflows
 
-Because Fossil separates the concept of “check-out directory” from
-“repository DB file,” it gives you the freedom to choose from several
+By separating the check-out directory and repository DB file
+concepts, Fossil gives you the freedom to choose from several
 working styles. Contrast Git, where the two concepts are normally
 intermingled in a single working directory, which strongly encourages
-the “update in place” working style.
+the switch-in-place working style.
 
 
 ## <a id="mcw"></a> Multiple-Checkout Workflow
@@ -42,8 +42,8 @@ Now you have five separate check-out directories: one each for:
 *   a “scratch” directory for experiments you don’t want to do in the
     other check-out directories; and
 *   a “test” directory where you’re currently running a long-running
-    test to evaluate a user bug report against the version as of last
-    April Fool’s Day.
+    test to evaluate a user bug report against the version committed
+    on a given date.
 
 Each check-out operates independently of the others.
 
@@ -62,8 +62,7 @@ a [Heisenbug][hb], forcing it to show itself. While that runs, you can
 open a new terminal tab, “`cd ../trunk`”, and get back
 to work.
 
-[hb]:     https://en.wikipedia.org/wiki/Heisenbug
-
+[hb]: https://en.wikipedia.org/wiki/Heisenbug
 
 
 ## <a id="scw"></a> Single-Checkout Workflows
@@ -87,7 +86,6 @@ The most idiomatic way is as follows:
 Basically, you replace the `cd` commands in the multiple checkouts
 workflow above with `fossil up` commands.
 
-
 #### <a id="open"></a> Opening a Repository by URI
 
 You can instead open the repo’s URI directly:
@@ -107,7 +105,6 @@ to behave like `git clone` would therefore make the behavior surprising
 to Fossil users. (See [our discussions][caod] if you want the full
 details.)
 
-
 #### <a id="clone"></a> Git-Like Clone-and-Open
 
 Fossil also supports a more Git-like alternative:
@@ -123,7 +120,7 @@ check-out, solving our major problem with the Git design.
 
 If you want the repo to be named something else, adjust the URL:
 
-    fossil clone https://fossil-scm.org/fossil/fsl
+    fossil clone https://fossil-scm.org/home/fsl
 
 That gets you `fsl.fossil` checked out into `fsl/`.
 

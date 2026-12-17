@@ -106,13 +106,22 @@ void publish_cmd(void){
     describe_artifacts_to_stdout("IN ok", 0);
   }else{
     /* Standard behavior is simply to remove the published documents from
-    ** the PRIVATE table */
+    ** the PRIVATE table, then expand any newly-public artifact which is
+    ** stored as a delta of a still-private one. */
+    Stmt q;
     db_multi_exec(
       "DELETE FROM ok WHERE rid NOT IN private;"
       "DELETE FROM private WHERE rid IN ok;"
       "INSERT OR IGNORE INTO unsent SELECT rid FROM ok;"
       "INSERT OR IGNORE INTO unclustered SELECT rid FROM ok;"
     );
+    db_prepare(&q,
+      "SELECT rid FROM delta WHERE rid IN ok AND srcid IN private"
+    );
+    while( db_step(&q)==SQLITE_ROW ){
+      content_undelta(db_column_int(&q, 0));
+    }
+    db_finalize(&q);
   }
   db_end_transaction(0);
 }

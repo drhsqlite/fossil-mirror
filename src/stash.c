@@ -367,12 +367,23 @@ static void stash_apply(int stashid, int nConflict){
         fossil_print("UPDATE %s\n", zNew);
       }else{
         int rc;
+        int same = 0;   /* True if local file already matches stash */
         if( isLink || isNewLink ){
           rc = -1;
           blob_zero(&b); /* because we reset it later */
           fossil_print("***** Cannot merge symlink %s\n", zNew);
         }else{
-          rc = merge_3way(&a, zOPath, &b, &out, MERGE_KEEP_FILES);
+          if( blob_compare(&disk, &b)==0 ){
+            /* The local file already matches the stashed version, so
+            ** there is nothing to merge, even for a binary file.  Use that
+            ** version as the merge result so that the usual write,
+            ** exe-bit, and rename handling below still applies. */
+            same = 1;
+            rc = 0;
+            blob_copy(&out, &b);
+          }else{
+            rc = merge_3way(&a, zOPath, &b, &out, MERGE_KEEP_FILES);
+          }
           if( rc>=0 ){
             blob_write_to_file(&out, zNPath);
             file_setexe(zNPath, isExec);
@@ -388,6 +399,7 @@ static void stash_apply(int stashid, int nConflict){
           nConflict++;
         }else{
           fossil_print("MERGE %s\n", zNew);
+          if( same ) fossil_print("  already identical, nothing to merge\n");
         }
       }
       blob_reset(&a);

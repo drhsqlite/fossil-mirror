@@ -229,8 +229,9 @@ oval "Start" fit; arrow; box "Hello, World!" fit; arrow; oval "Done" fit
 
 > *   In-line images are made using **\!\[alt-text\]\(image-URL\)**.
 > *   Use HTML for advanced formatting; see [Safe HTML](#safe-html) above.
-> *   **\<!--** HTML-style comments **-->** are allowed through only when
->     the safe-HTML rules are bypassed.
+> *   **\<!--** HTML-style comments **-->** are passed through to the
+>     generated HTML, so they are not visible on the rendered page.
+>     A **\<!--** without a closing **-->** is shown as text.
 > *   Escape special characters (ex: **\[** **\(** **\|** **\***)
 >     using backslash (ex: **\\\[** **\\\(** **\\\|** **\\\***).
 > *   A line consisting of **---**, **\*\*\***, or **\_\_\_** is a horizontal

@@ -188,6 +188,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
     const char *zName;
     int chnged = 0;
     int oldChnged;
+    int isNotFile = 0;
 #ifndef _WIN32
     int origPerm;
     int currentPerm;
@@ -219,6 +220,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
         nErr++;
       }
       chnged = 1;
+      isNotFile = 1;
     }
     if( origSize!=currentSize ){
       if( chnged!=1 ){
@@ -226,7 +228,7 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
         ** need to check the mtime or hash */
         chnged = 1;
       }
-    }else if( chnged==1 && rid!=0 && !isDeleted ){
+    }else if( chnged==1 && rid!=0 && !isDeleted && !isNotFile ){
       /* File is believed to have changed but it is the same size.
       ** Double check that it really has changed by looking at content. */
       const char *zUuid = db_column_text(&q, 5);
@@ -281,6 +283,46 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
   db_finalize(&q);
   if( nErr ) fossil_fatal("abort due to prior errors");
   db_end_transaction(0);
+}
+
+/*
+** Before files are written to the check-out, abort if two of the
+** pathnames that the SELECT statement zFormat selects (in its result
+** column pathname) differ only in letter case and the check-out
+** treats filenames as case-insensitive.  Such names are one file on
+** disk, so writing both would make one file overwrite the other.  Names
+** are compared as filename_collation() compares them.
+*/
+void vfile_check_case_collisions(const char *zFormat, ...){
+  Stmt q;
+  Blob bad;
+  char *zSql;
+  va_list ap;
+  if( filenames_are_case_sensitive() ) return;
+  va_start(ap, zFormat);
+  zSql = vmprintf(zFormat, ap);
+  va_end(ap);
+  blob_init(&bad, 0, 0);
+  db_prepare(&q,
+    "SELECT group_concat(DISTINCT pathname) FROM (%s)"
+    " GROUP BY pathname %s HAVING count(DISTINCT pathname)>1"
+    " ORDER BY 1",
+    zSql /*safe-for-%s*/, filename_collation()
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    blob_appendf(&bad, "\n  %s", db_column_text(&q, 0));
+  }
+  db_finalize(&q);
+  fossil_free(zSql);
+  if( blob_size(&bad) ){
+    fossil_fatal("these filenames differ only in letter case, so this"
+                 " check-out can hold only one file of each group:%s\n"
+                 "No files were changed.  Rename the files in the"
+                 " repository, or, if this file system keeps such names"
+                 " distinct, turn the case-sensitive setting on.",
+                 blob_str(&bad));
+  }
+  blob_reset(&bad);
 }
 
 /*

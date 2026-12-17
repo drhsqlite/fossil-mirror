@@ -99,6 +99,21 @@ test_eq manifest-delta-json-baseline [fossil_sql "SELECT
     (SELECT uuid FROM blob WHERE rid=(SELECT baseid FROM plink
       WHERE cid=(SELECT rid FROM blob WHERE uuid='$manifestV3')))"] 1
 
+# A delta manifest names a file whose permission alone differs from the
+# baseline, and does not name it once the permission is the baseline's.
+if {!$::is_windows} {
+  file attributes c.txt -permissions 0755
+  fossil commit --delta -m exec-delta
+  fossil artifact [manifest_ci exec-delta]
+  test manifest-delta-permission {[string match "B *" $RESULT]
+      && [regexp {\nF c.txt [0-9a-f]+ x\n} $RESULT]}
+  file attributes c.txt -permissions 0644
+  fossil commit --delta -m exec-delta-off
+  fossil artifact [manifest_ci exec-delta-off]
+  test manifest-delta-permission-off {[string match "B *" $RESULT]
+      && ![regexp {\nF c.txt } $RESULT]}
+}
+
 ###############################################################################
 # With case-sensitive off, a file named in another letter case is the file
 # the check-in holds.  test-ci-mini does not commit without --wet-run.
