@@ -368,7 +368,7 @@ void secaudit0_page(void){
     @ of this repository.
   }
 
-  zVulnReport = db_get("vuln-report","log");
+  zVulnReport = db_get("vuln-report","block");
   if( fossil_strcmp(zVulnReport,"block")!=0
    && fossil_strcmp(zVulnReport,"fatal")!=0
   ){
