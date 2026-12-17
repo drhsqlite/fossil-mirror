@@ -126,6 +126,8 @@ proc http_relay {args} {
   set log relay-[getSeqNo].log
   lappend ::httpPids {*}[exec $::httpPython -I \
       [file join $::testfiledir http-relay.py] {*}$args >& $log &]
+  set pid [lindex $::httpPids end]
+  lappend ::testServers [list $pid $pid $log]
   for {set i 0} {$i < 100} {incr i} {
     after 100
     if {[regexp {listening (\d+)} [read_file $log] -> port]} {

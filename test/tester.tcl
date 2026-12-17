@@ -281,7 +281,7 @@ proc fossil_maybe_answer {answer args} {
   set execCmd [list eval exec]
   if {$keepNewline} {lappend execCmd -keepnewline}
   lappend execCmd $cmd
-  set prompt_file [file join $::tempPath fossil_prompt_answer]
+  set prompt_file [file join $::tempPath fossil_prompt_answer_[pid]]
   if {[string length $answer] > 0} {
     protOut $answer
     write_file $prompt_file $answer\n
@@ -1537,17 +1537,18 @@ proc test_start_server { repository {varName ""} args } {
   }
   if {$::is_windows} {
     set stopArg [file join [getTemporaryPath] [appendArgs \
-        [string trim [clock seconds] -] _ [getSeqNo] .stopper]]
+        [pid] _ [string trim [clock seconds] -] _ [getSeqNo] .stopper]]
     lappend command --stopper $stopArg
   }
   set outFileName [file join $tempPath [appendArgs \
-      fossil_server_ [string trim [clock seconds] -] _ \
+      fossil_server_ [pid] _ [string trim [clock seconds] -] _ \
       [getSeqNo]]].out
   lappend command {*}$args $repository >&$outFileName &
   set pid [eval $command]
   if {!$::is_windows} {
     set stopArg $pid
   }
+  lappend ::testServers [list $stopArg $pid $outFileName]
   # The server prints its port in a line such as "Listening for HTTP
   # requests on TCP port localhost:8081, IPv4 and IPv6".  The port is
   # followed by a comma or the end of the line.
@@ -1571,6 +1572,8 @@ proc test_start_server { repository {varName ""} args } {
 # it makes the server exit.  Elsewhere it is the server's process ID.
 # FILENAME is a temporary output file to delete.
 proc test_stop_server { stopArg pid fileName } {
+  set ::testServers \
+      [lsearch -all -inline -not -exact -index 1 $::testServers $pid]
   if {$::is_windows} {
     if {[string length $stopArg] > 0 && \
         ![file exists $stopArg] && \
@@ -1683,7 +1686,7 @@ if {$is_windows} {
 }
 
 if {[catch {
-  set tempFile [file join $tempPath temporary.txt]
+  set tempFile [file join $tempPath temporary_[pid].txt]
   write_file $tempFile [clock seconds]; file delete $tempFile
 } error] != 0} {
   error "Could not write file \"$tempFile\" in directory \"$tempPath\",\
@@ -1747,6 +1750,7 @@ proc unset_new_globals {before} {
 set seqNo 0
 
 foreach testfile $argv {
+  set testServers [list]
   set globalsBefore [info globals]
   lappend globalsBefore globalsBefore
   protOut "***** $testfile ******"
@@ -1754,6 +1758,8 @@ foreach testfile $argv {
     test_report test-framework-$testfile 0 "" [list "error: $testerror"]
     protOut "!!!!! $testfile: $testerror"
     protOutDict $testopts
+    # Stop the servers that the test file started and didn't stop.
+    foreach server $testServers {test_stop_server {*}$server}
     # A test file that raises an error stops before its own test_cleanup,
     # and the directories it leaves make the next file's test_cleanup fail.
     if {[catch {test_cleanup $testfile.test} cleanuperror]} {
