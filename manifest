@@ -1,5 +1,5 @@
-C Improved\sreadability\sof\s`make\stest`\soutput:\n\n\s\s*\s\scolorized\sOK/FAILURE\sindicators\n\s\s*\s\smoved\ssummary\sreport\sinto\sthe\sfinal\sline,\safter\sthe\stime\staken,\sto\n\s\s\s\s\sincrease\sthe\schance\sof\sit\sbeing\sseen\sand\sunderstood\n\s\s*\s\sgiving\sthis\ssummary\son\sOK\sas\swell,\snot\sjust\sthe\sprior\s"broken"\scase
-D 2026-12-17T18:16:28.245
+C Merged\strunk\simprovements\sin
+D 2026-12-17T18:33:56.306
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -17,7 +17,7 @@ F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def d7131077501389ade19c3666e1eff44e2e36979e8173359452e30d578afada7b
+F auto.def 035edaa2ad3f7b2a198c5a583fc79cd5d91fb98cc1134d2c65e948e7bf08968c
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -477,7 +477,7 @@ F src/hbmenu.js 1b46625447424257946f4743fe792b71ed9e233c772d3233c643a807f3c626ae
 F src/hname.c a40c637ebad60edc30b99d7307c4f95a55753be20862267787cdf6cd9146f53c
 F src/hook.c 622578a5156b42001f583e8446e6418f6419b8a27670c2d5530b91975ff1b35a
 F src/href.js 97641963c7127a0c000c5a90ad2e2b3b2d216614b6f552737b552aa68feb0f21
-F src/http.c 16333bcdbd435211f557887257dfb57bc46ca9baf42ca4d671bf9e126ea7fe0e
+F src/http.c 1bdb51d96de2db5f0d2f052b1a0ad7b45907484cfac1613089cc8dc99a1d5c88
 F src/http_socket.c d2ce2d6a398530b4aa3c48ffe5a52afb8f663931847f4b58ded42d63b01ae1c6
 F src/http_ssl.c 264405ce8f161b0a146fc8638c3ffa7a7348b05f76d6a22c13222b3074441e6c
 F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880216b51c
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P ac3251f6d1177204ffc99761a0bf1fd71ad73258cb49a7fd7bb98e081d2c5b8f
-R ddc223d0e5b7a51a1daa48d2aa88d557
+P 91404c16ea98095834c0c2c9ad82853d131c2d838762ca5517622a2faebe6b69 ec2b29a5a51dfa297e5d8842248aaa5b823c8f4d9916014c4ed6df8103d3d2dd
+R 22889487f9c15a4d3395ff9be0e7dcf6
 U wyoung
-Z 7227ec4c638c59c1ea2d86cf5e9f4bd3
+Z 3fe6f33578932d8052dc8cc7dd8ffcd2
 # Remove this line to create a well-formed Fossil manifest.
