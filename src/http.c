@@ -890,6 +890,7 @@ int http_exchange(
     while( (zChunk = transport_receive_line(&g.url))!=0 && zChunk[0]!=0 ){
       i64 nChunk = 0;       /* Size of this chunk in bytes (wide, unclamped) */
       i64 nPrior;           /* Bytes already in pReply (matches blob nUsed) */
+      char cEnd;            /* Byte read from the CRLF after the chunk */
       int j;                /* Number of hex digits in the chunk size */
       /* The size is one or more hex digits (RFC 9112 section 7.1),
       ** with no sign, "0x" or leading space. */
@@ -939,11 +940,11 @@ int http_exchange(
           pReply->nUsed = (unsigned int)nPrior;
         }
       }
-      /* The chunk data ends with CRLF (RFC 9112 section 7.1), which
-      ** reads as an empty line.  Anything else means the chunk size
-      ** was wrong. */
-      zChunk = transport_receive_line(&g.url);
-      if( zChunk==0 || zChunk[0]!=0 ){
+      /* The chunk data ends with CRLF (RFC 9112 section 7.1).  Anything
+      ** else means the chunk size was wrong. */
+      if( transport_receive(&g.url, &cEnd, 1)!=1 || cEnd!='\r'
+       || transport_receive(&g.url, &cEnd, 1)!=1 || cEnd!='\n'
+      ){
         fossil_warning("chunked reply: no line end after chunk data");
         goto write_err;
       }
