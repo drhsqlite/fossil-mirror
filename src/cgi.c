@@ -2801,6 +2801,10 @@ int cgi_http_server(
       if( listen4>0 ){
         setsockopt(listen4, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
         rc = bind(listen4, (struct sockaddr*)&inaddr4, sizeof(inaddr4));
+        /* Call listen() before choosing this port.  With SO_REUSEADDR, two
+        ** servers that start together can both bind() a port, and listen()
+        ** then fails for one of them. */
+        if( rc>=0 ) rc = listen(listen4, 10);
         if( rc<0 ){
           close(listen4);
           listen4 = -1;
@@ -2856,8 +2860,11 @@ int cgi_http_server(
   /* If we get to this point, that means there is at least one listening
   ** socket on either listen4 or listen6 and perhaps on both. */
   assert( listen4>0 || listen6>0 );
-  if( listen4>0 ) listen(listen4,10);
-  if( listen6>0 ) listen(listen6,10);
+  if( (listen4>0 && listen(listen4,10)<0)
+   || (listen6>0 && listen(listen6,10)<0)
+  ){
+    fossil_fatal("cannot listen for requests: %s", strerror(errno));
+  }
   if( zBrowser && (flags & HTTP_SERVER_UNIXSOCKET)==0 ){
     assert( strstr(zBrowser,"%d")!=0 );
     zBrowser = mprintf(zBrowser /*works-like:"%d"*/, iPort);
@@ -2871,7 +2878,9 @@ int cgi_http_server(
       }
     }else
 #endif
-    if( fossil_system(zBrowser)<0 ){
+    /* zBrowser ends with "&", so the status is 0 if the shell starts.  If the
+    ** shell cannot start, system() returns -1 or the status 127. */
+    if( fossil_system(zBrowser)!=0 ){
       fossil_warning("cannot start browser: %s\n", zBrowser);
     }
   }

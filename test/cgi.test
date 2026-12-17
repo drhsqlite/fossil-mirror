@@ -2043,6 +2043,21 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
     test_skip_part "no pgrep program: the killed server process tests"
   }
 
+  # Servers that start together each listen on a port of their own.
+  set cgiPids [list]
+  for {set i 0} {$i < 8} {incr i} {
+    lappend cgiPids [exec $fossilexe server --localhost $cgiRepo \
+        > port$i.out 2> /dev/null &]
+  }
+  set cgiPorts [list]
+  for {set i 0} {$i < 8} {incr i} {
+    set cgiPort none
+    cgi_wait {regexp {localhost:(\d+)} [read_file port$i.out] -> cgiPort}
+    lappend cgiPorts $cgiPort
+  }
+  foreach cgiPid $cgiPids {cgi_serve_stop $cgiPid}
+  test_eq cgi-server-own-port [llength [lsort -unique $cgiPorts]] 8
+
   # A server that is not allowed another process cannot start the
   # browser and says so, and closes a connection without a reply
   # because it cannot start a process for the request.  It goes on
