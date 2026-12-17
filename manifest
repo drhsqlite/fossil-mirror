@@ -1,5 +1,5 @@
-C Fix\s"fossil\sgdiff"\sso\sthat\sit\sonce\sagain\shonors\sthe\s"gdiff-command"\ssetting.\sSince\scheck-in\s[f3c2b9a29e540d11],\sgdiff_using_tk()\swas\scalled\sbefore\sany\sdatabase\swas\sopened,\sso\sthe\ssetting\swas\snever\sseen\sand\sthe\sTcl/Tk\sdiff\swas\salways\sused.
-D 2026-12-16T17:23:06.664
+C Fix\s"database\sis\sclosed"\serrors\sbecause\sFossil\shad\s0\stimeout\sbefore\sdb_close()\non\sthe\scheck-out\sdatabase.\sRunning\smultiple\sFossils\seg\swith\sci\sor\smultiple\ntest/*test\scommands\striggered\sthis.\sSet\stimeout\sback\sto\s15\sseconds,\sadded\stest.
+D 2026-12-17T15:09:01.749
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -421,7 +421,7 @@ F src/content.c 4f008d60bcb27eb48987c8417940dd282048c3c9dda46f98fa45faf772da6d4a
 F src/cookies.c 51b9ba6d945c8abd1b4dde2e8cfc2651bfadf219bc34951082e3c8de88667abc
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
-F src/db.c f992ef4eb4d8954adad2e25190138c4783689fbcc812f31e237837f7df9649d2
+F src/db.c db5ea3d60edd0a441e6d7b818b5d7346393add05ca510a94918202581cf462e6
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
@@ -634,7 +634,7 @@ F test/csp1.html ed027b1032cccad2f2a2bcae4364922ba11f4b5ed648dbe71493c6de9de0ffb
 F test/delta1.test fd2170d04277a07668dd5069d26b87984bb1b3dd2691af8a93c361877f61645e
 F test/deltafunc.test 48c8b1fde1fa320705b68aea4292fda21bcfa53c873b760f6d5c68742b5abefd
 F test/diff-test-1.wiki c62f7a5c91ad0fd43254091f748118a84d689b4d87755d0bc1ee0b006df7a24f
-F test/diff.test d46a4a32a75571f62543d4e92d9a113377bdb433d18e46d9dfccd9b6be120885
+F test/diff.test 0fa2bf199275ebdcabeecaba0fb6bd402c8560597dd918cb8e726ed8499a44be
 F test/fake-editor.tcl 54099e49aa13204e5c9c72a9d32c3a46eb689be5ce4e8dd0e41a8f2754cb6dc6
 F test/file1.test ffa3410f0127808147775aa162dbcf7dadc382dec20eb50e4bf039fd2b4ae632
 F test/fileStat.th1 57ada6bea09e70908d9525c41db62b915abfee58e5f7a702adda91e0c5c06a36
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 72d42ace8ea3be883f75931e0aa5dcd5b578f4f6b1f4d337a52dffd0c51b7a35
-R 96943344cdaa98250c66c181a9f6413e
-U mgagnon
-Z 17dd09028c8c1d08c69dbce59016c617
+P 73305123a3a39845987abe9f3f74bcff15d8e49271bfdc7c103c54483e42b650
+R e2d8a9d0fdf2e8bc14fb0f3fbdd5acf6
+U danshearer
+Z 89f08e5f46e6db42be7700b4687db632
 # Remove this line to create a well-formed Fossil manifest.

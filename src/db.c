@@ -3096,6 +3096,7 @@ void db_close(int reportErrors){
   g.dbIgnoreErrors++; /* Stop "database locked" warnings */
   sqlite3_exec(g.db, "PRAGMA optimize", 0, 0, 0);
   g.dbIgnoreErrors--;
+  sqlite3_busy_timeout(g.db, 15000);
   db_close_config();
 
   /* If the localdb has a lot of unused free space,

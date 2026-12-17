@@ -172,4 +172,23 @@ Index: file6.dat
 
 ###############################################################################
 
+# Lock the check-out database while "fossil diff" is ending.  The diff
+# should wait for the lock and exit with status 0.  The external diff
+# command starts the process that takes the lock and holds it for two
+# seconds.
+
+if {[test_assurance] ne "smoke" && $::tcl_platform(platform) eq "unix"} {
+  write_file lock.sql "BEGIN EXCLUSIVE;\n.shell sleep 2\nCOMMIT;\n"
+  write_file lock.tcl [string map [list FOSSIL [list $fossilexe]] {
+    exec FOSSIL sql --no-repository ./.fslckout <lock.sql >&lock.out &
+    after 1000
+    puts "lock started"
+  }]
+  fossil diff --command "\"[info nameofexecutable]\" lock.tcl" file0.dat
+  test diff-exit-waits-for-lock \
+      {$CODE == 0 && [string match "*lock started*" $RESULT]}
+}
+
+###############################################################################
+
 test_cleanup
