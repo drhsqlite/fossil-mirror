@@ -60,6 +60,16 @@ foreach var {http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy
 }
 unset var
 
+# Fossil reads the login name of the user from these variables.  A
+# package build may have none of them, and "nobody" is a login that
+# Fossil reserves.
+#
+foreach var {FOSSIL_USER LOGNAME USERNAME} {
+  unset -nocomplain ::env($var)
+}
+unset var
+set ::env(USER) fossiltest
+
 set dirty_ckout 1
 if {!$outside_fossil_repo} {
   set savedPwd [pwd]
@@ -339,9 +349,9 @@ proc fossil_raw {args} {
   set pipe [open "|[list $fossilexe {*}$args << $input 2>@1]" rb]
   fconfigure $pipe -blocking 0
   fileevent $pipe readable [list fossil_raw_read $pipe]
-  set timer [after [expr {$seconds*1000}] {set fossilRawState late}]
+  fossil_raw_countdown $seconds
   vwait fossilRawState
-  after cancel $timer
+  after cancel $::fossilRawTimer
 
   if {$fossilRawState eq "late"} {
     fossil_raw_kill $pipe
@@ -352,12 +362,34 @@ proc fossil_raw {args} {
   protDetail "RESULT ($CODE): $RESULT"
 }
 
+# Ends the wait in fossil_raw after SECONDS seconds.  Count one second at
+# a time, because "after" follows the system clock.  When the computer
+# wakes from suspend, a single timer for the whole time limit expires at
+# once, and a timer for one second uses one second of the limit.
+#
+proc fossil_raw_countdown {seconds} {
+  if {$seconds <= 0} {
+    set ::fossilRawState late
+    return
+  }
+  set ::fossilRawTimer \
+      [after 1000 [list fossil_raw_countdown [expr {$seconds - 1}]]]
+}
+
 # Adds what fossil has written on PIPE to RESULT, and ends the wait in
 # fossil_raw when fossil has closed its output.
 #
 proc fossil_raw_read {pipe} {
   append ::RESULT [read $pipe]
   if {[eof $pipe]} {set ::fossilRawState done}
+}
+
+# Send SIGNAL to the process PID, and raise an error if there is no such
+# process.  Signal 0 only checks for the process.  This uses the shell's
+# kill, because a minimal system may not have a kill program.
+#
+proc test_kill {pid {signal TERM}} {
+  exec sh -c "kill -$signal $pid"
 }
 
 # Kills the fossil process that writes to PIPE.
@@ -367,7 +399,7 @@ proc fossil_raw_kill {pipe} {
     if {$::is_windows} {
       catch {exec taskkill /F /PID $process}
     } else {
-      catch {exec kill -9 $process}
+      catch {test_kill $process KILL}
     }
   }
   catch {close $pipe}
@@ -425,10 +457,14 @@ proc request_post {path body {headers {}}
 # an empty string if there is none.  The request is written to
 # request.txt and the reply to reply.txt.  CODE is the exit status.
 #
+# Run by root, "fossil http" enters a chroot jail in the directory of
+# REPO, where the absolute paths in ARGS and in settings do not exist.
+# --nojail keeps it out of the jail.
+#
 proc fossil_http {repo text args} {
   write_file request.txt $text
   file delete reply.txt
-  fossil_raw http $repo --in request.txt --out reply.txt {*}$args
+  fossil_raw http $repo --in request.txt --out reply.txt --nojail {*}$args
   if {[file exists reply.txt]} { return [read_file reply.txt] }
   return ""
 }
@@ -1555,13 +1591,8 @@ proc test_stop_server { stopArg pid fileName } {
     }
   } else {
     if {[regexp {^(?:-)?\d+$} $stopArg] && \
-        [catch {exec kill -TERM $stopArg}] == 0} {
-      while {1} {
-        if {[catch {
-          exec ps -p $pid
-        } result] != 0 || ![regexp -- "(?:^$pid| $pid) " $result]} {
-          break
-        }
+        [catch {test_kill $stopArg}] == 0} {
+      while {![catch {test_kill $pid 0}]} {
         after 10; # wait a bit...
       }
       if {[string length $fileName] > 0} {
@@ -1586,7 +1617,7 @@ proc test_fossil_http { repository dataFileName url } {
   write_file $inFileName $data
 
   fossil http --in $inFileName --out $outFileName --ipaddr 127.0.0.1 \
-      $repository --localauth --th-trace -expectError
+      $repository --localauth --nojail --th-trace -expectError
 
   set result [expr {[file exists $outFileName] ? [read_file $outFileName] : ""}]
 

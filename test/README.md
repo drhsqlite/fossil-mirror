@@ -99,6 +99,7 @@ Tests are skipped when their requirements are missing:
 | `-assurance ci` or `stress` | `powerloss` |
 | `openssl` and a Fossil built with TLS support | the HTTPS tests in `http` |
 | `python3` | the tests in `http` that run `http-relay.py` |
+| a system that resolves `localhost.`, with the dot | the trailing dot tests in `http` |
 | a C compiler (`cc`, or `CC`), `LD_PRELOAD`, `tools/powerloss/powerloss.c` from the source tree, and a Fossil that isn't statically linked | `powerloss` |
 | a Unix shell | `ssh`, `xfer-client`, and the no-reply and merge-tool tests in `sync` and `regress` |
 | `git` | `git-export` |
@@ -110,7 +111,7 @@ Tests are skipped when their requirements are missing:
 [`tools/powerloss/README-POWERLOSS.md`](../tools/powerloss/README-POWERLOSS.md) describes the `powerloss` library dependency.
 
 None of the tests need network access. That doesn't mean all network-related tests will work, because some isolated environments don't even have loopback and
-the test suite detects this.
+the test suite detects this. Many systems ask a name server for `localhost.`, so the trailing dot tests are skipped when there isn't one.
 
 ## Coverage
 

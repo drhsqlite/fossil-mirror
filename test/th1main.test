@@ -1087,7 +1087,7 @@ proc th1main_taint {value} {
   }
   file delete $th1mainLog
   set reply [th1main_page $th1mainTaintPage $th1mainTaintQuery \
-      --errorlog $th1mainLog]
+      --nojail --errorlog $th1mainLog]
   set th1mainLogged ""
   if {[file exists $th1mainLog]} { set th1mainLogged [read_file $th1mainLog] }
   return $reply
