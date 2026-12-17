@@ -212,6 +212,41 @@ proc protDetail {msg} {
   }
 }
 
+# True when stdout is a TTY and NO_COLOR does not disable color, matching
+# Fossil's terminal_is_vt100(). Cached in ::USE_COLOR after the first call.
+# Tcl 8.6 accepts fconfigure -mode on a TTY; Tcl 9 reports characterSpecial
+# via -stat; exec test -t 1 covers other Unix cases.
+#
+proc use_color {} {
+  if {[info exists ::USE_COLOR]} {return $::USE_COLOR}
+  set ::USE_COLOR 0
+  set tty 0
+  if {![catch {fconfigure stdout -mode}]} {
+    set tty 1
+  } elseif {![catch {dict get [fconfigure stdout -stat] type} t]
+            && $t eq "characterSpecial"} {
+    set tty 1
+  } elseif {!$::is_windows && ![catch {exec test -t 1}]} {
+    set tty 1
+  }
+  if {!$tty} {return 0}
+  if {[info exists ::env(NO_COLOR)] && $::env(NO_COLOR) ne ""} {
+    switch -nocase -- $::env(NO_COLOR) {
+      off - no - false - 0 {}
+      default {return 0}
+    }
+  }
+  set ::USE_COLOR 1
+  return 1
+}
+
+# Wrap TEXT in an ANSI SGR sequence when use_color is true.
+#
+proc colorize {code text} {
+  if {![use_color]} {return $text}
+  return "\033\[${code}m${text}\033\[0m"
+}
+
 # A -quiet run prints one line for each test file: the name of the file
 # when it starts, and its result when it ends.
 #
@@ -232,19 +267,20 @@ proc quietResult {} {
   set skipped [expr {$::testfile in $::level_limited_tests
       || [lsearch -exact -index 0 $::skipped_tests $::testfile] >= 0}]
   if {$bad > 0} {
-    set result "FAILED $bad of $count tests"
+    set result "[colorize 31 FAILED] $bad of $count tests"
   } elseif {$count <= 1 && $skipped} {
     # The one test is test-framework-NAME.
     set result skipped
   } else {
-    set result "OK $count tests"
+    set result "[colorize 32 OK] $count tests"
     if {$ignored > 0} {append result ", $ignored known bugs"}
   }
   puts stdout $result
 }
 
-# print elapsed time
-proc printElapsedTime {{prependMsg "Time elapsed: "}} {
+# Print elapsed time, then a distilled status: (all N OK) or (N/M FAILED).
+#
+proc printElapsedTime {nErr nTotal {prependMsg "Time elapsed: "}} {
   global clock_start
   set clock_end [clock milliseconds]
   set millis [expr {$clock_end - $clock_start}]
@@ -254,7 +290,12 @@ proc printElapsedTime {{prependMsg "Time elapsed: "}} {
   puts -nonewline $prependMsg
   if {$h>0} {puts -nonewline "$h hours "}
   if {$m>0} {puts -nonewline "$m mins "}
-  puts [format "%.3f secs" $s]
+  puts -nonewline [format "%.3f secs" $s]
+  if {$nErr > 0} {
+    puts " ($nErr/$nTotal [colorize 31 FAILED])"
+  } else {
+    puts " (all $nTotal [colorize 32 OK])"
+  }
 }
 
 # write a dict with enough formatting
@@ -1412,7 +1453,7 @@ proc test_report {name ok constraints detail} {
           protOut "*****   [lindex $bad_reason end]" 1
           protOut "***** Full output of this run: $::quietLogName" 1
         }
-        printElapsedTime
+        printElapsedTime [llength $bad_test] $test_count
         exit 1
       }
     }
@@ -1907,7 +1948,7 @@ if {$nErr>0} {
   if {$::QUIET} {
     protOut "***** Full output of this run: $quietLogName" 1
   }
-  printElapsedTime
+  printElapsedTime $nErr $test_count
   exit 1
 }
-printElapsedTime
+printElapsedTime $nErr $test_count
