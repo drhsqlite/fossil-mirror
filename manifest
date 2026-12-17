@@ -1,5 +1,5 @@
-C Add\sFTS5\sto\sthe\smandatory\sSQLite\sfeatures\sconfigure\s--disable-internal-sqlite\nneeds.\sFossil\spreviously\saccepped\san\sSQLite\sthat\scan't\screate\sa\ssearch\sindex\nso\sFossil\scrashes.\sFound\sby\stesting\ssystem\sSQLite\son\svarious\splatforms.
-D 2026-12-17T16:40:29.419
+C Since\sf99e07d194\s(stephan),\spackagers\scan\sreplace\sautosetup\swith\swhatever\stheir\nsystem\sautosetup\sis,\sbut\sthen\sconfigure\slooked\sfor\sFossil's\scompat/\sdirectory\nin\sthe\swrong\splace.\sThis\saffected\s--with-zlib=tree,\s--with-openssl=tree\sand\n--with-tcl-private-stubs.\sNow\sit\salways\slooks\sin\sthe\sFossil\ssource\stree.
+D 2026-12-17T16:49:09.319
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -17,7 +17,7 @@ F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def d7131077501389ade19c3666e1eff44e2e36979e8173359452e30d578afada7b
+F auto.def 035edaa2ad3f7b2a198c5a583fc79cd5d91fb98cc1134d2c65e948e7bf08968c
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 9c5ec931b64e9bed8911abd0c96de38a99f748e48ba9890449efa826e0185f9c
-R 3676e3fb8f69c60309f1ab401fbc942d
+P 3a75a281c6f770b1f404fc5b1429bc61fbde5cd4e9d18f80e833c87c5e9ca5ea
+R d5381655202fde1f57b8603d36da027c
 U danshearer
-Z 72dc68684548114c318b22ceda6c00a9
+Z b1a0e7a76b2b55e6d3a91f26264139b4
 # Remove this line to create a well-formed Fossil manifest.
