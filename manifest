@@ -1,5 +1,5 @@
-C Improved\sreadability\sof\s`make\stest`\soutput:\n\n\s\s*\s\scolorized\sOK/FAILURE\sindicators\n\s\s*\s\smoved\ssummary\sreport\sinto\sthe\sfinal\sline,\safter\sthe\stime\staken,\sto\n\s\s\s\s\sincrease\sthe\schance\sof\sit\sbeing\sseen\sand\sunderstood\n\s\s*\s\sgiving\sthis\ssummary\son\sOK\sas\swell,\snot\sjust\sthe\sprior\s"broken"\scase
-D 2026-12-17T18:16:28.245
+C Add\s"configure\s--with-all-features"\sand\s"make\stest-full",\sso\sthat\sthe\sJSON,\sTH1\ndocs,\sTH1\shooks\sand\sTcl\stests\scan\sbe\srun\swithout\sspecifically\senumerating\sthem\nat\sconfig\stime.
+D 2026-12-18T08:28:41.229
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -17,7 +17,7 @@ F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def d7131077501389ade19c3666e1eff44e2e36979e8173359452e30d578afada7b
+F auto.def a4485d68e5f262b3a36d040d29afb13e068d226a787735a1412d5950cef4cb41
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -506,7 +506,7 @@ F src/login.c acb3ab3bdfa86b126c2b0a92595567ebc33016daed95490767e4103d7c39e6d1
 F src/login.js 3a7accefb8586f3f4587d5bb34eeb393caee7fff9500951d653f3a401cf65b3a
 F src/lookslike.c efdf21fe8794cd51bf337acf64b347bdd4b2933ca78fd49bd2f08577ce891e7f
 F src/main.c 06030431d213c789a6f3421016874ed236fde8d05ccf2890297604ec8b64424b
-F src/main.mk cc11998674f6bf47de1f9198eefaa84313bed3bd420244e5ee84c5ee394a1ba4
+F src/main.mk 1662152e94bbc6bca0d9b6850bd9c4df49b9687f1b67a1b8e0c3564c8504d92d
 F src/manifest.c 3a1537e44d422812544ec8629395dca970426e3be431e7c69ff0400da35d0725
 F src/markdown.c 6d8f9e437cb2322efce172408af2746f7f8633d2c7e977b02a3c7465f84ceec2
 F src/markdown.md 8beaf2d3006eafc7ba1569f40be6db022951b440fe42d658d0b609fe33b57165
@@ -614,7 +614,7 @@ F src/xsystem.c c8c87776fa160083216bd35c69292a6c3b58870e4c9f6ff1859426b99ea1c106
 F src/zip.c fc5b5c2714c937ecaae4fc2e915cd01f0bde284e543e203b921641ca33c9154d
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md 02b555edc898ffa09a491076f878b54ca84743d1ddd3142b8bf4c6ba3f1ee6bd
+F test/README.md f498eb1b2f737bba19895317cc2c97b8aa578c2963b4e2d44fc83dfd096149d2
 F test/addremove.test 3dfd55b98df3ecc3094782610ee8c3440a1b3e17677d8ef2a96146dd75be0c01
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
@@ -802,7 +802,7 @@ F tools/fslsrv b616e6dbbda6a621b023b159d24826292e77009a93553a31537159eed382e621 
 F tools/github-mirror.sh ab3ef6fe1a70e926c64fad65c6deb013d9f2bd4a398b3d2c4a563ab9b7509d8e x
 F tools/makeheaders.c 2d4ffaf9812b93c894010ef9071b08af0d1df2e0d947d8d35a192d24ea16bf0b
 F tools/makeheaders.html 262696252dc50250c896c90cc240dcd946614b9c7727902aa7606640507e9231
-F tools/makemake.tcl b82707ec7ce77ad515b3e390a45f3a900a5e43b7460897fba94eeeacf7433424 x
+F tools/makemake.tcl cf46be0d2ecdba7e1fb7fd8ddee866e5e51fa3024c89038eb8a882546e865a8c x
 F tools/man_page_command_list.tcl 8f7f2c0717cb7e2ddece0a92bd10809bb16a1d8c3aa8bf6f77f6143b9282a099 x
 F tools/mkbuiltin.c 8752297a4a10324fab61542fd6e0a3163ce1ac00b093acd66ca86e089317321c
 F tools/mkindex.c ab9760d4ab795e9e04e1e730866320f9f9def3493fb1b84379c39cbf6463aba2
@@ -813,7 +813,7 @@ F tools/powerloss/powerloss.sh 4ce465cfa60f5c299ba6f83dcba038532831a2cfc8625d966
 F tools/randomize-js-names.tcl f298b424ec278c1df2cd5333011b9cab77525ec21813e6160577810997f028b9
 F tools/skintxt2config.c b542d5e56db4aa69100e85061db820f6b1c9734cf292bda2d67445d364a5e154
 F tools/sqlcompattest.c 72ca7c2fc53138d7de605d4119352da92869ab27e42ab5b5c5d66cb8bd84abe6
-F tools/testbuild.sh 7f86d414208ea1150d69f2ffbd733df0b2e8b7059df8eb7952fc51a2bedefbe5 x
+F tools/testbuild.sh 35944471b9ed37f3eee6efec6edc2cb7e1882292a1e356a1c96f6ff2fc1a1017 x
 F tools/translate.c 44fadac84aa6f18f7df4ff6bbb2f60704cd3eec25fdef59b5964abefdddee156
 F win/Makefile.dmc 41b816e00c348eb38c647f9a613c71f68d587d4540bdb184ddac77ce085f2b4a
 F win/Makefile.mingw 8ea81f32867db05c8a050438fafa31df8da0da9fe6e51df71056832780468a3b
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P ac3251f6d1177204ffc99761a0bf1fd71ad73258cb49a7fd7bb98e081d2c5b8f
-R ddc223d0e5b7a51a1daa48d2aa88d557
-U wyoung
-Z 7227ec4c638c59c1ea2d86cf5e9f4bd3
+P 91404c16ea98095834c0c2c9ad82853d131c2d838762ca5517622a2faebe6b69
+R e67b1d3868efb54b79199807c35202c7
+U danshearer
+Z 14e6b2dc69a45e2df75fbd9e4996e886
 # Remove this line to create a well-formed Fossil manifest.

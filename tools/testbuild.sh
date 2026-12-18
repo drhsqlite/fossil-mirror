@@ -2,6 +2,7 @@
 #
 # Make an out-of-tree build of Fossil for testing, or report on one.
 #
+#     tools/testbuild.sh full DIR     Build with all tested features in DIR
 #     tools/testbuild.sh asan DIR     Build with ASan and UBSan in DIR
 #     tools/testbuild.sh cov DIR      Build with Clang coverage in DIR
 #     tools/testbuild.sh report DIR   Print branch coverage for a "cov" build
@@ -10,6 +11,10 @@
 #
 # DIR is created if it does not exist.  The source tree is not changed.
 # Extra arguments after DIR are passed to "make" (for example: -j8).
+#
+# The "full" build has the features that some test files need: JSON, TH1
+# docs, TH1 hooks and Tcl.  "make test-full" makes this build and runs the
+# tests on it.
 #
 # The "asan" build stops at the first error that a sanitizer reports.
 #
@@ -33,7 +38,7 @@
 # llvm-cov.
 #
 usage(){
-  sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 1
 }
 die(){
@@ -60,6 +65,11 @@ llvm(){
 }
 
 case $cmd in
+full)
+  mkdir -p "$dir" && cd "$dir" || exit 1
+  test -f Makefile || "$top/configure" --with-all-features || exit 1
+  make "$@"
+  ;;
 asan)
   mkdir -p "$dir" && cd "$dir" || exit 1
   "$top/configure" --fossil-debug --with-sanitizer=address,undefined || exit 1

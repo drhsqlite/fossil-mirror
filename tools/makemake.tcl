@@ -428,6 +428,13 @@ test:	$(APPNAME)
 		exit 1;; esac
 	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS)
 
+# Build fossil in $(OBJDIR)/test-full with the optional features that some
+# test files need, and run the test suite on it.
+#
+test-full:
+	sh $(SRCDIR)/../tools/testbuild.sh full $(OBJDIR)/test-full
+	cd $(OBJDIR)/test-full && $(MAKE) test TESTFLAGS="$(TESTFLAGS)"
+
 $(OBJDIR)/VERSION.h:	$(SRCDIR)/../manifest.uuid $(SRCDIR)/../manifest $(SRCDIR)/../VERSION $(OBJDIR)/mkversion $(OBJDIR)/phony.h
 	@$(OBJDIR)/mkversion $(SRCDIR)/../manifest.uuid <<<NEXT_LINE>>>
 		$(SRCDIR)/../manifest <<<NEXT_LINE>>>
@@ -645,7 +652,7 @@ compile-commands-clean:
 # 'make' from getting confused when someone makes an error in a rule.
 #
 
-.PHONY: all install test clean
+.PHONY: all install test test-full clean
 .PHONY: compile-commands-clean compile-commands-dir
 }]
 
