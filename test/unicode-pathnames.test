@@ -22,10 +22,12 @@
 #
 # With the case-sensitive setting on, fossil compares pathnames byte
 # for byte, so each spelling is a different file.  With the setting
-# off, two pathnames are the same file when they are a canonical
-# caseless match (the Unicode Standard, section 3.13, definition D145):
-# equal after canonical decomposition and case folding.  A file system
-# that ignores case and normalization has one file for both names.
+# off, two pathnames are the same file when they are equal after
+# folding the letters A to Z.  Fossil does not fold other letters, so
+# pathnames that are a canonical caseless match (the Unicode Standard,
+# section 3.13, definition D145) but differ outside A to Z are two
+# files.  A file system that ignores case and normalization has one
+# file for both names.
 #
 # The harness classifies the temporary volume once at startup
 # (::fs_type).  This file predicts match, miss, or untestable from
@@ -118,31 +120,17 @@ proc up_argv_maps {a b} {
   return [expr {[string first "argv\[2\] = \[$a\]" $::RESULT] >= 0}]
 }
 
-# With the setting off, fossil folds only the letters A to Z.  Returns
-# "-knownBug" where the spellings A and B of the pair LABEL still differ
-# after that folding and LABEL is not in upConverted, and "" otherwise.
+# Return 1 when fossil, with the setting off, should treat the spellings
+# A and B of the pair LABEL as one file: they are equal after folding
+# the letters A to Z, or LABEL is in upConverted.
 #
-proc up_known_bug {label a b} {
+proc up_off_same {label a b} {
   set fold [list]
   foreach upper [split ABCDEFGHIJKLMNOPQRSTUVWXYZ ""] {
     lappend fold $upper [string tolower $upper]
   }
-  if {$label in $::upConverted ||
-      [string map $fold $a] eq [string map $fold $b]} {
-    return ""
-  }
-  return -knownBug
-}
-
-# Tests NAME as test_predict does where KNOWN is "".  Otherwise tests it
-# with test_eq as a known bug, which the prediction counts leave out.
-#
-proc up_predict {known name actual expected} {
-  if {$known eq ""} {
-    test_predict up $name $actual $expected
-  } else {
-    test_eq $name $actual $expected knownBug
-  }
+  return [expr {$label in $::upConverted ||
+                [string map $fold $a] eq [string map $fold $b]}]
 }
 
 
@@ -300,22 +288,28 @@ foreach {label a b} $upSame {
   test_predict up unicode-pathnames-on-$label-cat $CODE [expr {!$converted}]
 }
 
-# With the setting off, D145 matches must be found by the other
-# spelling; upDifferent pairs must not.
+# With the setting off, the other spelling should find the file when
+# up_off_same says the pair is one file, and should not otherwise.
+# upDifferent pairs must not.
 #
 fossil settings case-sensitive 0
 
 foreach {label a b} $upSame {
   up_show $label $a $b
-  set known [up_known_bug $label $a $b]
+  set same [up_off_same $label $a $b]
   fossil ls $b
-  up_predict $known unicode-pathnames-off-$label-ls [normalize_result] $a
-  fossil cat $b {*}$known
-  up_predict $known unicode-pathnames-off-$label-cat-code $CODE 0
-  up_predict $known unicode-pathnames-off-$label-cat [normalize_result] $label
+  test_predict up unicode-pathnames-off-$label-ls [normalize_result] \
+      [expr {$same ? $a : ""}]
+  fossil cat $b {*}[expr {$same ? "" : "-expectError"}]
+  test_predict up unicode-pathnames-off-$label-cat-code $CODE \
+      [expr {!$same}]
+  if {$same} {
+    test_predict up unicode-pathnames-off-$label-cat [normalize_result] \
+        $label
+  }
   fossil rm --soft -n $b
-  up_predict $known unicode-pathnames-off-$label-rm [normalize_result] \
-      "DELETED $a"
+  test_predict up unicode-pathnames-off-$label-rm [normalize_result] \
+      [expr {$same ? "DELETED $a" : ""}]
 }
 
 foreach {label a b} $upDifferent {
@@ -328,13 +322,15 @@ foreach {label a b} $upDifferent {
   test_predict up unicode-pathnames-off-$label-rm [normalize_result] ""
 }
 
-# A file on disk under the other spelling is not an extra file, and
-# "fossil add" does not add it.  Needs a volume that stores two names.
+# A file on disk under the other spelling of a pair that up_off_same
+# says is one file is not an extra file, and "fossil add" does not add
+# it.  Under any other spelling, it is an extra file that "fossil add"
+# adds.  Needs a volume that stores two names.
 #
 set upOneFile [list]
 foreach {label a b} $upSame {
   up_show $label $a $b
-  set known [up_known_bug $label $a $b]
+  set same [up_off_same $label $a $b]
   if {[up_fs_collides $label] || $label in $upConverted} {
     lappend upOneFile $label
     continue
@@ -347,10 +343,12 @@ foreach {label a b} $upSame {
   file mkdir [file dirname $b]
   write_file $b "other spelling\n"
   fossil extras
-  up_predict $known unicode-pathnames-off-$label-extras [normalize_result] ""
+  test_predict up unicode-pathnames-off-$label-extras [normalize_result] \
+      [expr {$same ? "" : $b}]
   fossil add $b
   fossil changes
-  up_predict $known unicode-pathnames-off-$label-add [normalize_result] ""
+  test_predict up unicode-pathnames-off-$label-add [normalize_result] \
+      [expr {$same ? "" : "ADDED      $b"}]
   fossil revert
   file delete $b
   if {[file dirname $b] ne "."} {
@@ -366,14 +364,16 @@ if {[llength $upOneFile] > 0} {
 ###############################################################################
 #
 # A version made with the setting on has both spellings of a pathname.
-# With the setting off, fossil must refuse to commit from a check-out of
-# that version and refuse to update to it, because a file system that
-# has one file for both names would give both the same content.
+# With the setting off, when up_off_same says the pair is one file,
+# fossil must refuse to commit from a check-out of that version and
+# refuse to update to it, because a file system that has one file for
+# both names would give both the same content.  For any other pair,
+# fossil treats the spellings as two files, so the commit and the update
+# should succeed.
 #
 set upOneFile [list]
 foreach {label a b} $upCollide {
   up_show $label $a $b
-  set known [up_known_bug $label $a $b]
   test_setup
   fossil settings case-sensitive 1
   write_file $a "first spelling\n"
@@ -394,19 +394,22 @@ foreach {label a b} $upCollide {
   fossil commit -m "second spelling"
   set upBoth [up_new_version]
 
+  set same [up_off_same $label $a $b]
+  set expectError [expr {$same ? "-expectError" : ""}]
+
   fossil settings case-sensitive 0
   write_file plain.txt "edited\n"
-  fossil commit -m "edit plain.txt" -expectError {*}$known
-  up_predict $known unicode-pathnames-collide-$label-commit $CODE 1
+  fossil commit -m "edit plain.txt" {*}$expectError
+  test_predict up unicode-pathnames-collide-$label-commit $CODE $same
 
   fossil settings case-sensitive 1
   fossil revert
   fossil update $upFirst
   fossil settings case-sensitive 0
-  fossil update $upBoth -expectError {*}$known
-  up_predict $known unicode-pathnames-collide-$label-update $CODE 1
-  up_predict $known unicode-pathnames-collide-$label-update-file \
-      [file exists $b] 0
+  fossil update $upBoth {*}$expectError
+  test_predict up unicode-pathnames-collide-$label-update $CODE $same
+  test_predict up unicode-pathnames-collide-$label-update-file \
+      [file exists $b] [expr {!$same}]
 }
 if {[llength $upOneFile] > 0} {
   test_skip_part "commit and update tests of [join $upOneFile {, }]:\

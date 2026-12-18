@@ -1,5 +1,5 @@
-C Correct\scase\sfolding\sentry
-D 2026-12-18T09:39:46.818
+C In\sunicode-pathnames.test,\sfile\sname\sfolding\sother\sthan\sA\sto\sZ,\seg\nÄrger.txt\sand\särger.txt,\sare\sexpected\sto\sbe\stwo\sfiles\swhen\ncase-sensitive\sis\soff,\sbecause\swe\snow\sonly\sfold\sASCII\scase.\sThat's\s~30\nfewer\sknown\sbugs\sin\sthe\stest\ssuite.
+D 2026-12-18T09:44:21.350
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -717,7 +717,7 @@ F test/th1-tcl8.txt 2a865ef58e16647b30545b6d970ae99e4e1576af
 F test/th1-tcl9.txt e27a24481044739c1429ff02a7b3b4b8d92d7673
 F test/th1.test 491cfc31d37bef909b877f0f8a4c3676d90edb8e9d7705eabad96f6f4bfec997
 F test/th1main.test aca0d3ad0860afb8bd82b09f7f21cd9a2dddcf036fa2eedf444d027aef53ef1b
-F test/unicode-pathnames.test 9e93aa4ed49c4786429f6d6f51f12310f67d8e5a827f09bcb538b11bb01ce982
+F test/unicode-pathnames.test 588d042d062e747a47dac699827108399eb1043483a2939e0c12b3cd7de2037a
 F test/unversioned.test 8ba9184ae4d800a2f1684e78258b3f83c447321ac0bb8aac6cddcb55659283bd
 F test/update-test-1.sh 6812a27babef50e8888641f52936a7db3d3c9d6f
 F test/update-test-2.sh a976664f21390761543dcd93b290bd9beed96667
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P d0d6cef4a3aea109e4fe2ed1e2f71050aa561f6b67e1dc2ad82fe52ea827f487
-R 86cb8c75c0c9ad2dc6dcb36a8176f9fe
+P 8a8474aea18949ecc8aaf95a8a6ae3631235fd362bca2c26c758ddbfa7659817
+R 116c0fafe6163c4b356190067188d074
 U danshearer
-Z bc8edee891f68fae1181c644f70f9d5a
+Z 76d5324eed8b7f25388aabba52f0ffef
 # Remove this line to create a well-formed Fossil manifest.
