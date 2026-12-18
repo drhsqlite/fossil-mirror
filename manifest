@@ -1,5 +1,5 @@
-C Merge\strunk\sin\sto\stest-suite-new
-D 2026-12-18T08:34:46.619
+C Merge\sthe\sother\stest-suite-new\sleaf.
+D 2026-12-18T08:37:03.725
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -1039,8 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f8d39422a46d81973381602811b6df69edff3292bc111677ba3209ad195bb86a 12a5bf1aac6db4b10cf8dc0d9d200a385647588ee926964fcd85426637ec2eb5
+P 671190c72447591758d3ced5f2d0ffd3dc85fc078ba0acad2e588abece8eb5c2 f8aa6d40a5301fbdaa366229c1f35c9f7b1ed9a9f0093df23b99ae5bc4309ddc
 R 63b64d05921e4eecfbd93c862f882211
 U danshearer
-Z 22241c17287a7ae2694df359bc8f4e06
+Z c40f829e7d4bcd824dbad152795d675b
 # Remove this line to create a well-formed Fossil manifest.
