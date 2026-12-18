@@ -1,0 +1,85 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Tests for /chat and timeline-event chat relays.
+#
+
+test_setup
+
+set chatDir [pwd]
+set chatRepo [file join $chatDir .rep.fossil]
+
+# Send an HTTP request to REPO as a local administrator.
+proc chat_admin {repo text args} {
+  return [fossil_http $repo $text --ipaddr 127.0.0.1 --localauth {*}$args]
+}
+
+# Send a same-origin GET request to PATH on REPO as a local administrator.
+proc chat_get {repo path args} {
+  return [chat_admin $repo \
+      "GET $path HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\n\r\n" \
+      {*}$args]
+}
+
+# Initialize the chat table in REPO.
+proc chat_init_table {repo} {
+  set reply [chat_get $repo /chat-poll?before=1]
+  return [reply_status $reply]
+}
+
+###############################################################################
+# Timeline-event chat relay clears temp.deferred_chat_events after commit.
+
+test_eq chat-relay-init [chat_init_table $chatRepo] "HTTP/1.0 200 OK"
+fossil setting chat-timeline-user chat-bot -R $chatRepo
+
+write_file single.txt "single\n"
+fossil add single.txt
+fossil commit -m "single-checkin"
+test chat-relay-single-commit {$CODE == 0}
+
+fossil sql "SELECT count(*), xfrom FROM chat" -R $chatRepo
+test_eq chat-relay-single-count [string trim $RESULT] "1|chat-bot"
+fossil sql "SELECT xmsg FROM chat" -R $chatRepo
+test chat-relay-single-msg {[string match "*single-checkin*" $RESULT]}
+
+# A commit with autosync enabled performs multiple top-level transactions in
+# the same process (the commit itself plus subsequent sync round-trips).
+# Before temp.deferred_chat_events was cleared, the same event was re-inserted
+# on every subsequent commit in the process.
+set remoteRepo [file join $chatDir remote.fossil]
+set syncedRepo [file join $chatDir synced.fossil]
+set syncedDir  [file join $chatDir synced]
+fossil new --admin-user tester $remoteRepo
+test_backoffice_off $remoteRepo
+fossil clone --admin-user tester $remoteRepo $syncedRepo
+test_backoffice_off $syncedRepo
+file mkdir $syncedDir
+fossil open $syncedRepo --nested --user tester --chdir $syncedDir
+
+test_eq chat-relay-sync-init [chat_init_table $syncedRepo] "HTTP/1.0 200 OK"
+fossil setting chat-timeline-user chat-bot -R $syncedRepo
+
+write_file [file join $syncedDir synced.txt] "synced\n"
+fossil add synced.txt --chdir $syncedDir
+fossil commit --user tester -m "synced-checkin" --chdir $syncedDir
+test chat-relay-sync-commit {$CODE == 0}
+
+fossil sql "SELECT count(*), xfrom FROM chat" -R $syncedRepo
+test_eq chat-relay-sync-count [string trim $RESULT] "1|chat-bot"
+fossil sql "SELECT xmsg FROM chat" -R $syncedRepo
+test chat-relay-sync-msg {[string match "*synced-checkin*" $RESULT]}
+
+###############################################################################
+
+test_cleanup

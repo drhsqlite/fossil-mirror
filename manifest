@@ -1,5 +1,5 @@
-C List\swiki\stechnotes\sIDs\sonly\swhen\sthe\s--technote\soption\sis\sspecified,\sas\sper\shelp\stext.
-D 2026-12-18T10:26:30.273
+C Fix\sduplicate\stimeline-event\sposts\sin\s/chat\swhen\sa\ssingle\scommand\sruns\nmultiple\sdatabase\stransactions,\sas\soccurs\swith\scommit\s+\sautosync.\n\nPreviously,\srelayed\sevents\sstayed\squeued\sin\stemp.deferred_chat_events\nand\swere\sre-inserted\son\seach\ssubsequent\stransaction\sin\sthe\ssame\sprocess.\nThis\schange\savoids\sthe\sduplicate\schat\snotifications\sby\sclearing\sthe\ntable\safter\sprocessing\sand\sskipping\sunrelated\stransactions\swhen\sit\sis\nempty.\n\nThis\salso\sinaugurates\stest/chat.test.
+D 2026-12-18T14:06:43.534
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -386,7 +386,7 @@ F skins/xekri/header.txt 8844006d55f16b4ea8f6388db44b5db74a91a366ac934fe081a107a
 F src/Makefile 102203d824d778194b79680bef8a553d5e6d9819
 F src/add.c da244977ea9f1467ba3381c8c7b4953d5c32ee852b2b1a988fdc3dcffaffcab4
 F src/ajax.c 67aec1fbc4c0204ecf57a27c06b222a4eceee1a906a49f63ebb693646d7fc2ff
-F src/alerts.c 258c0c1ba381cf72dc5d84d6f1bf8d8f185cbb31f441bcd65b6b0a94ff356cd3
+F src/alerts.c 693a653da9fd450ea0ce66da40519a38a72e032f56371b25cd56eae407d213fc
 F src/alerts/bflat2.wav 79fa9b74167fbc7f70309879a36c9cb11e188644ea2ad9bdeaaef07a2dfb36c4
 F src/alerts/bflat3.wav 592aef32fdebdde8d960d1d41e78d23f57087b6b8449aa1008fa39e833137b6d
 F src/alerts/bloop.wav 765ed2eb421bb140bcb49061399d94fb4293d62213a9a81c54ecfd49be6c9643
@@ -620,6 +620,7 @@ F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a577
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
 F test/branch-tag.test ea8f83c3ea18fe668181894a238525164c7df753976d4f29f60fb8dfe16fe7cb
 F test/cgi.test 4ef24fa261dc0106ee4b0bbc687db565d24528e3a96e796c725f804f5f0b337c
+F test/chat.test 3990308889ce934d190efa9af2d058313690ee385422770052b045fc661ad6e0
 F test/clean.test af9bb1b50377a31b417871d05a3c5a65d15aa9977154f794293ff07cda14e9a8
 F test/cmdline.test 19bc9570d2d43264f80111d877fb20e8236dd7346777cc8b9b3b6d5c1d9a0ed2
 F test/commit-warning.test 2d69f146bac899f49f44ab8a73014e6c0d953eb5a99f50d74ed89a654f780a65
@@ -1038,8 +1039,11 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 537cccc57f09ad894960a5ea8eda78ba9efca38cdee3adca8b9234918da3cbb4
-R 41ecf1e8c667a977467a259cf3453d66
-U danield
-Z 3667225a6df53da0221219b0a0eb16f8
+P 324e0af8c2f294b1549fd0718d3479e4295c53d1d94896ac7c10aca12ac201f3
+R 5fb011314299573e44787598b438d321
+T *branch * chat-network-efficiency
+T *sym-chat-network-efficiency *
+T -sym-trunk *
+U wyoung
+Z 3fb8080e5adfd980d525831046959d62
 # Remove this line to create a well-formed Fossil manifest.
