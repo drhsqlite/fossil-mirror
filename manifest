@@ -1,5 +1,5 @@
-C Fix\sduplicate\stimeline-event\sposts\sin\s/chat\swhen\sa\ssingle\scommand\sruns\nmultiple\sdatabase\stransactions,\sas\soccurs\swith\scommit\s+\sautosync.\n\nPreviously,\srelayed\sevents\sstayed\squeued\sin\stemp.deferred_chat_events\nand\swere\sre-inserted\son\seach\ssubsequent\stransaction\sin\sthe\ssame\sprocess.\nThis\schange\savoids\sthe\sduplicate\schat\snotifications\sby\sclearing\sthe\ntable\safter\sprocessing\sand\sskipping\sunrelated\stransactions\swhen\sit\sis\nempty.\n\nThis\salso\sinaugurates\stest/chat.test.
-D 2026-12-18T14:06:43.534
+C Clamp\schat-poll-timeout\s<=\s0\sto\sthe\s420-second\sdefault\sin\sboth\s/chat\nand\s/chat-poll.\s\sPreviously,\sa\snon-positive\svalue\sskipped\sthe\slong-poll\nloop\sand\simmediately\sreturned\sHTTP\s200\swith\san\sempty\smessage\slist\s—\seven\nfor\sbefore=\shistory\sloads\s—\scausing\sclients\sto\streat\sit\sas\sa\snormal\nresponse\sand\spoll\sagain\sa\ssecond\slater\swithout\sbacking\soff.\s\sResult:\nunnecessary\spolling\sthat\sscales\swith\sthe\scount\sof\sclients.\n\nThis\sdoes\snot\saffect\srepos\swhere\schat-poll-timeout\sis\sunset\s(which\nalready\sdefaults\sto\s420),\sbut\sdoes\strigger\sif\sthe\ssetting\sis\sexplicitly\nsaved\sas\sblank,\sas\sby\sclearing\sa\sprevious\smanual\svalue\sin\s/setup_chat\nsince\sdb_get_int()\sreads\sthat\sas\s=\s0.
+D 2026-12-18T14:15:06.093
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -407,7 +407,7 @@ F src/cache.c e7c49243b8b30cc82358f3a81e9c3652de500481c16f7691d6d6c4528ecc5300
 F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5ca3251
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
 F src/cgi.c 829d36cf172baac537c717005c34a2d1461645216b19dcebe97c562d03b772f4
-F src/chat.c b2192c9d6f5e3c6a9a664dfee5cc33bf17106202a309312a47706425d1bc731d
+F src/chat.c 7e2bf16c0a611c4548def61d83d1fd5b5f029e5807875f8be0520f2b17b3bcad
 F src/checkin.c 963eb27de38e9e80f1034b33572d513dc27e29bed5541e3a69d168831fa494e1
 F src/checkout.c 79d42d4e70ec74c4eeff809a901298f3b14ae84387ba4b309003e49c54e82baa
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
@@ -620,7 +620,7 @@ F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a577
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
 F test/branch-tag.test ea8f83c3ea18fe668181894a238525164c7df753976d4f29f60fb8dfe16fe7cb
 F test/cgi.test 4ef24fa261dc0106ee4b0bbc687db565d24528e3a96e796c725f804f5f0b337c
-F test/chat.test 3990308889ce934d190efa9af2d058313690ee385422770052b045fc661ad6e0
+F test/chat.test 7f7e03198ded7d46d2f26ba13c8c0752d5d56da0015bf6ff2a0c8e5f52e04b00
 F test/clean.test af9bb1b50377a31b417871d05a3c5a65d15aa9977154f794293ff07cda14e9a8
 F test/cmdline.test 19bc9570d2d43264f80111d877fb20e8236dd7346777cc8b9b3b6d5c1d9a0ed2
 F test/commit-warning.test 2d69f146bac899f49f44ab8a73014e6c0d953eb5a99f50d74ed89a654f780a65
@@ -1039,11 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 324e0af8c2f294b1549fd0718d3479e4295c53d1d94896ac7c10aca12ac201f3
-R 5fb011314299573e44787598b438d321
-T *branch * chat-network-efficiency
-T *sym-chat-network-efficiency *
-T -sym-trunk *
+P ad26d1a68194895824332cd97773ca9150471fc20ca0e5c3475374d7e8bc3d20
+R 61433d7bc9c11108f8b8d67e0b95d868
 U wyoung
-Z 3fb8080e5adfd980d525831046959d62
+Z 3137c31eb55af82606307b23c281902d
 # Remove this line to create a well-formed Fossil manifest.

@@ -81,5 +81,48 @@ fossil sql "SELECT xmsg FROM chat" -R $syncedRepo
 test chat-relay-sync-msg {[string match "*synced-checkin*" $RESULT]}
 
 ###############################################################################
+# Non-positive chat-poll-timeout values are clamped to the default (420s).
+
+fossil sql "SELECT max(msgid) FROM chat" -R $chatRepo
+set chatLatest [string trim $RESULT]
+
+foreach {label val} {zero 0 neg -1} {
+  fossil setting -R $chatRepo -- chat-poll-timeout $val
+  test chat-timeout-$label-set {$CODE == 0}
+  set reply [chat_get $chatRepo /chat]
+  test_eq chat-timeout-$label-page-status [reply_status $reply] "HTTP/1.0 200 OK"
+  test chat-timeout-$label-page-cfg {
+    [regexp {\mpollTimeout:\s*420\M} [reply_body $reply]]
+  }
+  set reply [chat_get $chatRepo /chat-poll?before=999]
+  test_eq chat-timeout-$label-before-status [reply_status $reply] "HTTP/1.0 200 OK"
+  test chat-timeout-$label-before-body {
+    [string match "*single-checkin*" [reply_body $reply]]
+  }
+}
+
+# A 1-second timeout returns an empty list cleanly after ~1s.
+fossil setting chat-poll-timeout 1 -R $chatRepo
+set t0 [clock milliseconds]
+set reply [chat_get $chatRepo /chat-poll?name=$chatLatest]
+set elapsed [expr {[clock milliseconds] - $t0}]
+test_eq chat-timeout-one-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-timeout-one-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\]}"
+test chat-timeout-one-elapsed {$elapsed >= 500}
+
+# A zero timeout is clamped to 420s, so an idle poll blocks rather than
+# returning immediately.
+fossil setting chat-poll-timeout 0 -R $chatRepo
+write_file request.txt \
+    "GET /chat-poll?name=$chatLatest HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\n\r\n"
+file delete reply.txt
+fossil_raw -seconds 2 http $chatRepo --in request.txt --out reply.txt \
+    --ipaddr 127.0.0.1 --localauth
+test_eq chat-timeout-zero-blocks $CODE timeout
+
+fossil unset chat-poll-timeout -R $chatRepo
+
+###############################################################################
 
 test_cleanup

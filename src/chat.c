@@ -143,6 +143,15 @@ static void chat_emit_alert_list(void){
 ** a real user.
 */
 /*
+** Return the configured chat-poll-timeout in seconds, clamping
+** non-positive values to the default (420 seconds, about 7 minutes).
+*/
+static int chat_poll_timeout(void){
+  int n = db_get_int("chat-poll-timeout", 420);
+  return n>0 ? n : 420;
+}
+
+/*
 ** WEBPAGE: chat loadavg-exempt
 **
 ** Start up a browser-based chat session.
@@ -263,7 +272,7 @@ void chat_webpage(void){
   @   alertSound: "%h(zAlert)",
   @   initSize: %d(db_get_int("chat-initial-history",50)),
   @   imagesInline: !!%d(db_get_boolean("chat-inline-images",1)),
-  @   pollTimeout: %d(db_get_int("chat-poll-timeout",420))
+  @   pollTimeout: %d(chat_poll_timeout())
   @ };
   ajax_emit_js_preview_modes(0);
   chat_emit_alert_list();
@@ -731,7 +740,7 @@ void chat_poll_webpage(void){
 
   Blob sql = empty_blob;
   Stmt q1;
-  nDelay = db_get_int("chat-poll-timeout",420);  /* Default about 7 minutes */
+  nDelay = chat_poll_timeout();
   login_check_credentials();
   if( !g.perm.Chat ) {
     chat_emit_permissions_error(1);
