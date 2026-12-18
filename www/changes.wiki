@@ -75,9 +75,9 @@
            "auto-hyperlink" setting also honors the "fossil-client-ok"
            cookie.
       </ol>
-  <li> Case-insensitive file systems: with "case-sensitive" off, Fossil now
-       folds Unicode case when searching and refuses to open, update, add,
-       or commit file names that differ only in case.
+  <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
+       refuses to open, update, add, or commit file names that differ only
+       in ASCII A-Z case. Unicode filenames still collide.
   <li> Sync and network:<ol type="a">
       <li> Sync errors produce a warning at the end of the operation, and
            failed pull, push, and sync commands exit with a non-zero status.
