@@ -1,5 +1,5 @@
-C List\swiki\stechnotes\sIDs\sonly\swhen\sthe\s--technote\soption\sis\sspecified,\sas\sper\shelp\stext.
-D 2026-12-18T10:26:30.273
+C Create\snew\sbranch\snamed\s"unicode-case-folding-probe"
+D 2026-12-18T11:16:45.271
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -1038,8 +1038,11 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 537cccc57f09ad894960a5ea8eda78ba9efca38cdee3adca8b9234918da3cbb4
+P 324e0af8c2f294b1549fd0718d3479e4295c53d1d94896ac7c10aca12ac201f3
 R 41ecf1e8c667a977467a259cf3453d66
-U danield
-Z 3667225a6df53da0221219b0a0eb16f8
+T *branch * unicode-case-folding-probe
+T *sym-unicode-case-folding-probe *
+T -sym-trunk *
+U danshearer
+Z dd8659076c6e23512989ef244c30e7a2
 # Remove this line to create a well-formed Fossil manifest.
