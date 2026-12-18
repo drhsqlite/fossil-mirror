@@ -1,5 +1,5 @@
-C List\swiki\stechnotes\sIDs\sonly\swhen\sthe\s--technote\soption\sis\sspecified,\sas\sper\shelp\stext.
-D 2026-12-18T10:26:30.273
+C Add\s-m\soption\sto\s'fossil\swiki\sls'\sfor\ssorting\safter\smost\srecent\schanges,\sand\s-v\sfor\sdisplaying\ssome\smore\sdetails.
+D 2026-12-18T14:02:00.606
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -603,7 +603,7 @@ F src/utf8.c 9408d9b8843bb43b978d543795bc940180cceaad376a40d53d36ca2dc4738787
 F src/util.c 3ae7d381e3db20e190150dffc6f91ee2b855225271bc28de2d84240069de56a9
 F src/verify.c 9c9f35fa93d27f4ef7fda7f353cf6fd7f3fba04c5ca49dce49d7b454a7ebb2b3
 F src/vfile.c 78e6683ceabe8e1398f53c73898d1299f58e7ed35fd16da07ebaa79cc8813a53
-F src/wiki.c bb64ed2077ab8660a6d016fcf2ec36bd81be3c59a6df12945ad20ccfb7f1ce31
+F src/wiki.c 609273e817f3a75cdbad15eb6e192d7902e57d28b7479b24ff451e1caac87903
 F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
 F src/wikiformat.c 8ee40600a8fcd1b644144728eed6e4a62993de59548ee222f48a1c1aab7b2801
 F src/winfile.c 9b1ef0cc84959c86839f2de9e52df875c0e77652794aea5487112ebdfb208788
@@ -1038,8 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 537cccc57f09ad894960a5ea8eda78ba9efca38cdee3adca8b9234918da3cbb4
-R 41ecf1e8c667a977467a259cf3453d66
+P 324e0af8c2f294b1549fd0718d3479e4295c53d1d94896ac7c10aca12ac201f3
+R 86972e4a5e4192f5542acdac941806e2
 U danield
-Z 3667225a6df53da0221219b0a0eb16f8
+Z 18d947c9b369804088553bc35eaf0a53
 # Remove this line to create a well-formed Fossil manifest.

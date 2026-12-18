@@ -1954,7 +1954,8 @@ static const char listAllWikiPages[] =
 @   lower(substr(tag.tagname, 6)) AS sortname,
 @   tagxref.value+0 AS wrid,
 @   max(tagxref.mtime) AS wmtime,
-@   count(*) AS wcnt
+@   count(*) AS wcnt,
+@   datetime(max(tagxref.mtime)) as fwmtime
 @ FROM
 @   tag,
 @   tagxref
@@ -1963,7 +1964,6 @@ static const char listAllWikiPages[] =
 @   AND tagxref.tagid=tag.tagid
 @   AND TYPEOF(wrid)='integer' -- only wiki- tags which are wiki pages
 @ GROUP BY 1
-@ ORDER BY 2;
 ;
 
 /*
@@ -2001,7 +2001,7 @@ void wcontent_page(void){
     style_submenu_checkbox("showckbr", "Show associated wikis", 0, 0);
   }
   wiki_standard_submenu(W_ALL_BUT(W_LIST));
-  db_prepare(&q, listAllWikiPages/*works-like:""*/);
+  db_prepare(&q, "%s ORDER BY 2", listAllWikiPages/*safe-for-%s*/);
   @ <div class="brlist">
   @ <table class='sortable' data-column-types='tKN' data-init-sort='1'>
   @ <thead><tr>
@@ -2271,10 +2271,8 @@ int wiki_technote_to_rid(const char *zETime) {
 **       Options:
 **         --all                       Include "deleted" pages in output.
 **                                     By default deleted pages are elided.
-**         -t|--technote               Technotes will be listed instead of
-**                                     pages. The technotes will be in order
-**                                     of timestamp with the most recent
-**                                     first.
+**         -m|--mtime                  Sort descendingly after the time of
+**                                     the most recent. version
 **         -a|--show-associated        Show wiki pages associated with
 **                                     check-ins and branches.
 **         -s|--show-technote-ids      The id of the tech note will be listed
@@ -2282,6 +2280,12 @@ int wiki_technote_to_rid(const char *zETime) {
 **                                     id will be the first word on each line.
 **                                     This option only applies if the
 **                                     --technote option is also specified.
+**         -t|--technote               Technotes will be listed instead of
+**                                     pages. The technotes will be in order
+**                                     of timestamp with the most recent
+**                                     first.
+**         -v|--verbose                Show also the time of the most recent
+**                                     version and the number of versions.
 **
 ** DATETIME may be "now" or "YYYY-MM-DDTHH:MM:SS.SSS". If in
 ** year-month-day form, it may be truncated, the "T" may be replaced by
@@ -2511,9 +2515,12 @@ void wiki_cmd(void){
     const int fTechnote = find_option("technote","t",0)!=0;
     const int showIds = find_option("show-technote-ids","s",0)!=0;
     const int showCkBr = find_option("show-associated","a",0)!=0;
+    const int fSortMtime = find_option("mtime","m",0)!=0;
+    const int fVerbose = find_option("verbose","v",0)!=0;
     verify_all_options();
     if (fTechnote==0){
-      db_prepare(&q, listAllWikiPages/*works-like:""*/);
+      db_prepare(&q, "%s ORDER BY %s", listAllWikiPages/*safe-for-%s*/,
+        fSortMtime ? "4 DESC" : "2");
     }else{
       db_prepare(&q,
         "SELECT datetime(e.mtime), substr(t.tagname,7), e.objid"
@@ -2527,6 +2534,8 @@ void wiki_cmd(void){
     while( db_step(&q)==SQLITE_ROW ){
       const char *zName = db_column_text(&q, 0);
       const int wrid = db_column_int(&q, 2);
+      const int wcnt = db_column_int(&q, 4);
+      const char* zWMTime = db_column_text(&q, 5);
       if(!showAll && !wrid){
         continue;
       }
@@ -2539,9 +2548,13 @@ void wiki_cmd(void){
       }
       if( fTechnote && showIds ){
         const char *zUuid = db_column_text(&q, 1);
-        fossil_print("%s ",zUuid);
+        fossil_print("%s ", zUuid);
       }
-      fossil_print( "%s\n",zName);
+      if( fVerbose ){
+        fossil_print("%s  %4d  %s\n", zWMTime, wcnt, zName);
+      }else{
+        fossil_print("%s\n", zName);
+      }
     }
     db_finalize(&q);
   }else{
