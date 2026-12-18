@@ -2535,7 +2535,7 @@ static int isValidLocalDb(const char *zDbName){
 
   if( file_access(zDbName, F_OK) ) return 0;
   lsize = file_size(zDbName, ExtFILE);
-  if( lsize%1024!=0 || lsize<4096 ) return 0;
+  if( lsize%512!=0 || lsize<4096 ) return 0;
   db_open_or_attach(zDbName, "localdb");
 
   /* Check to see if the check-out database has the latest schema changes.
@@ -3107,6 +3107,10 @@ void db_close(int reportErrors){
     int nTotal = db_int(0, "PRAGMA localdb.page_count");
     if( nFree>nTotal/4 ){
       db_unprotect(PROTECT_ALL);
+      /* A page_size pragma on any schema of this connection (e.g. a
+      ** patch or chat db) would otherwise make this VACUUM change
+      ** localdb's page size, possibly to 512 bytes. */
+      db_multi_exec("PRAGMA localdb.page_size=0;");
       db_multi_exec("VACUUM localdb;");
       db_protect_pop();
     }
