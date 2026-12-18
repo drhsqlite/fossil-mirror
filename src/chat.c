@@ -739,6 +739,7 @@ void chat_poll_webpage(void){
   const int msgBefore = atoi(PD("before","0"));
   int nLimit = msgBefore>0 ? atoi(PD("n","0")) : 0;
   const int bRaw = P("raw")!=0;
+  int iMaxId = -1;            /* max(msgid) before initial-load query */
 
   Blob sql = empty_blob;
   Stmt q1;
@@ -764,21 +765,25 @@ void chat_poll_webpage(void){
       nLimit = db_get_int("chat-initial-history",50);
     }
     blob_append_sql(&sql,
-      " WHERE msgid<%d"
+      " WHERE msgid<%d AND mdel IS NULL"
       " ORDER BY msgid DESC "
       "LIMIT %d",
       msgBefore, nLimit>0 ? nLimit : -1
     );
   }else{
+    const int bInitial = msgid<=0;
+    if( bInitial ){
+      iMaxId = db_int(0, "SELECT coalesce(max(msgid),0) FROM chat");
+    }
     if( msgid<0 ){
       msgid = db_int(0,
             "SELECT msgid FROM chat WHERE mdel IS NOT true"
             " ORDER BY msgid DESC LIMIT 1 OFFSET %d", -msgid);
     }
     blob_append_sql(&sql,
-      " WHERE msgid>%d"
+      " WHERE msgid>%d%s"
       " ORDER BY msgid",
-      msgid
+      msgid, bInitial ? " AND mdel IS NULL" : ""
     );
   }
   db_prepare(&q1, "%s", blob_sql_text(&sql));
@@ -800,7 +805,11 @@ void chat_poll_webpage(void){
     }
   } /* Exit by "break" */
   db_finalize(&q1);
-  blob_append(&json, "\n]}", 3);
+  if( iMaxId>=0 ){
+    blob_appendf(&json, "\n],\"mxMsg\":%d}", iMaxId);
+  }else{
+    blob_append(&json, "\n]}", 3);
+  }
   cgi_set_content(&json);
   return;
 }

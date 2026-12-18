@@ -124,5 +124,86 @@ test_eq chat-timeout-zero-blocks $CODE timeout
 fossil unset chat-poll-timeout -R $chatRepo
 
 ###############################################################################
+# Deletion tombstones are omitted on initial and history loads, while initial
+# loads return mxMsg so clients advance past trailing tombstones.
+
+set tombRepo [file join $chatDir tomb.fossil]
+fossil new --admin-user tester $tombRepo
+test_backoffice_off $tombRepo
+test_eq chat-tomb-init [chat_init_table $tombRepo] "HTTP/1.0 200 OK"
+
+# Empty room initial load returns empty msgs and mxMsg:0 on timeout.
+fossil setting chat-poll-timeout 1 -R $tombRepo
+set reply [chat_get $tombRepo /chat-poll?name=-50]
+test_eq chat-tomb-empty-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-tomb-empty-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\],\"mxMsg\":0}"
+
+# Post four messages directly via /chat-send.
+proc chat_post {repo path body} {
+  set len [string length $body]
+  return [chat_admin $repo \
+      "POST $path HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: $len\r\n\r\n$body"]
+}
+
+foreach n {1 2 3 4} {
+  set reply [chat_post $tombRepo /chat-send "msg=tomb-msg-$n"]
+  test_eq chat-tomb-send-$n [reply_status $reply] "HTTP/1.0 200 OK"
+}
+
+fossil sql "SELECT msgid FROM chat WHERE xmsg='tomb-msg-2'" -R $tombRepo
+set idMsg2 [string trim $RESULT]
+fossil sql "SELECT msgid FROM chat WHERE xmsg='tomb-msg-4'" -R $tombRepo
+set idMsg4 [string trim $RESULT]
+
+# Delete a middle message (2) and the latest message (4).
+set reply [chat_get $tombRepo /chat-delete/$idMsg2]
+test_eq chat-tomb-del-2 [reply_status $reply] "HTTP/1.0 200 OK"
+set reply [chat_get $tombRepo /chat-delete/$idMsg4]
+test_eq chat-tomb-del-4 [reply_status $reply] "HTTP/1.0 200 OK"
+
+fossil sql "SELECT max(msgid) FROM chat" -R $tombRepo
+set idMaxTomb [string trim $RESULT]
+test chat-tomb-max-gt {$idMaxTomb > $idMsg4}
+
+# Initial load (name=-50) omits tombstones and includes mxMsg == idMaxTomb.
+set reply [chat_get $tombRepo /chat-poll?name=-50]
+set body [reply_body $reply]
+test_eq chat-tomb-initial-status [reply_status $reply] "HTTP/1.0 200 OK"
+test chat-tomb-initial-has-1 {[string match "*tomb-msg-1*" $body]}
+test chat-tomb-initial-no-2  {![string match "*tomb-msg-2*" $body]}
+test chat-tomb-initial-has-3 {[string match "*tomb-msg-3*" $body]}
+test chat-tomb-initial-no-4  {![string match "*tomb-msg-4*" $body]}
+test chat-tomb-initial-no-mdel {![string match "*\"mdel\"*" $body]}
+test chat-tomb-initial-mxmsg \
+    {[regexp [subst -nocommands {"mxMsg":$idMaxTomb\s*\}\s*$}] $body]}
+
+# History load (before=) omits tombstones (no empty ghost rows).
+set reply [chat_get $tombRepo /chat-poll?before=999]
+set body [reply_body $reply]
+test_eq chat-tomb-before-status [reply_status $reply] "HTTP/1.0 200 OK"
+set nBefore [llength [regexp -all -inline {"msgid":} $body]]
+test_eq chat-tomb-before-count $nBefore 2
+test chat-tomb-before-has-1 {[string match "*tomb-msg-1*" $body]}
+test chat-tomb-before-has-3 {[string match "*tomb-msg-3*" $body]}
+test chat-tomb-before-no-mdel {![string match "*\"mdel\"*" $body]}
+test chat-tomb-before-no-mxmsg {![string match "*\"mxMsg\"*" $body]}
+
+# A live connected client polling from before the deletions still gets the
+# mdel tombstone rows (and no mxMsg field).
+set reply [chat_get $tombRepo /chat-poll?name=$idMsg4]
+set body [reply_body $reply]
+test_eq chat-tomb-live-status [reply_status $reply] "HTTP/1.0 200 OK"
+test chat-tomb-live-mdel-2 {[string match "*\"mdel\":$idMsg2*" $body]}
+test chat-tomb-live-mdel-4 {[string match "*\"mdel\":$idMsg4*" $body]}
+test chat-tomb-live-no-mxmsg {![string match "*\"mxMsg\"*" $body]}
+
+# Follow-up poll using the returned mxMsg does not re-fetch trailing tombstones.
+set reply [chat_get $tombRepo /chat-poll?name=$idMaxTomb]
+test_eq chat-tomb-followup-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-tomb-followup-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\]}"
+
+###############################################################################
 
 test_cleanup

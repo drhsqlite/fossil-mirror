@@ -2854,6 +2854,9 @@ window.fossil.onPageLoad(function(){
       }/*processPost()*/;
     }/*end static init*/
     jx.msgs.forEach((m)=>f.processPost(m,atEnd));
+    if( 'number'===typeof jx.mxMsg && jx.mxMsg>Chat.mxMsg ){
+      Chat.mxMsg = jx.mxMsg;
+    }
     Chat.updateActiveUserList();
     if('visible'===document.visibilityState){
       if(Chat.changesSincePageHidden){
