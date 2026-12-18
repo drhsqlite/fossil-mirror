@@ -1,8 +1,5 @@
 # Decisions in Fossil's Git export and import
 
-Dan Shearer  
-December 2026
-
 
 The Fossil and Git data models differ, as do their implementations with respect
 to topics such as data loss and object names. 
