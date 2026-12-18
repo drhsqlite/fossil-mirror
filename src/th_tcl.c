@@ -641,7 +641,8 @@ static int tclIsSafe_command(
 **
 ** Forces the Tcl interpreter into "safe" mode by removing all "unsafe"
 ** commands and variables.  This operation cannot be undone.  The Tcl
-** interpreter will remain "safe" until the process terminates.
+** interpreter will remain "safe" until the process terminates.  Tcl 8.7 and
+** later cannot do this, so with them the command is an error.
 */
 static int tclMakeSafe_command(
   Th_Interp *interp,
@@ -690,7 +691,9 @@ static int tclMakeSafe_command(
   ** https://core.tcl-lang.org/tips/doc/trunk/tip/624.md
   ** 8.7 has it in the headers but not in the libs.
   */
-#  define Tcl_MakeSafe(X) TCL_OK
+#  define Tcl_MakeSafe(X) (Tcl_SetObjResult((X), \
+      Tcl_NewStringObj("not supported with Tcl 8.7 or later (a fix could " \
+          "create a safe interpreter with Tcl_CreateChild())", -1)), TCL_ERROR)
 #endif
   if( Tcl_MakeSafe(tclInterp)!=TCL_OK ){
     int nResult;

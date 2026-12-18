@@ -1180,8 +1180,20 @@ const char *diff_command_external(int guiDiff){
 **     (4)   There is a "wish" on PATH
 */
 int gdiff_using_tk(int isGdiff){
-  if( isGdiff
-   && db_get("gdiff-command","")[0]==0
+  if( !isGdiff ) return 0;
+  if( !g.repositoryOpen ){
+    /* This function might be called before any database is opened.  Open
+    ** the local check-out (and its repository) or at least the global
+    ** configuration database so that the "gdiff-command" setting is seen.
+    ** Do not consume the --repository option here, so that the caller
+    ** can still process it later. */
+    if( !has_option("repository") && !has_option("R") && db_open_local(0) ){
+      db_open_repository(0);
+    }else{
+      db_open_config(0, 1);
+    }
+  }
+  if( db_get("gdiff-command","")[0]==0
    && fossil_app_on_path("tclsh",0)
    && fossil_app_on_path("wish",0)
   ){

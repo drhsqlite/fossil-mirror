@@ -64,7 +64,8 @@ int main(int argc, char **argv){
 
   int i;
   static const char *zRequiredOpts[] = {
-    "ENABLE_FTS4",        /* Required for repository search */
+    "ENABLE_FTS4",        /* Required for legacy search indexes */
+    "ENABLE_FTS5",        /* Required for repository and chat search */
     "ENABLE_DBSTAT_VTAB", /* Required by /repo-tabsize page */
   };
 

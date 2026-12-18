@@ -1109,6 +1109,9 @@ void chat_backup_webpage(void){
     msgid
   );
   pDb = sqlite3_serialize(g.db, "mem1", &szDb, 0);
+  /* Keep mem1's page size from leaking into a later VACUUM, e.g. of
+  ** localdb in db_close(). See patch_create(). */
+  db_multi_exec("PRAGMA page_size=0;");
   if( pDb==0 ){
     fossil_fatal("Out of memory");
   }
