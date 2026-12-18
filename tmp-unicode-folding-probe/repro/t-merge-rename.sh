@@ -1,7 +1,7 @@
 #!/bin/sh
 # A branch renames README to readme, a change of case only.  Merge it in
 # a directory that nocase-fs.so makes case-insensitive: the merge must
-# not be refused as a collision.
+# not be refused as a collision, and the file must keep its content.
 # Usage: t-merge-rename.sh FOSSIL_BINARY NOCASE_SHIM
 FX=${1:?fossil binary}
 SO=${2:?nocase-fs.so}
@@ -24,5 +24,7 @@ export NOCASE_ROOT=$T/w2 LD_PRELOAD=$SO
 "$FX" merge side > ../out.txt 2>&1
 echo "merge exit $?"
 grep -i 'same file\|RENAME\|ERROR' ../out.txt
+echo "readme: $(cat readme 2>&1)"
+"$FX" changes 2>&1
 unset LD_PRELOAD NOCASE_ROOT
 rm -rf "$T"

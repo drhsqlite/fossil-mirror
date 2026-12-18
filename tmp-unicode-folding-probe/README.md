@@ -44,10 +44,18 @@ These are the scripts demonstrating the new errors:
   that has `README`. 
 * `t-merge-rename.sh` merges a branch that renames `README` to
   `readme`, which should always succeeds.
+* `t-mv-rename.sh` renames `README` to `readme` and `ä.txt` to `Ä.txt`
+  with `fossil mv --hard` and `case-sensitive` off.
+* `t-update-rename.sh` updates to a branch that renames `README` to
+  `readme`, with and without a local edit to `README`.
 * `t-nfd.sh` opens a repository with `härte.txt` while `readdir()`
   returns it decomposed. This is a warning.
 * `t-case.sh` shows the warnings at `fossil add` (but not on Linux,
   obvs)
+
+The three rename scripts print the renamed file's content.  The file is
+missing where Fossil writes the new name and then deletes the old one,
+since a case-insensitive file system treats both names as one file.
 
 `unicode-pathnames.test` adds names such as `ÄRGER.TXT` to a check-out that
 has `ärger.txt`, with `case-sensitive` on.  The new warning at `fossil

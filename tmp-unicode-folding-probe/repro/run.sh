@@ -9,7 +9,8 @@ exec </dev/null
 SO=$(mktemp -d)
 cc -shared -fPIC -o "$SO/nocase-fs.so" "$HERE/nocase-fs.c" -ldl || exit 1
 cc -shared -fPIC -o "$SO/nfd-readdir.so" "$HERE/nfd-readdir.c" -ldl || exit 1
-for t in t-probe t-probe-unicode t-merge-probe t-merge-rename; do
+for t in t-probe t-probe-unicode t-merge-probe t-merge-rename t-mv-rename \
+         t-update-rename; do
   echo "== $t"
   sh "$HERE/$t.sh" "$FX" "$SO/nocase-fs.so"
 done

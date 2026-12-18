@@ -64,9 +64,19 @@ static const char *fold(const char *z, char *buf){
   const unsigned char *zIn;
   char *zOut;
   size_t n;
+  char zAbs[PATH_MAX];
+  const char *zOrig = z;
   if( !z || !zRoot ) return z;
+  if( z[0]!='/' ){
+    /* Fold a relative name too, as the absolute name it stands for. */
+    if( getcwd(zAbs, sizeof(zAbs)/2)==0 ) return z;
+    if( strlen(zAbs)+strlen(z)+2>=PATH_MAX/2 ) return z;
+    strcat(zAbs, "/");
+    strcat(zAbs, z);
+    z = zAbs;
+  }
   n = strlen(zRoot);
-  if( strncmp(z, zRoot, n)!=0 || strlen(z)>=PATH_MAX/2 ) return z;
+  if( strncmp(z, zRoot, n)!=0 || strlen(z)>=PATH_MAX/2 ) return zOrig;
   if( !utf8 ) utf8 = newlocale(LC_CTYPE_MASK, "C.UTF-8", 0);
   if( !utf8 ) return z;
   memcpy(buf, z, n);
