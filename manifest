@@ -1,5 +1,5 @@
-C Add\s"configure\s--with-all-features"\sand\s"make\stest-full",\sso\sthat\sthe\sJSON,\sTH1\ndocs,\sTH1\shooks\sand\sTcl\stests\scan\sbe\srun\swithout\sspecifically\senumerating\sthem\nat\sconfig\stime.
-D 2026-12-18T08:28:41.229
+C Add\spackaging.md\swith\sguidance\srelating\sto\sbuild/test/ci\sfor\sdistribution\nmaintainers.
+D 2026-12-18T08:34:04.149
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -967,6 +967,7 @@ F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0f
 F www/mirrortogithub.md 88421f30a77e9e52fd72e0ee2094a1b71126a92307bd63b93789812d438307d6
 F www/mkindex.tcl e048777c7ade471a585d9ae27fdbe2bc7fef907935633acf2170d708c4214344 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
+F www/packaging.md 0531463132c8f1e6f19d5ad80c03213af2f9d67b649db2dd913c679e3bfddda4
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
 F www/patchcmd.md eec1e87eb12649e85ff434833e63c2e169195e70333ca4510238b298f54a955e
 F www/permutedindex.html 77840adf25af7f7a5da1b899a083bf55689eb814228016b69f1e0f7d80c97384
@@ -1038,8 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 91404c16ea98095834c0c2c9ad82853d131c2d838762ca5517622a2faebe6b69
-R e67b1d3868efb54b79199807c35202c7
+P cd14967ad9b1de8b8703c22b533706443c5135859e0e5654a3b83643f177dbff
+R 37192fde31dd8485558a606f53d58406
 U danshearer
-Z 14e6b2dc69a45e2df75fbd9e4996e886
+Z 83c9c521be2135bca8380cacd68f8ef0
 # Remove this line to create a well-formed Fossil manifest.
