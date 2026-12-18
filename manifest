@@ -1,5 +1,5 @@
-C Create\snew\sbranch\snamed\s"unicode-case-folding-probe"
-D 2026-12-18T11:16:45.271
+C Fossil\sonly\sfolds\sASCII\scase,\sso\son\sa\scase-insensitive\sfile\ssystem\stwo\snames\nÄrger.txt\sand\särger.txt\scan\scollapse\sto\sone\sfile\son\sdisk.\sWe\scan't\sknow\sthe\nfolding\srules\sfor\sthe\sfilesystem,\sso\scheckout,\sopen,\supdate\sand\smerge\snow\sdo\na\stest\srun\sfirst,\sand\srefuse\sif\sthere's\sa\scollision.\sWe\swarn\sat\sadd.
+D 2026-12-18T11:20:41.747
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -384,7 +384,7 @@ F skins/xekri/details.txt 5887db2373b6b7ccfd274e8f8a2388ca0491bd472e5fe607963dae
 F skins/xekri/footer.txt 00760bbee5f45decff089e54bc8a11600eeb4644d01f21d7b2a0af52a07312f8
 F skins/xekri/header.txt 8844006d55f16b4ea8f6388db44b5db74a91a366ac934fe081a107a53464dbb3
 F src/Makefile 102203d824d778194b79680bef8a553d5e6d9819
-F src/add.c da244977ea9f1467ba3381c8c7b4953d5c32ee852b2b1a988fdc3dcffaffcab4
+F src/add.c 709863c28cc6620207b1be48dc5306c480889b1f9e5fe87fb16c62d1e2317260
 F src/ajax.c 67aec1fbc4c0204ecf57a27c06b222a4eceee1a906a49f63ebb693646d7fc2ff
 F src/alerts.c 258c0c1ba381cf72dc5d84d6f1bf8d8f185cbb31f441bcd65b6b0a94ff356cd3
 F src/alerts/bflat2.wav 79fa9b74167fbc7f70309879a36c9cb11e188644ea2ad9bdeaaef07a2dfb36c4
@@ -409,7 +409,7 @@ F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
 F src/cgi.c 829d36cf172baac537c717005c34a2d1461645216b19dcebe97c562d03b772f4
 F src/chat.c b2192c9d6f5e3c6a9a664dfee5cc33bf17106202a309312a47706425d1bc731d
 F src/checkin.c 963eb27de38e9e80f1034b33572d513dc27e29bed5541e3a69d168831fa494e1
-F src/checkout.c 79d42d4e70ec74c4eeff809a901298f3b14ae84387ba4b309003e49c54e82baa
+F src/checkout.c 3e90f8d7b197c50953fe6e618160029de360fcb92eca8e1bf58988ec6343069e
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
 F src/clearsign.c 80c05a678f508479fd70dea31706e7263b0c14b4238bacbaec14660ab7859697
 F src/clone.c e21dc3aeadee432b51079b1cab7935b8cdfde1ab601a33adac3b350780933e97
@@ -421,7 +421,7 @@ F src/content.c 4f008d60bcb27eb48987c8417940dd282048c3c9dda46f98fa45faf772da6d4a
 F src/cookies.c 51b9ba6d945c8abd1b4dde2e8cfc2651bfadf219bc34951082e3c8de88667abc
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
-F src/db.c 2bf83a017af19f8c752383495e39d54a7561be6c4778822f761a6c79fae280b4
+F src/db.c 69f1c61223c8f04277f1430fcd20ac0623b882692865745c8439fefee949b948
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
@@ -433,7 +433,7 @@ F src/diff.tcl e3a2ec40d2652bb5048fa490d3ddb50d44a2e12bac8c55e93f0112a5b3207184
 F src/diffcmd.c 706404a938aaca0869a4e260b40b0a5239299d799e6bf70440404ed9f7495350
 F src/dispatch.c 7a218db23a627bcf68a4021aa819ae43829de522a2410b75982a79e79f4e7ef0
 F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
-F src/encode.c e7e28493c434f65998a683d5fbae1a50e484a72f3b6c0584128c06c9761bb436
+F src/encode.c 91c3b773012362dc901ec9694fcb6a11df82f88c1bcc0a2406dd308173a63a8d
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
 F src/event.c 0aed141f6a2a70a9d14759b3e35609b459f87427a7758426e78067c08ccbb28c
 F src/export.c c486f4d8a55cb327918c1ea8337d639c8e9bbd9f4f93b43a7e92e7ce64d73a64
@@ -514,7 +514,7 @@ F src/markdown_html.c beab4a08dd0848741ef2995196df9b499b79bbabb3e28884b7513b5294
 F src/match.c a8c5cf61c5af2dff3c82c53f5d846a27f3c8f63c99e9ffca692d2317f7540d02
 F src/md5.c 551bffce21b5e26210eb40c1df140affebe57401caa4777ba03ac4fcd012f401
 F src/menu.js 8a3650ced67d6c31241eaae42efc5796fe7bcbbd581adf5a284ea1dbf2415e23
-F src/merge.c 0c4f09935b17835075afe0d7434120d1180117cb419bf498f00c4b813fd667ff
+F src/merge.c d544f0589e3b5dfa19cd06d335357776727b7f9e68fd9f70efcda327acd7463d
 F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
@@ -595,14 +595,14 @@ F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
 F src/undo.c 36128b298c386eb55f45c48d0af0fc49c1e9506e179f88a486c060fec6752a23
 F src/unicode.c a9d294a2914d5bb360c0f5bcc9b9b9d24c6d5d6c9718ed747a9eed01484b3d16
 F src/unversioned.c ae33bbd787c582cf499c0843de04bce77943b03180e941686be314a25ccaed86
-F src/update.c c8f245f37843a12609178105e77fde8edca747e22e8162556abf737737445069
+F src/update.c c0c53db1502ea08945cb09098ea7cc4e316a39adfda50337d358e95dca28f7d7
 F src/url.c 276afa5476247d762870db80f5c505b9377e09f93f2487542a39d8cbe20cbe82
 F src/user.c a051c749745c3ff7608c184841e50b91a835601aebc496939e59294f6575b806
 F src/useredit.js 240d73d306b6829a491121970e8a863398c108b4b9d1c6f73c8a5ae37e0b6a97
 F src/utf8.c 9408d9b8843bb43b978d543795bc940180cceaad376a40d53d36ca2dc4738787
 F src/util.c 3ae7d381e3db20e190150dffc6f91ee2b855225271bc28de2d84240069de56a9
 F src/verify.c 9c9f35fa93d27f4ef7fda7f353cf6fd7f3fba04c5ca49dce49d7b454a7ebb2b3
-F src/vfile.c 78e6683ceabe8e1398f53c73898d1299f58e7ed35fd16da07ebaa79cc8813a53
+F src/vfile.c 20bfbc5994d5ab27c24e8f73cc234431c489ef38aba479b873a6e08051a63d1f
 F src/wiki.c bb64ed2077ab8660a6d016fcf2ec36bd81be3c59a6df12945ad20ccfb7f1ce31
 F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
 F src/wikiformat.c 8ee40600a8fcd1b644144728eed6e4a62993de59548ee222f48a1c1aab7b2801
@@ -1038,11 +1038,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 324e0af8c2f294b1549fd0718d3479e4295c53d1d94896ac7c10aca12ac201f3
-R 41ecf1e8c667a977467a259cf3453d66
-T *branch * unicode-case-folding-probe
-T *sym-unicode-case-folding-probe *
-T -sym-trunk *
+P 435b575a5f4fdd962932ed0830b13ddee80f12d626af10661959375600c813d0
+R 576dcd66099e251ff099d769a459beed
 U danshearer
-Z dd8659076c6e23512989ef244c30e7a2
+Z d55f514f42770dc3dffe3c84757172ef
 # Remove this line to create a well-formed Fossil manifest.

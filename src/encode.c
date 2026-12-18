@@ -497,6 +497,83 @@ u32 fossil_utf8_read(
 }
 
 /*
+** Append the UTF-8 encoding of code point c to pOut.
+*/
+static void utf8_append_char(Blob *pOut, u32 c){
+  char z[4];
+  int n;
+  if( c<0x80 ){
+    z[0] = (char)c;
+    n = 1;
+  }else if( c<0x800 ){
+    z[0] = (char)(0xc0 | (c>>6));
+    z[1] = (char)(0x80 | (c&0x3f));
+    n = 2;
+  }else if( c<0x10000 ){
+    z[0] = (char)(0xe0 | (c>>12));
+    z[1] = (char)(0x80 | ((c>>6)&0x3f));
+    z[2] = (char)(0x80 | (c&0x3f));
+    n = 3;
+  }else{
+    z[0] = (char)(0xf0 | (c>>18));
+    z[1] = (char)(0x80 | ((c>>12)&0x3f));
+    z[2] = (char)(0x80 | ((c>>6)&0x3f));
+    z[3] = (char)(0x80 | (c&0x3f));
+    n = 4;
+  }
+  blob_append(pOut, z, n);
+}
+
+/*
+** Compare two filenames, ignoring case with Unicode case folding.
+** Return 0 if they are equal.
+**
+** Fossil's case-insensitive filename handling (filename_collation())
+** folds only the ASCII letters A to Z.  NTFS and APFS fold letters in
+** every cased script, so two names such as "Ärger.txt" and "ärger.txt"
+** are different to Fossil but the same file on those systems.  Their
+** folding tables differ in detail from each other and from Unicode's,
+** so this comparison is a guide to likely collisions, not a guarantee.
+*/
+int fossil_unicode_stricmp(const char *zA, const char *zB){
+  const unsigned char *a = (const unsigned char*)zA;
+  const unsigned char *b = (const unsigned char*)zB;
+  while( *a && *b ){
+    u32 ca = fossil_utf8_read(&a);
+    u32 cb = fossil_utf8_read(&b);
+    if( ca!=cb ){
+      int fa = unicode_fold((int)ca, 0);
+      int fb = unicode_fold((int)cb, 0);
+      if( fa!=fb ) return fa<fb ? -1 : 1;
+    }
+  }
+  return (*a!=0) - (*b!=0);
+}
+
+/*
+** Implementation of the SQL function unicode_casefold(TEXT), which
+** returns TEXT with Unicode case folding applied.  Two filenames that
+** fossil_unicode_stricmp() finds equal have the same unicode_casefold().
+*/
+void unicode_casefold_sqlfunc(
+  sqlite3_context *context,
+  int argc,
+  sqlite3_value **argv
+){
+  const unsigned char *z = sqlite3_value_text(argv[0]);
+  Blob out;
+  if( z==0 ) return;
+  blob_init(&out, 0, 0);
+  while( *z ){
+    u32 c = fossil_utf8_read(&z);
+    utf8_append_char(&out, (u32)unicode_fold((int)c, 0));
+  }
+  sqlite3_result_text(context, blob_str(&out), blob_size(&out),
+                      SQLITE_TRANSIENT);
+  blob_reset(&out);
+}
+
+/*
 ** Encode a UTF8 string as a JSON string literal (with or without the
 ** surrounding "...", depending on whether the 2nd argument is true or
 ** false) and return a pointer to the encoding.  Space to hold the

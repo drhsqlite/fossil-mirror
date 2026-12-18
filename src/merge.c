@@ -1358,6 +1358,25 @@ merge_next_child:
   );
 
   /*
+  ** Before anything is written, test that the check-out's file system
+  ** can hold all pathnames left by the merge: each file of the check-out
+  ** under its name after the merge (a file renamed from P to M, and not
+  ** renamed in V, takes its name in M), and each file the merge adds,
+  ** but not a file the merge deletes.  Testing the final names, not the
+  ** names of V and M together, keeps a case-only rename from looking
+  ** like a collision.
+  */
+  if( !dryRunFlag ){
+    vfile_probe_names(
+      "SELECT CASE WHEN idv>0 AND fnp IS NOT NULL AND fnm IS NOT NULL"
+      "             AND fnm<>fnp AND fn=fnp THEN fnm"
+      "            WHEN idv>0 THEN fn ELSE fnm END"
+      "  FROM fv"
+      " WHERE (idv>0 OR idm>0)"
+      "   AND NOT (idv>0 AND idp>0 AND idm=0 AND ridv=ridp AND NOT chnged)");
+  }
+
+  /*
   ** Update the execute bit on files where it's changed from P->M but not P->V
   */
   db_prepare(&q,
@@ -1791,6 +1810,7 @@ merge_next_child:
     nMerge++;
     goto merge_next_child;
   }
+  if( !dryRunFlag ) vfile_check_names_on_disk(vid);
   if( useUndo ) undo_finish();
 
   db_end_transaction(dryRunFlag);

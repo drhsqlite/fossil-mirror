@@ -279,6 +279,7 @@ static int add_files_in_sfile(int vid, int bSkipCiComment){
   }
   db_finalize(&loop);
   blob_reset(&repoName);
+  if( nAdd ) vfile_warn_case_collisions(vid);
   return nAdd;
 }
 
@@ -944,7 +945,8 @@ static void mv_one_file(
                          zNew, filename_collation());
   if( x>=0 ){
     if( x==0 ){
-      if( !filenames_are_case_sensitive() && fossil_stricmp(zOrig,zNew)==0 ){
+      if( !filenames_are_case_sensitive()
+       && fossil_unicode_stricmp(zOrig,zNew)==0 ){
         /* Case change only */
       }else{
         fossil_fatal("cannot rename '%s' to '%s' since another file named '%s'"
@@ -956,7 +958,10 @@ static void mv_one_file(
     }
   }
   if( moveFiles ){
-    if( file_size(zNew, ExtFILE) != -1 ){
+    if( file_size(zNew, ExtFILE) != -1
+     && (filenames_are_case_sensitive()
+         || fossil_unicode_stricmp(zOrig, zNew)!=0)
+    ){
       fossil_fatal("cannot rename '%s' to '%s' on disk since another file"
         " named '%s' already exists", zOrig, zNew, zNew);      
     }

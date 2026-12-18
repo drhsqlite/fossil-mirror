@@ -286,6 +286,237 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
 }
 
 /*
+** Warn about files in check-out vid whose names differ only in letter
+** case, using Unicode case folding.  On Windows, macOS and other
+** systems with case-insensitive filenames, a check-out can hold only
+** one file of each such group.
+*/
+void vfile_warn_case_collisions(int vid){
+  Stmt q;
+  db_prepare(&q,
+    "SELECT group_concat(pathname, ', ') FROM ("
+    "  SELECT pathname, unicode_casefold(pathname) AS k FROM vfile"
+    "   WHERE vid=%d AND NOT deleted ORDER BY pathname)"
+    " GROUP BY k HAVING count(*)>1", vid);
+  while( db_step(&q)==SQLITE_ROW ){
+    fossil_warning("WARNING: these filenames differ only in letter case,"
+                   " so a check-out on a case-insensitive file system"
+                   " can hold only one of them: %s",
+                   db_column_text(&q, 0));
+  }
+  db_finalize(&q);
+}
+
+/*
+** Return true if the file system holding directory zDir treats two
+** spellings of a name as one file: names that differ in ASCII letter
+** case, in non-ASCII letter case ("\u00e4" and "\u00c4"), or in Unicode
+** normalization ("\u00e9" and "e\u0301").  Each first spelling is created
+** as an empty file in zDir and removed again.  Return true also if a
+** test file cannot be created, so that the caller runs the full probe.
+*/
+static int vfile_dir_folds_names(const char *zDir){
+  static const char *const azPair[] = {
+    "case-test-a",            "CASE-TEST-A",
+    "case-test-\xc3\xa4",     "case-test-\xc3\x84",
+    "norm-test-\xc3\xa9",     "norm-test-e\xcc\x81",
+  };
+  int i;
+  int folds = 0;
+  for(i=0; i<count(azPair) && !folds; i+=2){
+    char *zA = mprintf("%s/%s", zDir, azPair[i]);
+    char *zB = mprintf("%s/%s", zDir, azPair[i+1]);
+    FILE *f = fossil_fopen(zA, "wb");
+    if( f==0 ){
+      folds = 1;
+    }else{
+      fclose(f);
+      if( file_isdir(zB, ExtFILE)!=0 ) folds = 1;
+      file_delete(zA);
+    }
+    fossil_free(zA);
+    fossil_free(zB);
+  }
+  return folds;
+}
+
+/*
+** Before files are written to the check-out, test whether its file
+** system can hold every pathname that the SELECT statement zFormat
+** selects (in its result column pathname) as a distinct file.  Abort
+** if it cannot.
+**
+** Fossil folds only the letters A to Z (filename_collation()), and a
+** case-insensitive file system folds other letters, and may normalize
+** Unicode, by an unknown algorithm.  Any name that has a non-ASCII
+** character, or that differs from another name only in letter case, is
+** created as an empty file in a temporary directory beneath the
+** check-out root, which is on the same file system.  A name that
+** already exists there when its turn comes is the same file, to this
+** file system, as a name created before it, so that writing both would
+** make one file overwrite the other.  The probe directory is removed
+** afterwards.
+** On a file system that keeps every spelling distinct, according to
+** vfile_dir_folds_names(), the names are not tested.
+**
+** Only collisions from letter case and Unicode normalization are found.
+** Names in plain ASCII that differ only in letter case are tested, but
+** other rules a file system may apply to ASCII names, such as Windows
+** ignoring a trailing dot or space, are not.
+*/
+void vfile_probe_names(const char *zFormat, ...){
+  Stmt q;
+  Blob bad;
+  char *zSql;
+  char *zProbe;
+  u64 r;
+  int nBad = 0;
+  va_list ap;
+  va_start(ap, zFormat);
+  zSql = vmprintf(zFormat, ap);
+  va_end(ap);
+  db_multi_exec(
+    "CREATE TEMP TABLE IF NOT EXISTS probeset(pathname TEXT PRIMARY KEY);"
+    "DELETE FROM probeset;"
+    "INSERT OR IGNORE INTO probeset %s;"
+    "DELETE FROM probeset"
+    " WHERE pathname NOT GLOB '*[^ -~]*'"
+    "   AND unicode_casefold(pathname) NOT IN"
+    "      (SELECT unicode_casefold(pathname) FROM probeset"
+    "        GROUP BY 1 HAVING count(*)>1);",
+    zSql /*safe-for-%s*/
+  );
+  fossil_free(zSql);
+  if( !db_exists("SELECT 1 FROM probeset") ) return;
+  sqlite3_randomness(sizeof(r), &r);
+  zProbe = mprintf("%s.fossil-name-probe-%016llx", g.zLocalRoot, r);
+  if( file_mkdir(zProbe, ExtFILE, 0) ){
+    fossil_fatal("cannot create %s to test the names of files;"
+                 " no check-out files were changed", zProbe);
+  }
+  if( !vfile_dir_folds_names(zProbe) ){
+    file_rmdir(zProbe);
+    fossil_free(zProbe);
+    return;
+  }
+  blob_init(&bad, 0, 0);
+  db_prepare(&q, "SELECT pathname FROM probeset ORDER BY pathname");
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zName = db_column_text(&q, 0);
+    char *zFull = mprintf("%s/%s", zProbe, zName);
+    FILE *f = 0;
+    if( file_isdir(zFull, ExtFILE)!=0
+     || file_mkfolder(zFull, ExtFILE, 0, 1)!=0
+     || (f = fossil_fopen(zFull, "wb"))==0
+    ){
+      blob_appendf(&bad, "\n  %s", zName);
+      nBad++;
+    }
+    if( f ) fclose(f);
+    fossil_free(zFull);
+  }
+  db_finalize(&q);
+  db_prepare(&q, "SELECT pathname FROM probeset ORDER BY pathname DESC");
+  while( db_step(&q)==SQLITE_ROW ){
+    char *zFull = mprintf("%s/%s", zProbe, db_column_text(&q, 0));
+    char *zSlash;
+    file_delete(zFull);
+    while( (zSlash = strrchr(zFull, '/'))!=0
+        && zSlash>zFull+strlen(zProbe) ){
+      *zSlash = 0;
+      file_rmdir(zFull);
+    }
+    fossil_free(zFull);
+  }
+  db_finalize(&q);
+  if( file_rmdir(zProbe) ){
+    fossil_warning("could not remove %s", zProbe);
+  }
+  fossil_free(zProbe);
+  if( nBad ){
+    fossil_fatal("on this file system, each of these names would be the"
+                 " same file as another name in the check-out, differing"
+                 " only in letter case or Unicode normalization:%s\n"
+                 "No files were changed.  Rename the files in the"
+                 " repository, or use a check-out on a file system that"
+                 " keeps such names distinct.", blob_str(&bad));
+  }
+  blob_reset(&bad);
+}
+
+/*
+** After files of check-out vid have been written to disk, warn about
+** any whose name the file system did not keep as written.  This
+** happens when a case-insensitive or normalizing file system treats
+** two names as one file, so that one file overwrote another.  Only
+** names that can be affected are checked: names that contain
+** characters outside ASCII, and names that equal another name under
+** Unicode case folding.
+*/
+void vfile_check_names_on_disk(int vid){
+  Stmt q, ins;
+  db_multi_exec(
+    "CREATE TEMP TABLE IF NOT EXISTS ondisk(dir TEXT, name TEXT,"
+    " PRIMARY KEY(dir,name));"
+    "DELETE FROM ondisk;"
+    "CREATE TEMP TABLE IF NOT EXISTS namecheck(pathname TEXT, dir TEXT,"
+    " tail TEXT);"
+    "DELETE FROM namecheck;"
+    "INSERT INTO namecheck(pathname,dir,tail)"
+    " SELECT pathname,"
+    "   rtrim(pathname, replace(pathname,'/','')),"
+    "   replace(pathname, rtrim(pathname, replace(pathname,'/','')), '')"
+    "  FROM vfile"
+    " WHERE vid=%d AND NOT deleted"
+    "   AND (pathname GLOB '*[^ -~]*'"
+    "     OR unicode_casefold(pathname) IN"
+    "        (SELECT unicode_casefold(pathname) FROM vfile"
+    "          WHERE vid=%d AND NOT deleted"
+    "          GROUP BY 1 HAVING count(*)>1));",
+    vid, vid
+  );
+  db_prepare(&ins, "INSERT OR IGNORE INTO ondisk(dir,name)"
+                   " VALUES(:dir,:name)");
+  db_prepare(&q, "SELECT DISTINCT dir FROM namecheck ORDER BY dir");
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zDir = db_column_text(&q, 0);
+    char *zFull = mprintf("%s%s", g.zLocalRoot, zDir);
+    void *zNative = fossil_utf8_to_path(zFull, 1);
+    DIR *d = opendir(zNative);
+    if( d ){
+      struct dirent *pEntry;
+      while( (pEntry=readdir(d))!=0 ){
+        char *zUtf8 = fossil_path_to_utf8(pEntry->d_name);
+        db_bind_text(&ins, ":dir", zDir);
+        db_bind_text(&ins, ":name", zUtf8);
+        db_step(&ins);
+        db_reset(&ins);
+        fossil_path_free(zUtf8);
+      }
+      closedir(d);
+    }
+    fossil_path_free(zNative);
+    fossil_free(zFull);
+  }
+  db_finalize(&q);
+  db_finalize(&ins);
+  db_prepare(&q,
+    "SELECT pathname FROM namecheck"
+    " WHERE NOT EXISTS(SELECT 1 FROM ondisk"
+    "                   WHERE ondisk.dir=namecheck.dir"
+    "                     AND ondisk.name=namecheck.tail)"
+    " ORDER BY pathname");
+  while( db_step(&q)==SQLITE_ROW ){
+    fossil_warning("WARNING: the file system did not keep the name \"%s\""
+                   " as written.  It may treat the name as the same file as"
+                   " another name that differs only in letter case or"
+                   " Unicode normalization.",
+                   db_column_text(&q, 0));
+  }
+  db_finalize(&q);
+}
+
+/*
 ** Before files are written to the check-out, abort if two of the
 ** pathnames that the SELECT statement zFormat selects (in its result
 ** column pathname) differ only in letter case and the check-out
