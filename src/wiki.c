@@ -2537,7 +2537,7 @@ void wiki_cmd(void){
            has_prefix("ticket/",  zName) ) ){
         continue;
       }
-      if( showIds ){
+      if( fTechnote && showIds ){
         const char *zUuid = db_column_text(&q, 1);
         fossil_print("%s ",zUuid);
       }
