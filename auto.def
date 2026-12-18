@@ -414,7 +414,7 @@ proc fossil-rpath-ldflags {ldflags} {
 proc handle-zlib {} {
   set ::zlibpath [opt-val with-zlib]; # used by downstream tcl tests
   if {$::zlibpath eq "tree"} {
-    set ::zlibdir [file dirname $::autosetup(dir)]/compat/zlib
+    set ::zlibdir $::autosetup(srcdir)/compat/zlib
     if {![file isdirectory $::zlibdir]} {
       user-error "The zlib in source tree directory does not exist"
     } elseif { ([llength [glob -nocomplain -directory $::zlibdir libz*]] == 0) } {
@@ -497,7 +497,7 @@ proc handle-with-openssl {} {
   if {$ssldirs ne "none"} {
     set found 0
     if {$ssldirs eq "tree"} {
-      set ssldir [file dirname $::autosetup(dir)]/compat/openssl
+      set ssldir $::autosetup(srcdir)/compat/openssl
       if {![file isdirectory $ssldir]} {
         user-error "The OpenSSL in source tree directory does not exist"
       }
@@ -722,9 +722,9 @@ proc handle-with-tcl {} {
   # Note parse-tclconfig-sh is in autosetup/local.tcl
   if {$tclpath eq "1"} {
     if {$v >= 9.0} {
-      set tcldir [file dirname $::autosetup(dir)]/compat/tcl-9.0
+      set tcldir $::autosetup(srcdir)/compat/tcl-9.0
     } else {
-      set tcldir [file dirname $::autosetup(dir)]/compat/tcl-8.6
+      set tcldir $::autosetup(srcdir)/compat/tcl-8.6
     }
     if {$tclprivatestubs} {
       set tclconfig(TCL_INCLUDE_SPEC) -I$tcldir/generic

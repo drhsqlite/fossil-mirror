@@ -248,6 +248,11 @@ void patch_create(unsigned mFlags, const char *zOut, FILE *out){
     sqlite3_free(pData);
   }
   db_multi_exec("DETACH patch;");
+  /* The page_size pragma above also sets the page size which the
+  ** next VACUUM of any schema on this connection will use, and
+  ** DETACH does not reset it. Clear it so that a later VACUUM of
+  ** localdb, e.g. in db_close(), keeps localdb's page size. */
+  db_multi_exec("PRAGMA page_size=0;");
 }
 
 /*
