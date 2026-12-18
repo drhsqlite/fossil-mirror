@@ -371,6 +371,7 @@ static void chat_purge(void){
                        " ORDER BY msgid DESC LIMIT 1 OFFSET %d", mxCnt);
      if( msgid>0 ){
        Stmt s;
+       db_begin_write();
        db_multi_exec("PRAGMA secure_delete=ON;");
        db_prepare(&s,
              "DELETE FROM chat WHERE mtime<julianday('now')-:mxage"
@@ -378,6 +379,7 @@ static void chat_purge(void){
        db_bind_double(&s, ":mxage", mxDays);
        db_step(&s);
        db_finalize(&s);
+       db_commit_transaction();
      }
    }
 }
@@ -755,9 +757,7 @@ void chat_poll_webpage(void){
     "  FROM chat ",
     msgBefore>0 ? "0 as mdel" : "mdel");
   if( msgid<=0 || msgBefore>0 ){
-    db_begin_write();
     chat_purge();
-    db_commit_transaction();
   }
   if(msgBefore>0){
     if(0==nLimit){
