@@ -229,6 +229,9 @@ void clone_cmd(void){
   url_parse(g.argv[2], urlFlags);
   if( zDefaultUser==0 && g.url.user!=0 ) zDefaultUser = g.url.user;
   if( g.url.isFile ){
+    if( !db_looks_like_a_repository(g.url.name) ){
+      fossil_fatal("not a valid repository: %s", g.url.name);
+    }
     file_copy(g.url.name, zTmp);
     db_close(1);
     db_open_repository(zTmp);
