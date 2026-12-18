@@ -748,7 +748,7 @@ void chat_poll_webpage(void){
   }
   chat_create_tables();
   cgi_set_content_type("application/json");
-  dataVersion = db_int64(0, "PRAGMA data_version");
+  dataVersion = db_int64(0, "PRAGMA repository.data_version");
   blob_append_sql(&sql,
     "SELECT msgid, datetime(mtime), xfrom, xmsg, octet_length(file),"
     "       fname, fmime, %s, lmtime"

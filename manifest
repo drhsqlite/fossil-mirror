@@ -1,5 +1,5 @@
-C Set\sthe\sclient\s/chat\sXHR\spollTimeout\sslightly\slonger\sthan\sthe\sserver's\nchat-poll-timeout\sand\sremove\sthe\shardcoded\s15-second\slocalhost\soverride.\n\nPreviously,\sthe\sclient\saborted\sat\s0.9\s*\spollTimeout\s(or\severy\s15s\son\nlocalhost)\sunder\sthe\sassumption\sit\sneeded\sto\sbeat\sa\sserver\stimeout\sto\navoid\sHTTP\serrors,\seven\sthough\s/chat-poll\salready\sexits\scleanly\swith\nHTTP\s200\s{"msgs":[]}\swhen\sits\stimer\sexpires.\sBecause\sthe\sserver\sdoes\snot\ndetect\sclient\sdisconnects\swhile\ssleeping,\spremature\saborts\sleft\sorphaned\n/chat-poll\sprocesses\srunning\salongside\stheir\sreplacement\srequests\s(42\nseconds\sof\soverlap\sper\spoll\sat\sthe\s420-second\sdefault,\sor\sup\sto\s~28\noverlapping\sprocesses\sper\stab\son\slocalhost).\sExtending\sthe\sclient\ntimeout\sby\smax(5,\sfloor(timeout\s*\s0.1))\sseconds\slets\sthe\sserver\sfinish\nand\sexit\sfirst\swhile\skeeping\sthe\sXHR\stimeout\sas\sa\ssafety\snet\sfor\sdead\nconnections\sand\sproxies.
-D 2026-12-18T14:19:57.148
+C Fix\sPRAGMA\srepository.data_version\sschema\smismatch.
+D 2026-12-18T14:25:01.406
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -407,7 +407,7 @@ F src/cache.c e7c49243b8b30cc82358f3a81e9c3652de500481c16f7691d6d6c4528ecc5300
 F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5ca3251
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
 F src/cgi.c 829d36cf172baac537c717005c34a2d1461645216b19dcebe97c562d03b772f4
-F src/chat.c 7e2bf16c0a611c4548def61d83d1fd5b5f029e5807875f8be0520f2b17b3bcad
+F src/chat.c 642a89bf9aec9608a4948547e3ac1d4e49249aed6e3209d44e6c1f2fe05ca7ec
 F src/checkin.c 963eb27de38e9e80f1034b33572d513dc27e29bed5541e3a69d168831fa494e1
 F src/checkout.c 79d42d4e70ec74c4eeff809a901298f3b14ae84387ba4b309003e49c54e82baa
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
@@ -1039,8 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 95294c190aa2acb60a0cde7975dd27d0162ce8fc12a02a06c6abb1a0f3ce85bd
-R 824acb7f7bd2df256c05b621b39715a9
+P df3878acc97c3c387d1750b6a8a9b05c231dcd0903ef6b9610b951870f2444bf
+R 8b2f7f945dac8a42ef0052378d47442b
 U wyoung
-Z dba8ab81189aac1107395b75b18a8184
+Z ceb35a82d61387c282b4db1eb9223f25
 # Remove this line to create a well-formed Fossil manifest.
