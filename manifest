@@ -1,5 +1,5 @@
-C Add\spersistent\sCPU\sbudgets\sfor\snon-logged-in,\snon-token-using,\snon-/xfer\straffic.\sTo\savoid\swrite\scontention\sthis\suses\sa\snew\soptional\sdb\salongside\sthe\srepo,\snamed\sREPO.budget,\sand\sdegrades\sgracefully\sunder\swrite\scontention.\sTraffic\sdeemed\stoo\sexpensive\sgets\sHTTP\s429\sToo\sMany\sRequests\sresponses.\sCurrently\sentirely\suntested\soutside\sof\sa\ssandbox\ssystem.
-D 2026-12-19T20:04:11.490
+C Rework\sand\sharden\sthe\scaptcha.\sEliminate\spre-calculation\sand\srequire\sno\sbutton\sfor\sinteractive\susers.\sCosts\sapproximately\s2.4k\sof\sresponse\spayload\sinstead\sof\sa\sfull\spage.\sWhen\sthe\snobody\suser\sis\spermitted\sto\sclone,\srecommend\sto\sapparent\sautomated\susers\show\sto\sclone\sthe\srepo.
+D 2026-12-19T20:33:19.163
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -418,7 +418,7 @@ F src/comformat.c 7c13708fbafa03a92d63baee15178f00175fd7add64f918f7e406badae628e
 F src/config.h 0ed672f15c096edbea44b24657bd91e3acb8bcd5827c62df9f8635abe1da7c21
 F src/configure.c 02a1c93ab59c8650fc4a3cddc42a9e20108c04922d817e4a05903bbdcb0b7408
 F src/content.c 4f008d60bcb27eb48987c8417940dd282048c3c9dda46f98fa45faf772da6d4a
-F src/cookies.c 51b9ba6d945c8abd1b4dde2e8cfc2651bfadf219bc34951082e3c8de88667abc
+F src/cookies.c 4df0b9c2007f72c15774d06c65b655abc6c67aba9095c67985a8d277211a47e0
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
 F src/db.c 2bf83a017af19f8c752383495e39d54a7561be6c4778822f761a6c79fae280b4
@@ -505,7 +505,7 @@ F src/loadctrl.c 3d444407c7fc7cb61f29c0dbb4398386d9b88a1f0bd8dcee773b825860f2ad3
 F src/login.c df48677bccca969904396354cf8517de8991f45039b3487efde3922bf8b24e3f
 F src/login.js 3a7accefb8586f3f4587d5bb34eeb393caee7fff9500951d653f3a401cf65b3a
 F src/lookslike.c efdf21fe8794cd51bf337acf64b347bdd4b2933ca78fd49bd2f08577ce891e7f
-F src/main.c 06030431d213c789a6f3421016874ed236fde8d05ccf2890297604ec8b64424b
+F src/main.c 0fc9026ef151f800d5b818ef78cc95b3564ce847e224363adaa658af839da68d
 F src/main.mk 3e5490811abfee2cda1d2ba4ae3fa086f4d2ddf8c9ab0bcdca0ea12d8f2798cb
 F src/manifest.c 3a1537e44d422812544ec8629395dca970426e3be431e7c69ff0400da35d0725
 F src/markdown.c 6d8f9e437cb2322efce172408af2746f7f8633d2c7e977b02a3c7465f84ceec2
@@ -533,13 +533,13 @@ F src/rebuild.c 3b2917f437b8d25a11b707223fe95f7edb20c37999666ec0d72e1fa2775f5290
 F src/regexp.c ff7f1ecf7508ca82b6af060b5c1a108005c6e57c5ada88339f7aa0b5f72a4054
 F src/repolist.c 30f8b2415ccc5450eaf6de4d9f5c44ea688f5e1c1f2b4166b077ccf502fb1d0c
 F src/report.c 3aa94251d24255b266460bb653dd51959a0199f62bafd0cdf5362faeb502360c
-F src/robot.c d05d42345edc63780e02cc3d1d40ffa7593a296cd0d5a6d48ec11739e52f4720
+F src/robot.c a4a6ac700bb3cf7547b61e78fb76f09465b39a0a3891000044b4c30653197298
 F src/rss.c d9bde03daca2d12cbd45b44f56172de68a141fc4f141f69de08d407656f75d4a
 F src/schema.c 602fca4d0af4cba3186a9bb01eb4ff160802f9ff501b2a018dce36f6692399e5
 F src/scroll.js 1f711eb8059a6baffcce9ed440d3e27c46201d38c929214965536f08453b6e23
 F src/search.c dacb9f1b2caba1acfe6b6b45fb753970668941c485cd090a4cb55fadb3e348fe
 F src/security_audit.c 2ce62004957b540ef52d4d8ae4c4b4b0ae4fc2ec159a29a5f839ec6ca76ad453
-F src/setup.c 07df31a393198178f13d427b6242fa6aa8c51f8e1bbfde3108ad463b5f418f48
+F src/setup.c cdc4e16ad8899d25767bce338264120d76024fcb1b0a6ac07542b9ae23cd6d5d
 F src/setupuser.c aa4c9396387af5dce5cba030c83751c0e8eaface31d061102938a50b3ed022fd
 F src/sha1.c 58fb2b11857bd03d2211797bcd5be5c8529600e599fb4c90af52fb00223bcdd0
 F src/sha1hard.c 70b29eb5a5338928fd4b89a7427d1d38db2445868ef56bba910e9a9929ffc2e0
@@ -833,7 +833,7 @@ F www/aboutcgi.wiki d1403d486d200b5d5de25ea03f3036cf16fa6b1eac3f2d07630e663adfce
 F www/aboutdownload.wiki dccb233a942a1f870490a471cdc0dbe934315d1828b0a8dd99b589cbd1768259
 F www/adding_code.wiki 06de2a518a772ed1fa8fdb165ff3c53149b6e68f43ad114b80d6df158683158a
 F www/alerts.md 20fac72b2258f0db019db2e80f8520f112bbcec61c71c226d1a2c6484e1c02c5
-F www/antibot.wiki 5170ceda9b22ee1361f846d7426444dd1f6cb16ff4feee99edcd168a05fe1e2d
+F www/antibot.wiki 771526001a4a695d72c4535d1a613e9b71190a085462f2960a82bcf56984a284
 F www/apple-touch-icon.png 68adbb71243e6c7c4eddeeeda339c76ef77084e5
 F www/background.jpg 85f8f27f45a743484488e6c5cf0bd060137973a8
 F www/backoffice.md daad9c846687cc1af67ee770f0a3e73d18957997b6b96212c9b3777c1acccefc
@@ -856,7 +856,7 @@ F www/caps/index.md b79d2401eb47384d9b553a9e0a36e0870fa0bf77a90aeeee79d8a005f902
 F www/caps/login-groups.md b578bfee7063fe0a3fef310b79d0b9ca23e084b17aa3044d57f5a4b94b180b4d
 F www/caps/ref.html 82732721eff68eee38f791c89574d266c798026a61cb653d6ddd851402c4f0d5
 F www/cgi.wiki b9c5bcae4ac589ed274f8f4b2a64dc854f14c78883f4f0200504ec7e3cdf2b56
-F www/changes.wiki e627e2a05237f30ad2bdd16088c8b0e7bc7b0971fec953f44556c99b0116c37f
+F www/changes.wiki cb5f9b35d56d0f10ee1cc49b992af404230ccad753b244003db24dca8b8cdaac
 F www/chat.md 9e962760a95d717205757d0839cd70a0f91471a23a5e0198c0b629b99889e078
 F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f6a2
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
@@ -1039,8 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b41cc19b42a9149ee9e2d5e7996aace485c5148a4ae641794567e1c625fe59b6
-R 01010170782aed40c17628891c0196d3
+P c30b936c62178dff4554f79b2d74392d64380830fb65d12d26da971a609f8217
+R 7980f0141966deab066f17a49c47627e
 U stephan
-Z 1aca2136731b74a2bed1092c03a3631d
+Z 7cc3516f205c1da435c9831f4085a719
 # Remove this line to create a well-formed Fossil manifest.

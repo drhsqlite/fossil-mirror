@@ -36,10 +36,10 @@
 ** Values computed only once and then cached.
 */
 static struct RobotCache {
-  unsigned int h1, h2;       /* Proof-of-work hash values */
   unsigned int resultCache;  /* 0: unknown.  1: human  2: might-be-robot */
   unsigned int eProof;       /* How KNOWN_NOT_ROBOT was established */
-} robot = { 0, 0, 0, 0 };
+  int cCookie;               /* robot_cookie_kind() result, or -1 */
+} robot = { 0, 0, -1 };
 
 /*
 ** Allowed values for robot.eProof
@@ -62,50 +62,235 @@ static struct RobotCache {
 #define MIGHT_BE_ROBOT   2   /* Might be an unapproved robot */
 
 /*
-** Compute two hashes, robot.h1 and robot.h2, that are used as
-** part of determining whether or not the HTTP client is a robot.
-** These hashes are based on current time, client IP address,
-** and User-Agent.  robot.h1 is for the current time slot and
-** robot.h2 is the previous.
+** SETTING: robot-captcha-difficulty    width=10 default=18
 **
-** The hashes are integer values between 100,000,000 and 999,999,999
-** inclusive.
+** The amount of work, in bits, which the robot captcha asks of the
+** web browser.  Each additional bit doubles the work.  The default,
+** 18, takes a fraction of a second on a desktop computer and perhaps
+** a second on a phone.  The captcha asks for four more bits while the
+** load average is above [[robot-restrict-load]] or while clients
+** which might be robots are over their [[robot-budget-all]] or
+** [[robot-budget-ip]] budget.  The maximum is 32.
 */
-static void robot_pow_hash(void){
-  const char *az[2], *z;
-  sqlite3_int64 tm;
-  unsigned int h1, h2, k;
+/*
+** SETTING: robot-cookie-lifespan       width=10 default=240
+**
+** The number of minutes for which passing the robot captcha remains
+** valid.  The cookie which records it is tied to the client's
+** User-Agent and its IPv4 /24 or IPv6 /64 network, and is specific to
+** one repository.  See also [[robot-budget-proven]], which limits
+** how much a client that has passed the captcha may use.
+*/
 
-  if( robot.h1 ) return;   /* Already computed */
+static void robot_ip_prefix(const char*, char*, int);  /* Forward refs */
+static int robot_budget_enabled(void);
+static int robot_load_is_high(void);
 
-  /* Construct a proof-of-work value based on the IP address of the
-  ** sender and the sender's user-agent string.  The current time also
-  ** affects the pow value, so actually compute two values, one for the
-  ** current 900-second interval and one for the previous.  Either can
-  ** match.  The pow-value is an integer between 100,000,000 and
-  ** 999,999,999.
-  */
-  az[0] = P("REMOTE_ADDR");
-  az[1] = P("HTTP_USER_AGENT");
-  tm = time(0);
-  h1 = (unsigned)(tm/900)&0xffffffff;
-  h2 = h1 - 1;
-  for(k=0; k<2; k++){
-    z = az[k];
-    if( z==0 ) continue;
-    while( *z ){
-      h1 = (h1 + *(unsigned char*)z)*0x9e3779b1;
-      h2 = (h2 + *(unsigned char*)z)*0x9e3779b1;
-      z++;
-    }
+/*
+** Return the name of the cookie which records that the client has
+** passed the robot captcha.  It is specific to this repository, so that
+** repositories sharing a website, each with their own secret, do not
+** overwrite each other's cookies.
+*/
+const char *robot_cookie_name(void){
+  static char *zName = 0;
+  if( zName==0 ){
+    char *zCode = db_get("project-code", "");
+    zName = mprintf("%s-%.16s", ROBOT_COOKIE, zCode);
   }
-  robot.h1 = (h1 % 900000000) + 100000000;
-  robot.h2 = (h2 % 900000000) + 100000000;
+  return zName;
+}
+
+/*
+** Return the N-th captcha-secret, the secret also used by the text
+** captcha for anonymous logins, in memory obtained from fossil_malloc().
+** If there is none and N is 0 and bCreate is true, create one.
+** Otherwise return NULL if there is none.
+*/
+static char *robot_secret(int N, int bCreate){
+  char *z = captcha_secret(N);
+  if( z==0 && N==0 && bCreate ){
+    db_unprotect(PROTECT_CONFIG);
+    db_multi_exec(
+      "INSERT OR IGNORE INTO config(name,value,mtime)"
+      " VALUES('captcha-secret', lower(hex(randomblob(20))), now());"
+    );
+    db_protect_pop();
+    z = captcha_secret(0);
+  }
+  return z;
+}
+
+/*
+** Write into zOut, which must have room for 17 bytes, a message
+** authentication code for zData which also covers the client's network
+** prefix and User-Agent.  Use the N-th captcha-secret, creating the
+** current one if bCreate is true.  Return false if there is no such
+** secret.
+**
+** SHA3 is not subject to length-extension, so a plain hash of the
+** secret followed by the data is a sound MAC.
+*/
+static int robot_mac(int N, int bCreate, const char *zData, char *zOut){
+  char zPrefix[64];
+  char *zSecret = robot_secret(N, bCreate);
+  if( zSecret==0 ) return 0;
+  robot_ip_prefix(PD("REMOTE_ADDR",""), zPrefix, sizeof(zPrefix));
+  sha3sum_init(256);
+  sha3sum_step_text(zSecret, -1);
+  sha3sum_step_text("\n", 1);
+  sha3sum_step_text(zData, -1);
+  sha3sum_step_text("\n", 1);
+  sha3sum_step_text(zPrefix, -1);
+  sha3sum_step_text("\n", 1);
+  sha3sum_step_text(PD("HTTP_USER_AGENT",""), -1);
+  memcpy(zOut, sha3sum_finish(0), 16);
+  zOut[16] = 0;
+  fossil_free(zSecret);
+  return 1;
+}
+
+/*
+** Return true if the 16 characters at zMac are the MAC of zData under
+** either of the two most recent captcha-secrets.
+*/
+static int robot_mac_ok(const char *zData, const char *zMac){
+  char zExpect[17];
+  int N, i, x;
+  for(N=0; N<2; N++){
+    if( !robot_mac(N, 0, zData, zExpect) ) break;
+    for(i=x=0; i<16; i++) x |= zExpect[i] ^ zMac[i];
+    if( x==0 ) return 1;
+  }
+  return 0;
+}
+
+/*
+** Set the cookie which records that the client has passed the captcha
+** (cKind=='p') or presented an access token (cKind=='t').  Its value is
+** "EXPIRES.KIND.MAC", where EXPIRES is a unix timestamp.
+*/
+static void robot_set_cookie(char cKind){
+  int nMin = db_get_int("robot-cookie-lifespan", 240);
+  sqlite3_int64 iExp;
+  char zMac[17];
+  char *zData;
+  if( nMin<=0 ) nMin = 15;
+  iExp = (sqlite3_int64)time(0) + nMin*60;
+  zData = mprintf("robot-cookie/%lld/%c", iExp, cKind);
+  if( robot_mac(0, 1, zData, zMac) ){
+    char *zVal = mprintf("%lld.%c.%s", iExp, cKind, zMac);
+    cgi_set_cookie(robot_cookie_name(), zVal, 0, nMin*60);
+    fossil_free(zVal);
+  }
+  fossil_free(zData);
+}
+
+/*
+** Examine the robot cookie, if there is one.  Return 'p' if it shows
+** that the client passed the captcha, 't' if it shows that the client
+** presented an access token, or 0 if there is no valid robot cookie.
+** This has no side effects other than caching its result.
+*/
+static int robot_cookie_kind(void){
+  const char *z;
+  sqlite3_int64 iExp = 0;
+  int i, cKind;
+  char *zData;
+
+  if( robot.cCookie>=0 ) return robot.cCookie;
+  robot.cCookie = 0;
+  z = P(robot_cookie_name());
+  if( z==0 || cgi_is_qp(robot_cookie_name()) ) return 0;
+  for(i=0; fossil_isdigit(z[i]) && i<12; i++) iExp = iExp*10 + z[i]-'0';
+  if( i==0 || z[i]!='.' ) return 0;
+  cKind = z[i+1];
+  if( (cKind!='p' && cKind!='t') || z[i+2]!='.' ) return 0;
+  z += i+3;
+  if( strlen(z)!=16 || !validate16(z, 16) ) return 0;
+  if( iExp < (sqlite3_int64)time(0) ) return 0;
+  zData = mprintf("robot-cookie/%lld/%c", iExp, cKind);
+  if( robot_mac_ok(zData, z) ) robot.cCookie = cKind;
+  fossil_free(zData);
+  return robot.cCookie;
+}
+
+/*
+** Return the number of bits of work the captcha should ask for.
+*/
+static int robot_difficulty(void){
+  int d = db_get_int("robot-captcha-difficulty", 18);
+  if( robot_load_is_high()
+   || (robot_budget_enabled() && robot_budget_exceeded(0))
+  ){
+    d += 4;
+  }
+  if( d<0 ) d = 0;
+  if( d>32 ) d = 32;
+  return d;
+}
+
+/*
+** Return a captcha challenge, in memory from fossil_malloc(), for the
+** current hour and the given difficulty: "HOUR.D.MAC", where HOUR is
+** hexadecimal.  The browser must find a decimal NONCE such that
+** the SHA1 hash of "HOUR.D.MAC.NONCE" begins with D zero bits.
+*/
+static char *robot_challenge(int d){
+  unsigned int iHour = (unsigned int)(time(0)/3600);
+  char zMac[17];
+  char *zData = mprintf("robot-pow/%x/%d", iHour, d);
+  char *zRes = 0;
+  if( robot_mac(0, 1, zData, zMac) ){
+    zRes = mprintf("%x.%d.%s", iHour, d, zMac);
+  }
+  fossil_free(zData);
+  return zRes;
+}
+
+/*
+** Return true if zProof is a solved challenge, "HOUR.D.MAC.NONCE",
+** issued to this client in the current or previous hour.
+*/
+static int robot_proof_is_valid(const char *zProof){
+  unsigned int iHour = 0, iNow = (unsigned int)(time(0)/3600);
+  unsigned int h0 = 0;
+  int d = 0, i, n;
+  const char *z = zProof;
+  const char *zMac;
+  char *zData;
+  int ok;
+
+  for(n=0; fossil_isXdigit(*z) && n<8; n++, z++){
+    iHour = iHour*16 + (*z<='9' ? *z-'0' : (*z|0x20)-'a'+10);
+  }
+  if( n==0 || *z!='.' ) return 0;
+  z++;
+  for(n=0; fossil_isdigit(*z) && n<2; n++, z++) d = d*10 + *z-'0';
+  if( n==0 || *z!='.' || d>32 ) return 0;
+  z++;
+  zMac = z;
+  if( !validate16(zMac, 16) || zMac[16]!='.' ) return 0;
+  z += 17;
+  for(n=0; fossil_isdigit(z[n]); n++){}
+  if( n==0 || n>12 || z[n]!=0 ) return 0;
+  if( iHour!=iNow && iHour+1!=iNow ) return 0;
+  zData = mprintf("robot-pow/%x/%d", iHour, d);
+  ok = robot_mac_ok(zData, zMac);
+  fossil_free(zData);
+  if( !ok ) return 0;
+  if( d==0 ) return 1;
+  sha1sum_step_text(zProof, -1);
+  z = sha1sum_finish(0);
+  for(i=0; i<8; i++){
+    h0 = h0*16 + (z[i]<='9' ? z[i]-'0' : z[i]-'a'+10);
+  }
+  return (h0 >> (32-d))==0;
 }
 
 /*
 ** Remember that the client is human, as evidenced by the presence of
-** the fossil-client-ok or similar proof of work.  Enable hyperlinks if
+** the robot cookie or a solved captcha.  Enable hyperlinks if
 ** auto-hyperlink is turned on.
 */
 static void remember_is_human(void){
@@ -123,24 +308,6 @@ static void remember_is_human(void){
 }
 
 /*
-** Return true if the request carries a ROBOT_COOKIE with a correct
-** proof-of-work value.  This only examines the request: it does not
-** check credentials and has no side effects other than computing
-** robot.h1 and robot.h2.
-*/
-static int robot_cookie_is_valid(void){
-  const char *z = P(ROBOT_COOKIE);
-  if( z ){
-    unsigned h = atoi(z);
-    robot_pow_hash();
-    if( (h==robot.h1 || h==robot.h2) && !cgi_is_qp(ROBOT_COOKIE) ){
-      return 1;
-    }
-  }
-  return 0;
-}
-
-/*
 ** Return true if the HTTP client has not demonstrated that it is
 ** human interactive.  Return false is the HTTP client might be
 ** a non-interactive robot.
@@ -151,11 +318,11 @@ static int robot_cookie_is_valid(void){
 **   1.   There is a valid login, including "anonymous".  User "nobody"
 **        is not a valid login, but every other user is.
 **
-**   2.   There exists a ROBOT_COOKIE with the correct proof-of-work
-**        value.
+**   2.   There exists a valid robot cookie (see robot_cookie_name()),
+**        set when the client passed the captcha or presented a token.
 **
 **   3.   There exists a proof=VALUE query parameter where VALUE is
-**        a correct proof-of-work value.
+**        a solved captcha challenge (see robot_challenge()).
 **
 **   4.   There exists a valid token=VALUE query parameter.
 **
@@ -192,21 +359,24 @@ int client_might_be_a_robot(void){
   /* Condition 2:  If there is already a proof-of-work cookie
   ** with a correct value, then the user agent has been authenticated.
   */
-  if( robot_cookie_is_valid() ){
-    remember_is_human();
-    return 0;
+  switch( robot_cookie_kind() ){
+    case 'p':
+      remember_is_human();
+      return 0;
+    case 't':
+      robot.resultCache = KNOWN_NOT_ROBOT;
+      robot.eProof = PROOF_TOKEN;
+      return 0;
   }
 
-  /* Condition 3:  There is a "proof=VALUE" query parameter with a valid
-  ** VALUE attached.  If this is the case, also set the robot cookie
-  ** so that future requests will hit condition 2 above.
+  /* Condition 3:  There is a "proof=VALUE" query parameter with a
+  ** solved captcha challenge.  If this is the case, also set the robot
+  ** cookie so that future requests will hit condition 2 above.
   */
   z = P("proof");
   if( z ){
-    unsigned h = atoi(z);
-    robot_pow_hash();
-    if( h==robot.h1 || h==robot.h2 ){
-      cgi_set_cookie(ROBOT_COOKIE,z,"/",900);
+    if( robot_proof_is_valid(z) ){
+      robot_set_cookie('p');
       remember_is_human();
       return 0;
     }
@@ -225,11 +395,7 @@ int client_might_be_a_robot(void){
                   "   AND json_valid(value,6)"
                   "   AND value->>'user' IS NOT NULL", z)
     ){
-      char *zVal;
-      robot_pow_hash();
-      zVal = mprintf("%u", robot.h1);
-      cgi_set_cookie(ROBOT_COOKIE,zVal,"/",900);
-      fossil_free(zVal);
+      robot_set_cookie('t');
       robot.resultCache = KNOWN_NOT_ROBOT;
       robot.eProof = PROOF_TOKEN;
       return 0;                /* There is a valid token= query parameter */
@@ -245,68 +411,104 @@ int client_might_be_a_robot(void){
 }
 
 /*
-** Rewrite the current page with content that attempts
-** to prove that the client is not a robot.
+** The captcha solver, run by the browser: find the smallest NONCE>=n,
+** trying at most lim values, such that the SHA1 hash of c+"."+NONCE
+** begins with d zero bits.  Return -1 if there is none.  This is a
+** minimal SHA1 which handles only messages shorter than 56 bytes, which
+** a challenge and nonce always are.  It is tested against the C
+** implementation by the /test-robotck page.
+*/
+static const char zRobotPowJs[] =
+@ function robotPow(c,d,n,lim){
+@ var w=new Int32Array(80),p=c+".",L,i,s,a,b,e,f,g,t;
+@ for(;lim>0;lim-=1,n++){
+@ s=p+n;L=s.length;
+@ for(i=0;i<16;i++)w[i]=0;
+@ for(i=0;i<L;i++)w[i>>2]|=s.charCodeAt(i)<<(24-8*(i&3));
+@ w[L>>2]|=0x80<<(24-8*(L&3));w[15]=L*8;
+@ for(i=16;i<80;i++){t=w[i-3]^w[i-8]^w[i-14]^w[i-16];w[i]=(t<<1)|(t>>>31);}
+@ a=0x67452301;b=0xefcdab89|0;e=0x98badcfe|0;f=0x10325476;g=0xc3d2e1f0|0;
+@ for(i=0;i<80;i++){
+@ if(i<20)t=((b&e)|(~b&f))+0x5a827999;
+@ else if(i<40)t=(b^e^f)+0x6ed9eba1;
+@ else if(i<60)t=((b&e)|(b&f)|(e&f))+0x8f1bbcdc;
+@ else t=(b^e^f)+0xca62c1d6;
+@ t=(((a<<5)|(a>>>27))+t+g+w[i])|0;
+@ g=f;f=e;e=(b<<30)|(b>>>2);b=a;a=t;
+@ }
+@ if(d===0||(((a+0x67452301)>>>0)>>>(32-d))===0)return n;
+@ }
+@ return -1;
+@ }
+;
+
+/*
+** Rewrite the current page with the robot captcha: a page which has
+** the web browser solve a proof-of-work challenge (see
+** robot_challenge()) and then reload the page with the solution in
+** the proof= query parameter.  Passing it sets the robot cookie.
+**
+** The page is self-contained, like the overload page: it uses no skin
+** and requests no stylesheet or icon, so that showing it costs a
+** single request.
 */
 static void ask_for_proof_that_client_is_not_robot(void){
-  unsigned p1, p2, p3, p4, p5, k2, k3;
-  int k;
+  int d = robot_difficulty();
+  char *zChal = robot_challenge(d);
+  char *zCsp;
 
-  /* Ask the client to present proof-of-work */
   cgi_reset_content();
   cgi_set_content_type("text/html");
-  style_header("Browser Verification");
-  @ <h1 id="x1">Checking to see if you are a robot<span id="x2"></span></h1>
-  @ <form method="GET" id="x6"><p>
-  @ <span id="x3" style="visibility:hidden;">\
-  @ Press <input type="submit" id="x5" value="Ok" focus> to continue</span>
-  @ <span id="x7" style="visibility:hidden;">You appear to be a robot.</span>\
-  @ </p>
+  zCsp = style_csp(1);
+  fossil_free(zCsp);
+  @ <!DOCTYPE html>
+  @ <html><head><meta charset="UTF-8">
+  @ <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  @ <meta name="robots" content="noindex,nofollow">
+  @ <link rel="icon" href="data:,">
+  @ <title>Browser Verification</title>
+  @ <style>body{font-family:sans-serif;margin:2em;}</style>
+  @ </head><body>
+  @ <h1>%h(db_get("project-name","Fossil"))</h1>
+  @ <p id="x1">Checking your browser<span id="x2"></span></p>
+  @ <noscript><p>This check needs Javascript.  You can also
+  @ <a href="%R/login">log in</a>, as "anonymous" if you have no
+  @ account, instead.</p></noscript>
+  if( g.perm.Clone ){
+    @ <p><small>Automated agents: please clone this repository with
+    @ <tt>fossil clone %h(g.zBaseURL)</tt> instead of crawling it.
+    @ </small></p>
+  }
+  @ <form method="GET" id="x6">
   if( g.zExtra && g.zExtra[0] ) cgi_tag_query_parameter("name");
   cgi_query_parameters_to_hidden();
-  @ <input id="x4" type="hidden" name="proof" value="0">
+  @ <input id="x4" type="hidden" name="proof" value="">
   @ </form>
   @ <script nonce='%s(style_nonce())'>
-  @ function aaa(x){return document.getElementById(x);}\
-  @ function bbb(h,a){\
-  @ aaa("x4").value=h;\
-  @ if((a%%75)==0){\
-  @ aaa("x2").textContent=aaa("x2").textContent+".";\
-  @ }var z;\
-  @ if(a>0){\
-  @ setTimeout(bbb,1,h+a,a-1);\
-  @ }else if((z=window.getComputedStyle(document.body).zIndex)==='0'||z===0){\
-  @ aaa("x3").style.visibility="visible";\
-  @ aaa("x2").textContent="";\
-  @ aaa("x1").textContent="All clear";\
-  @ aaa("x6").onsubmit=function(){aaa("x3").style.visibility="hidden";};\
-  @ aaa("x5").focus();\
-  @ }else{\
-  @ aaa("x7").style.visibility="visible";\
-  @ aaa("x2").textContent="";\
-  @ aaa("x3").style.display="none";\
-  @ aaa("x1").textContent="Access Denied";\
-  @ }\
-  @ }\
-  robot_pow_hash();
-  k = 400 + robot.h2%299;
-  k2 = (robot.h2/299)%99 + 973;
-  k3 = (robot.h2/(299*99))%99 + 811;
-  p1 = (k*k + k)/2;
-  p2 = robot.h1-p1;
-  p3 = p2%k2;
-  p4 = (p2/k2)%k3;
-  p5 = p2/(k2*k3);
-  @ function ccc(a,b,c){return (a*%u(k3)+b)*%u(k2)+c;}\
-  @ window.addEventListener('load',function(){\
-  @ bbb(ccc(%u(p5),%u(p4),%u(p3)),%u(k));},false);
-  /* Prevent successfully completed robot checks from reappearing and force
-  ** incomplete checks to start over when navigating back and forward. More
-  ** information: <https://stackoverflow.com/a/43043658>. */
+  cgi_append_content(zRobotPowJs, -1);
+  @ (function(){
+  @ var c="%s(zChal ? zChal : "")",d=%d(d),n=0,k=0;
+  @ function step(){
+  @ var r=robotPow(c,d,n,20000);
+  @ if(r<0){
+  @ n+=20000;
+  @ if(++k>=25){k=0;document.getElementById("x2").textContent+=".";}
+  @ setTimeout(step,0);
+  @ }else{
+  @ document.getElementById("x4").value=c+"."+r;
+  @ document.getElementById("x6").submit();
+  @ }
+  @ }
+  @ if(c)setTimeout(step,0);
+  @ })();
+  /* Make the back and forward buttons start the check over rather than
+  ** show a stale copy of this page. More information:
+  ** <https://stackoverflow.com/a/43043658>. */
   @ window.addEventListener('pageshow',function(e){if(e.persisted)\
-    @ window.location.reload();});
+  @ window.location.reload();});
   @ </script>
-  style_finish_page();
+  @ </body></html>
+  fossil_free(zChal);
 }
 
 /*
@@ -386,8 +588,6 @@ static void ask_for_proof_that_client_is_not_robot(void){
 ** no effect if robot-restrict is "off".  This only works on unix.
 */
 
-static int robot_budget_enabled(void);  /* Forward reference */
-
 /*
 ** Return the default restriction GLOB
 */
@@ -399,14 +599,27 @@ const char *robot_restrict_default(void){
 }
 
 /*
+** Return true if robot-restrict-load is set and the load average is
+** above it.
+*/
+static int robot_load_is_high(void){
+  static int bLoadHigh = -1;
+  if( bLoadHigh<0 ){
+    double mxLoad = atof(db_get("robot-restrict-load","0.0"));
+    bLoadHigh = mxLoad>0.0 && load_average()>mxLoad;
+  }
+  return bLoadHigh;
+}
+
+/*
 ** Return true if zTag matches one of the tags in the robot-restrict
-** setting.
+** setting, or if robot defenses are escalated, which makes every tag
+** match: see robot-restrict-load and robot-budget-all.
 **
 ** A zTag of "*" matches anything.
 */
 static int robot_restrict_has_tag(const char *zTag){
   static const char *zGlob = 0;
-  static int bLoadHigh = -1;  /* 1 if above robot-restrict-load */
   if( zGlob==0 ){
     zGlob = db_get("robot-restrict",robot_restrict_default());
     if( zGlob==0 ) zGlob = "";
@@ -417,11 +630,7 @@ static int robot_restrict_has_tag(const char *zTag){
   if( zTag==0 || (zTag[0]=='*' && zTag[1]==0) ){
     return 1;
   }
-  if( bLoadHigh<0 ){
-    double mxLoad = atof(db_get("robot-restrict-load","0.0"));
-    bLoadHigh = mxLoad>0.0 && load_average()>mxLoad;
-  }
-  if( bLoadHigh ){
+  if( robot_load_is_high() ){
     return 1;   /* Behave as if robot-restrict were "*" */
   }
   if( glob_multi_match(zGlob,zTag) ){
@@ -988,11 +1197,37 @@ void robot_budget_refuse(void){
 }
 
 /*
-** Charge the CPU time of the current request against the budgets
-** which apply to the client.  This is called after the reply has been
-** sent.
+** Close the budget database, if it is open.
+**
+** Every process which opens the database must close it.  When the last
+** connection to a WAL database closes, SQLite checkpoints the WAL and
+** deletes it.  Without that, each CGI process would leave its writes
+** in the WAL, and the next process to open the database would have to
+** rebuild the WAL index from the whole WAL ("recovered N frames"),
+** which grows with every request.
 */
+void robot_budget_close(void){
+  if( budget.db ){
+    sqlite3_close(budget.db);
+    budget.db = 0;
+  }
+}
+
+/*
+** Charge the CPU time of the current request against the budgets
+** which apply to the client, then close the budget database.  This is
+** called after the reply has been sent.
+*/
+static void robot_budget_charge_inner(void);  /* Forward reference */
 void robot_budget_charge(void){
+  robot_budget_charge_inner();
+  robot_budget_close();
+}
+
+/*
+** The implementation of robot_budget_charge().
+*/
+static void robot_budget_charge_inner(void){
   enum { SKIP, UNPROVEN, PROVEN } eClass;
   sqlite3 *db;
   sqlite3_stmt *pStmt = 0;
@@ -1023,7 +1258,9 @@ void robot_budget_charge(void){
     eClass = SKIP;
   }else if( g.userUid==0 && login_cookie_wellformed() ){
     eClass = SKIP;   /* Unverified, but probably a logged-in user */
-  }else if( robot_cookie_is_valid() ){
+  }else if( robot_cookie_kind()=='t' ){
+    eClass = SKIP;
+  }else if( robot_cookie_kind()=='p' ){
     eClass = PROVEN;
   }else{
     eClass = UNPROVEN;
@@ -1176,8 +1413,11 @@ void robot_budget_page(void){
 ** logic.
 **
 ** Whenever this page is successfully rendered (when it doesn't go to
-** the captcha) it deletes the proof-of-work cookie.  So reloading the
+** the captcha) it deletes the robot cookie.  So reloading the
 ** page will reset the cookie and restart the verification.
+**
+** For administrators, the page also checks that the Javascript captcha
+** solver agrees with the C code which verifies its solutions.
 **
 ** If the zip=CHECKIN query parameter is provided, then also invoke
 ** robot_restrict_archive() on the RID of CHECKIN.
@@ -1186,7 +1426,7 @@ void robot_restrict_test_page(void){
   const char *zName = P("name");
   const char *zZip = P("zip");
   const char *zP1 = P("proof");
-  const char *zP2 = P(ROBOT_COOKIE);
+  const char *zP2 = P(robot_cookie_name());
   const char *z;
   int rid = 0;
   if( zName==0 || zName[0]==0 ) zName = g.zPath;
@@ -1207,8 +1447,8 @@ void robot_restrict_test_page(void){
      @ proof=%h(zP1)<br>
   }
   if( zP2 && zP2[0] ){
-    @ %h(ROBOT_COOKIE)=%h(zP2)<br>
-    cgi_set_cookie(ROBOT_COOKIE,"",0,-1);
+    @ %h(robot_cookie_name())=%h(zP2)<br>
+    cgi_set_cookie(robot_cookie_name(),"",0,-1);
   }
   if( zZip && zZip[0] ){
     @ zip=%h(zZip)<br>
@@ -1219,8 +1459,13 @@ void robot_restrict_test_page(void){
     if( z && z[0] ){
       @ robot-restrict=%h(z)</br>
     }
-    @ robot.h1=%u(robot.h1)<br>
-    @ robot.h2=%u(robot.h2)<br>
+    @ captcha difficulty=%d(robot_difficulty()) bits<br>
+    {
+      int c = robot_cookie_kind();
+      const char *zKind = c=='p' ? "passed captcha" :
+                          c=='t' ? "access token" : "none";
+      @ robot cookie kind=%s(zKind)<br>
+    }
     switch( robot.resultCache ){
       case MIGHT_BE_ROBOT: {
         @ robot.resultCache=MIGHT_BE_ROBOT<br>
@@ -1237,6 +1482,30 @@ void robot_restrict_test_page(void){
     }
   }
   @ </p>
+  if( g.perm.Admin ){
+    /* Solve a 12-bit challenge in C, then have the Javascript solver do
+    ** the same and compare. */
+    static const char zChal[] = "test.12.0123456789abcdef";
+    int n;
+    for(n=0; n<1000000; n++){
+      char *zIn = mprintf("%s.%d", zChal, n);
+      const char *zHash;
+      sha1sum_step_text(zIn, -1);
+      zHash = sha1sum_finish(0);
+      fossil_free(zIn);
+      if( zHash[0]=='0' && zHash[1]=='0' && zHash[2]=='0' ) break;
+    }
+    @ <p>Captcha solver self-test: C finds nonce %d(n),
+    @ Javascript finds <span id="jsnonce">?</span>:
+    @ <b id="jsresult">not run</b></p>
+    @ <script nonce='%s(style_nonce())'>
+    cgi_append_content(zRobotPowJs, -1);
+    @ (function(){var r=robotPow("%s(zChal)",12,0,1000000);
+    @ document.getElementById("jsnonce").textContent=r;
+    @ document.getElementById("jsresult").textContent=
+    @   (r===%d(n)) ? "OK" : "MISMATCH";})();
+    @ </script>
+  }
   @ <p><a href="%R/test-robotck/%h(zName)">Retry</a>
   style_finish_page();
 }

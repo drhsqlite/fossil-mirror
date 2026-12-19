@@ -151,10 +151,8 @@ timelineX,diff,annotate,fileage,file,finfo,reports,tree,hexdump,download
 Each entry corresponds to the first path element on the URI for a
 Fossil-generated page.  If Fossil does not know for certain that the
 HTTP request is coming from a human, then any attempt to access one of
-these pages brings up a javascript-powered captcha.  The user has to
-click the accept button the captcha once, and that sets a cookie allowing
-the user to continue surfing without interruption for 15 minutes or so
-before being presented with another captcha.
+these pages brings up a javascript-powered captcha.  See
+[#captcha|The Captcha] below.
 
 To disable this feature (not recommended for public-facing websites)
 change this setting to "off".  If robots become particularly troublesome,
@@ -254,7 +252,7 @@ The <i>HASH</i> part of this URL can be any valid
 check-in is tagged with the "release" symbolic tag.  In this way,
 robots are permitted to download tarballs (and ZIP archives) of official
 releases, but not every intermediate check-in between releases.  Humans
-who are willing to click the captcha can still download whatever they
+who are willing to pass the captcha can still download whatever they
 want, but robots are blocked by the captcha.  This prevents aggressive
 robots from downloading tarballs of every historical check-in of your
 project, once per day, which many robots these days seem eager to do.
@@ -274,6 +272,38 @@ https://fossil-scm.org/home/tarball/release/3bbd18a284c8bd6a/fossil-scm.tar.gz
 </blockquote>
 
 The second URL will work for humans, just not robots.
+
+<h2 id="captcha">The Captcha</h2>
+
+The captcha that the settings above put in front of restricted pages
+asks no questions.  It is a short page with a script that makes the
+web browser do some computation, a "proof of work", and then reloads
+the requested page with the result.  The work takes a fraction of a
+second on a desktop computer and perhaps a second on a phone, and the
+visitor need not do anything.  A robot can do the same work, of
+course: the point is that it must, for every IPv4 /24 or IPv6 /64
+network it uses, which makes crawling a site from thousands of addresses
+much more expensive.  The captcha page itself is self-contained and
+inexpensive to serve.
+
+Passing the captcha sets a cookie that is valid for
+[/help/robot-cookie-lifespan|robot-cookie-lifespan] minutes, 4 hours
+by default, for the same web browser (User-Agent) on the same network.
+The cookie is specific to one repository, and it is signed with a
+secret held by that repository, so that it cannot be forged.  The
+[/help/robot-budget-proven|robot-budget-proven] setting limits how much
+a client that has passed the captcha may then use.
+
+The amount of work is set by
+[/help/robot-captcha-difficulty|robot-captcha-difficulty], in bits:
+each additional bit doubles it.  The default is 18.  The captcha asks
+for 4 more bits while the load average is above
+[/help/robot-restrict-load|robot-restrict-load] or while the clients
+which have not passed the captcha are over their
+[#budgets|CPU budget].
+
+The captcha requires Javascript.  Visitors without it can log in,
+as "anonymous" if they have no account, instead.
 
 <h2 id="budgets">CPU Budgets</h2>
 

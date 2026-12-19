@@ -525,6 +525,19 @@ void setup_robots(void){
   @ <br>
   entry_attribute("", 11, "robot-restrict-load", "rbrload", "0.0", 0);
 
+  @ <p><b>Captcha difficulty</b><br>
+  @ The work which the robot captcha asks of the web browser, in bits.
+  @ Each additional bit doubles it.  4 bits are added while the load is
+  @ high or the budgets below are exceeded.
+  @ (Property: <a href="%R/help/robot-captcha-difficulty">\
+  @ robot-captcha-difficulty</a>)<br>
+  entry_attribute("", 11, "robot-captcha-difficulty", "rbcdiff", "18", 0);
+  @ <p><b>Captcha lifespan</b><br>
+  @ The number of minutes for which passing the captcha remains valid.
+  @ (Property: <a href="%R/help/robot-cookie-lifespan">\
+  @ robot-cookie-lifespan</a>)<br>
+  entry_attribute("", 11, "robot-cookie-lifespan", "rbclife", "240", 0);
+
   @ <p><b>CPU budgets for clients which might be robots</b><br>
   @ Each budget is a share of one CPU core: 0.1 allows an average of
   @ 6 CPU-seconds per minute.  Requests from clients which are not

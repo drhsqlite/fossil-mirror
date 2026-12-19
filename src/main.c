@@ -395,6 +395,7 @@ Global g;
 static void fossil_atexit(void) {
   static int once = 0;
   if( once++ ) return; /* Ensure that this routine only runs once */
+  robot_budget_close();
 #if USE_SEE
   /*
   ** Zero, unlock, and free the saved database encryption key now.

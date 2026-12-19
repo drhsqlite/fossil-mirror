@@ -32,6 +32,15 @@
            also exempts tarball, ZIP, and SQL-archive downloads from the
            "zipX" restriction, as documented.  Previously it applied
            only if the page name itself was on the robot-restrict list.
+      <li> A new robot captcha: the browser does a real proof of work, with
+           difficulty set by
+           "[/help/robot-captcha-difficulty|robot-captcha-difficulty]"
+           and raised under load, and continues to the requested page by
+           itself, with no button to press.  Its cookie is signed, so it
+           can no longer be forged; it is specific to one repository, and
+           it lasts "[/help/robot-cookie-lifespan|robot-cookie-lifespan]"
+           minutes, 4 hours by default, instead of 15.  The captcha page no
+           longer loads the skin or stylesheet.
       <li> New CPU budgets for clients which are not logged in:
            "[/help/robot-budget-ip|robot-budget-ip]",
            "[/help/robot-budget-all|robot-budget-all]", and
