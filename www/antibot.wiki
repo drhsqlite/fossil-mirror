@@ -275,6 +275,54 @@ https://fossil-scm.org/home/tarball/release/3bbd18a284c8bd6a/fossil-scm.tar.gz
 
 The second URL will work for humans, just not robots.
 
+<h2 id="budgets">CPU Budgets</h2>
+
+The defenses above decide what a client may see by guessing whether
+it is a robot.  CPU budgets decide instead by how much the client
+costs.  Every request from a client which is not logged in is charged
+with the CPU time it used, after the reply has been sent, and clients
+which use more than their share are restricted:
+
+  *  [/help/robot-budget-ip|robot-budget-ip] applies to clients which
+     have not passed the captcha, per IPv4 /24 or IPv6 /64 network.
+     A network over its budget must pass the captcha for every page,
+     as if [/help/robot-restrict|robot-restrict] were "*".
+
+  *  [/help/robot-budget-all|robot-budget-all] applies to all clients
+     which have not passed the captcha, together.  When they are over
+     it, every one of them must pass the captcha for every page.  This
+     is the budget which deals with crawlers that spread their
+     requests over thousands of IP addresses.
+
+  *  [/help/robot-budget-proven|robot-budget-proven] applies to clients
+     which have passed the captcha but are not logged in, per IP
+     address.  An address over its budget is refused with
+     "429 Too Many Requests" until it slows down.
+
+Each budget is a share of one CPU core: 0.1 means an average of 6
+CPU-seconds per minute, with bursts of up to one minute's worth.  All
+are 0, meaning disabled, by default.  Users who are logged in, even as
+"anonymous", clients with an [/tokens|access token], requests which
+match the robot-exception setting, and sync and clone requests are
+never charged.
+
+The charges are recorded in a database next to the repository, with
+the same name but a ".budget" suffix in place of ".fossil".  It is
+created when it is first needed, so the web server must be able to
+create files in the directory which holds the repository.  If it
+cannot, the budgets have no effect.  Only reads of that database
+happen while a page is being generated; its one write per request
+happens after the reply has been sent.
+
+The [/robot_budget] page shows which networks and addresses have been
+charged recently, how much CPU time they used, and which are over their
+budget.  Use it to choose budgets.  Reasonable starting points for
+a small server are 0.05 for robot-budget-ip, 0.3 for robot-budget-all,
+and 0.1 for robot-budget-proven.  Remember that showing the captcha
+costs CPU time too: if robot-budget-all is less than what serving
+captchas to the usual unproven traffic costs, the captcha will be
+required all the time.
+
 <h2>The Ongoing Struggle</h2>
 
 Fossil currently does a good job of providing easy access to humans

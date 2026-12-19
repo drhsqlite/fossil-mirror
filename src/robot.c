@@ -38,7 +38,17 @@
 static struct RobotCache {
   unsigned int h1, h2;       /* Proof-of-work hash values */
   unsigned int resultCache;  /* 0: unknown.  1: human  2: might-be-robot */
-} robot = { 0, 0, 0 };
+  unsigned int eProof;       /* How KNOWN_NOT_ROBOT was established */
+} robot = { 0, 0, 0, 0 };
+
+/*
+** Allowed values for robot.eProof
+*/
+#define PROOF_NONE       0   /* Not known to be human */
+#define PROOF_LOGIN      1   /* Logged in, or a command-line command */
+#define PROOF_COOKIE     2   /* Passed the captcha: ROBOT_COOKIE or proof= */
+#define PROOF_TOKEN      3   /* An access token, from /tokens */
+#define PROOF_EXCEPTION  4   /* URL matches robot-exception */
 
 /*
 ** Allowed values for robot.resultCache.
@@ -100,6 +110,7 @@ static void robot_pow_hash(void){
 */
 static void remember_is_human(void){
   robot.resultCache = KNOWN_NOT_ROBOT;
+  robot.eProof = PROOF_COOKIE;
   if( g.perm.Hyperlink==0 ){
     int autoLink = db_get_int("auto-hyperlink",1);
     if( autoLink==1 ){
@@ -109,6 +120,24 @@ static void remember_is_human(void){
       g.perm.Hyperlink = 1;
     }
   }    
+}
+
+/*
+** Return true if the request carries a ROBOT_COOKIE with a correct
+** proof-of-work value.  This only examines the request: it does not
+** check credentials and has no side effects other than computing
+** robot.h1 and robot.h2.
+*/
+static int robot_cookie_is_valid(void){
+  const char *z = P(ROBOT_COOKIE);
+  if( z ){
+    unsigned h = atoi(z);
+    robot_pow_hash();
+    if( (h==robot.h1 || h==robot.h2) && !cgi_is_qp(ROBOT_COOKIE) ){
+      return 1;
+    }
+  }
+  return 0;
 }
 
 /*
@@ -145,6 +174,7 @@ int client_might_be_a_robot(void){
   /* A command run from the command line has no web client. */
   if( !g.isHTTP ){
     robot.resultCache = KNOWN_NOT_ROBOT;
+    robot.eProof = PROOF_LOGIN;
     return 0;
   }
 
@@ -155,20 +185,16 @@ int client_might_be_a_robot(void){
   }
   if( g.zLogin!=0 ){
     robot.resultCache = KNOWN_NOT_ROBOT;
+    robot.eProof = PROOF_LOGIN;
     return 0;
   }
 
   /* Condition 2:  If there is already a proof-of-work cookie
   ** with a correct value, then the user agent has been authenticated.
   */
-  z = P(ROBOT_COOKIE);
-  if( z ){
-    unsigned h = atoi(z);
-    robot_pow_hash();
-    if( (h==robot.h1 || h==robot.h2) && !cgi_is_qp(ROBOT_COOKIE) ){
-      remember_is_human();
-      return 0;
-    }
+  if( robot_cookie_is_valid() ){
+    remember_is_human();
+    return 0;
   }
 
   /* Condition 3:  There is a "proof=VALUE" query parameter with a valid
@@ -205,6 +231,7 @@ int client_might_be_a_robot(void){
       cgi_set_cookie(ROBOT_COOKIE,zVal,"/",900);
       fossil_free(zVal);
       robot.resultCache = KNOWN_NOT_ROBOT;
+      robot.eProof = PROOF_TOKEN;
       return 0;                /* There is a valid token= query parameter */
     }
     cgi_tag_query_parameter("token");
@@ -359,6 +386,8 @@ static void ask_for_proof_that_client_is_not_robot(void){
 ** no effect if robot-restrict is "off".  This only works on unix.
 */
 
+static int robot_budget_enabled(void);  /* Forward reference */
+
 /*
 ** Return the default restriction GLOB
 */
@@ -395,7 +424,16 @@ static int robot_restrict_has_tag(const char *zTag){
   if( bLoadHigh ){
     return 1;   /* Behave as if robot-restrict were "*" */
   }
-  return glob_multi_match(zGlob,zTag);
+  if( glob_multi_match(zGlob,zTag) ){
+    return 1;
+  }
+  if( robot_budget_enabled()
+   && client_might_be_a_robot()
+   && robot_budget_exceeded(0)
+  ){
+    return 1;   /* Over budget: behave as if robot-restrict were "*" */
+  }
+  return 0;
 }
 
 /*
@@ -503,6 +541,7 @@ int robot_would_be_restricted(const char *zTag){
   if( !client_might_be_a_robot() ) return 0;
   if( robot_exception() ){
     robot.resultCache = KNOWN_NOT_ROBOT;
+    robot.eProof = PROOF_EXCEPTION;
     return 0;
   }
   if( robot_restrict_has_tag("-not-a-real-tag-")
@@ -527,6 +566,13 @@ int robot_restrict(const char *zTag){
   if( robot_would_be_restricted(zTag) ){
     /* Generate the proof-of-work captcha */
     ask_for_proof_that_client_is_not_robot();
+    return 1;
+  }else if( !client_might_be_a_robot()
+         && robot.eProof==PROOF_COOKIE
+         && robot_budget_exceeded(1)
+  ){
+    /* Passed the captcha but has used up its budget */
+    robot_budget_refuse();
     return 1;
   }else{
     return 0;
@@ -570,6 +616,7 @@ int robot_restrict_zip(int rid){
 
   if( robot_exception() ){
     robot.resultCache = KNOWN_NOT_ROBOT;
+    robot.eProof = PROOF_EXCEPTION;
     return 0;        /* Rule (2) */
   }
 
@@ -599,6 +646,526 @@ int robot_restrict_zip(int rid){
   /* Generate the proof-of-work captcha */
   ask_for_proof_that_client_is_not_robot();
   return 1;
+}
+
+/*****************************************************************************
+** CPU budgets for clients which might be robots.
+**
+** Each request from a client which is not logged in is charged with
+** the CPU time it used, after the reply has been sent, in a database
+** separate from the repository, named like the repository but with a
+** ".budget" suffix in place of ".fossil".  Clients which exceed
+** their budget are made to pass the captcha on every page, or, if
+** they have already passed it, refused with a "429 Too Many Requests"
+** reply.
+**
+** Budgets are measured as a fraction of one CPU core.  A budget of
+** 0.1 allows a client to use, on average, 6 CPU-seconds per minute,
+** with bursts of up to ROBOT_BUDGET_BURST times that rate.
+**
+** Each key in the database has a single number, tfree: the time at
+** which its debt will have been paid off.  A request which uses C
+** CPU-seconds, charged against a budget of R, moves tfree to
+** max(tfree,now)+C/R.  The key is over budget if tfree is more than
+** ROBOT_BUDGET_BURST seconds in the future.  So checking a budget
+** needs only a read of the database, and does not need the rate.
+**
+** Keys:
+**
+**    "*"           All clients which might be robots, collectively.
+**                  The budget is the robot-budget-all setting.
+**
+**    "i:PREFIX"    Clients which might be robots, from the IPv4 /24 or
+**                  IPv6 /64 network PREFIX.  The budget is the
+**                  robot-budget-ip setting.
+**
+**    "p:ADDRESS"   Clients from IP address ADDRESS which have passed
+**                  the captcha.  The budget is robot-budget-proven.
+**
+** Logged-in users, including "anonymous", clients with an access
+** token, requests which match robot-exception, and sync and clone
+** requests are not charged.
+**
+** The database is created when it is first needed, if any of the
+** budgets is non-zero.  If it cannot be created or written, for
+** example because the web server cannot write to the directory which
+** holds the repository, budgets are not enforced.
+*/
+
+/*
+** SETTING: robot-budget-all             width=10 default=0
+**
+** The share of one CPU core which clients that might be robots may
+** use, all together.  Clients which "might be robots" are those which
+** are not logged in, not even as "anonymous", and have not passed the
+** robot captcha.  When they exceed this budget, every one of them
+** must pass the captcha to see any page other than /login, as if
+** [[robot-restrict]] were "*".  "0" disables this budget.
+**
+** The captcha itself costs CPU time, so set this well above the cost
+** of serving captchas to the usual traffic from such clients, or the
+** captcha will be required all the time.
+*/
+/*
+** SETTING: robot-budget-ip              width=10 default=0
+**
+** The share of one CPU core which clients that might be robots may
+** use from any one IPv4 /24 or IPv6 /64 network.  A network which
+** exceeds this budget must pass the captcha to see any page other
+** than /login, as if [[robot-restrict]] were "*".  "0" disables this
+** budget.  See also [[robot-budget-all]].
+*/
+/*
+** SETTING: robot-budget-proven          width=10 default=0
+**
+** The share of one CPU core which a client that is not logged in, but
+** has passed the robot captcha, may use from any one IP address.
+** Requests beyond that are refused with "429 Too Many Requests"
+** until the client has slowed down.  "0" disables this budget.
+** See also [[robot-budget-all]].
+*/
+
+/*
+** How many seconds of use at the budgeted rate a key may run ahead.
+*/
+#ifndef ROBOT_BUDGET_BURST
+# define ROBOT_BUDGET_BURST 60.0
+#endif
+
+/*
+** Keys whose debt was paid off this many seconds ago are deleted.
+*/
+#define ROBOT_BUDGET_KEEP 600.0
+
+/*
+** State of the budget mechanism for the current process.
+*/
+static struct RobotBudget {
+  int eState;          /* 0: not yet known.  1: disabled.  2: enabled */
+  int bOpenFailed;     /* True if the database could not be opened */
+  sqlite3 *db;         /* The budget database, or NULL */
+  double rAll;         /* robot-budget-all */
+  double rIp;          /* robot-budget-ip */
+  double rProven;      /* robot-budget-proven */
+  double tfree[2];     /* Cached results of robot_budget_tfree() */
+  int bHaveTfree[2];   /* True if tfree[] is valid */
+} budget;
+
+/*
+** Return the name of the budget database, in memory obtained from
+** fossil_malloc(), or NULL if there is no repository.
+*/
+static char *robot_budget_dbname(void){
+  int i, n;
+  if( g.zRepositoryName==0 ) return 0;
+  n = (int)strlen(g.zRepositoryName);
+  for(i=n-1; i>=0; i--){
+    if( g.zRepositoryName[i]=='/' ){ i = n; break; }
+    if( g.zRepositoryName[i]=='.' ) break;
+  }
+  if( i<0 ) i = n;
+  return mprintf("%.*s.budget", i, g.zRepositoryName);
+}
+
+/*
+** Return true if any budget is enabled for this repository.
+*/
+static int robot_budget_enabled(void){
+  if( budget.eState==0 ){
+    budget.eState = 1;
+    if( g.isHTTP && g.repositoryOpen ){
+      budget.rAll = atof(db_get("robot-budget-all","0"));
+      budget.rIp = atof(db_get("robot-budget-ip","0"));
+      budget.rProven = atof(db_get("robot-budget-proven","0"));
+      if( budget.rAll>0.0 || budget.rIp>0.0 || budget.rProven>0.0 ){
+        budget.eState = 2;
+      }
+    }
+  }
+  return budget.eState==2;
+}
+
+/*
+** Open the budget database, creating it if bCreate is true.  Return
+** NULL if it cannot be opened.
+*/
+static sqlite3 *robot_budget_open(int bCreate){
+  char *zName;
+  int rc;
+  if( budget.db ) return budget.db;
+  if( budget.bOpenFailed ) return 0;
+  zName = robot_budget_dbname();
+  if( zName==0 ) return 0;
+  if( !bCreate && file_size(zName, ExtFILE)<=0 ){
+    fossil_free(zName);
+    return 0;
+  }
+  rc = sqlite3_open_v2(zName, &budget.db,
+                       SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE, 0);
+  fossil_free(zName);
+  if( rc==SQLITE_OK ){
+    sqlite3_busy_timeout(budget.db, 250);
+    rc = sqlite3_exec(budget.db,
+       "PRAGMA journal_mode=WAL;"
+       "PRAGMA synchronous=OFF;"
+       "CREATE TABLE IF NOT EXISTS budget("
+       "  key TEXT PRIMARY KEY,"  /* "*", "i:PREFIX", or "p:ADDRESS" */
+       "  tfree REAL,"            /* When the debt will be paid off */
+       "  nreq INT,"              /* Requests charged since row creation */
+       "  cpu INT,"               /* Microseconds charged since creation */
+       "  mtime REAL"             /* Time of the most recent charge */
+       ") WITHOUT ROWID;",
+       0, 0, 0);
+  }
+  if( rc!=SQLITE_OK ){
+    sqlite3_close(budget.db);
+    budget.db = 0;
+    budget.bOpenFailed = 1;
+  }
+  return budget.db;
+}
+
+/*
+** Write into zBuf the network prefix of IP address zIp: the first three
+** octets of an IPv4 address or the first four groups of an IPv6
+** address, in canonical form.  An IPv4 address mapped into IPv6, such
+** as "::ffff:1.2.3.4", is treated as IPv4.  An address which cannot
+** be parsed is copied unchanged.
+*/
+static void robot_ip_prefix(const char *zIp, char *zBuf, int nBuf){
+  const char *zLastColon = strrchr(zIp, ':');
+  if( zLastColon && strchr(zLastColon, '.') ){
+    zIp = zLastColon+1;   /* IPv4 mapped into IPv6 */
+    zLastColon = 0;
+  }
+  if( zLastColon==0 ){
+    const char *zDot = strrchr(zIp, '.');
+    if( zDot ){
+      sqlite3_snprintf(nBuf, zBuf, "%.*s", (int)(zDot - zIp), zIp);
+    }else{
+      sqlite3_snprintf(nBuf, zBuf, "%s", zIp);
+    }
+  }else{
+    unsigned int aGrp[8];
+    int nHead = 0, nTail = 0, i;
+    unsigned int aTail[8];
+    const char *z = zIp;
+    int bTail = 0;
+    memset(aGrp, 0, sizeof(aGrp));
+    while( *z ){
+      if( z[0]==':' && z[1]==':' ){
+        if( bTail ) break;            /* Two "::" is malformed */
+        bTail = 1;
+        z += 2;
+        continue;
+      }
+      if( *z==':' ){ z++; continue; }
+      if( !fossil_isXdigit(*z) ) break;
+      i = 0;
+      {
+        unsigned int v = 0;
+        while( fossil_isXdigit(*z) && i<4 ){
+          char c = *z;
+          v = v*16 + (c<='9' ? c-'0' : (c|0x20)-'a'+10);
+          z++; i++;
+        }
+        if( bTail ){
+          if( nTail<8 ) aTail[nTail++] = v;
+        }else{
+          if( nHead<8 ) aGrp[nHead++] = v;
+        }
+      }
+    }
+    if( *z!=0 || nHead+nTail>8 ){
+      sqlite3_snprintf(nBuf, zBuf, "%s", zIp);
+      return;
+    }
+    for(i=0; i<nTail; i++) aGrp[8-nTail+i] = aTail[i];
+    sqlite3_snprintf(nBuf, zBuf, "%x:%x:%x:%x",
+                     aGrp[0], aGrp[1], aGrp[2], aGrp[3]);
+  }
+}
+
+/*
+** Return the latest tfree value of the keys which apply to the
+** current client: the keys for clients which might be robots if
+** bProven is 0, or the key for clients which have passed the captcha
+** if bProven is 1.  Return 0.0 if there are none.
+*/
+static double robot_budget_tfree(int bProven){
+  sqlite3 *db;
+  sqlite3_stmt *pStmt = 0;
+  double r = 0.0;
+  const char *zIp = PD("REMOTE_ADDR","");
+  char zPrefix[64];
+
+  if( budget.bHaveTfree[bProven] ) return budget.tfree[bProven];
+  budget.bHaveTfree[bProven] = 1;
+  budget.tfree[bProven] = 0.0;
+  if( (db = robot_budget_open(0))==0 ) return 0.0;
+  if( sqlite3_prepare_v2(db,
+        "SELECT max(tfree) FROM budget WHERE key IN (?1,?2)",
+        -1, &pStmt, 0)!=SQLITE_OK ){
+    sqlite3_finalize(pStmt);
+    return 0.0;
+  }
+  if( bProven ){
+    if( budget.rProven>0.0 ){
+      char *zKey = mprintf("p:%s", zIp);
+      sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+    }
+  }else{
+    if( budget.rAll>0.0 ){
+      sqlite3_bind_text(pStmt, 1, "*", -1, SQLITE_STATIC);
+    }
+    if( budget.rIp>0.0 ){
+      robot_ip_prefix(zIp, zPrefix, sizeof(zPrefix));
+      sqlite3_bind_text(pStmt, 2, mprintf("i:%s", zPrefix), -1,
+                        fossil_free);
+    }
+  }
+  if( sqlite3_step(pStmt)==SQLITE_ROW ){
+    r = sqlite3_column_double(pStmt, 0);
+  }
+  sqlite3_finalize(pStmt);
+  budget.tfree[bProven] = r;
+  return r;
+}
+
+/*
+** Return the current time as a unix timestamp with sub-second
+** precision.
+*/
+static double robot_budget_now(void){
+  sqlite3_int64 t = 0;
+  sqlite3_vfs *pVfs = sqlite3_vfs_find(0);
+  if( pVfs && pVfs->iVersion>=2 && pVfs->xCurrentTimeInt64 ){
+    pVfs->xCurrentTimeInt64(pVfs, &t);
+    return (t - (sqlite3_int64)210866760000000)/1000.0;
+  }
+  return (double)time(0);
+}
+
+/*
+** Return true if the current client has exceeded its budget.  The
+** budgets checked are those for clients which might be robots if
+** bProven is 0, or the budget for clients which have passed the
+** captcha if bProven is 1.
+*/
+int robot_budget_exceeded(int bProven){
+  if( !robot_budget_enabled() ) return 0;
+  return robot_budget_tfree(bProven) > robot_budget_now()+ROBOT_BUDGET_BURST;
+}
+
+/*
+** Refuse the current request with "429 Too Many Requests".  The
+** reply is self-contained, like the overload page, so that it causes
+** no further requests.
+*/
+void robot_budget_refuse(void){
+  double rWait = robot_budget_tfree(1) - robot_budget_now()
+                    - ROBOT_BUDGET_BURST;
+  int nWait = rWait<1.0 ? 1 : (int)rWait + 1;
+  cgi_reset_content();
+  cgi_set_content_type("text/html");
+  @ <!DOCTYPE html>
+  @ <html><head><meta charset="UTF-8">
+  @ <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  @ <link rel="icon" href="data:,">
+  @ <title>Too Many Requests</title>
+  @ <style>body{font-family:sans-serif;margin:2em;}</style>
+  @ </head><body>
+  @ <h1>%h(db_get("project-name","Fossil"))</h1>
+  @ <h2>Too many requests.  Please try again in %d(nWait) seconds.</h2>
+  if( g.perm.Clone ){
+    @ <p>This is a <a href="https://fossil-scm.org">Fossil</a> repository.
+    @ To work with all of it, clone it with
+    @ <tt>fossil clone %h(g.zBaseURL)</tt> instead of crawling it.</p>
+  }
+  @ </body></html>
+  cgi_set_status(429, "Too Many Requests");
+  cgi_printf_header("Retry-After: %d\r\n", nWait);
+}
+
+/*
+** Charge the CPU time of the current request against the budgets
+** which apply to the client.  This is called after the reply has been
+** sent.
+*/
+void robot_budget_charge(void){
+  enum { SKIP, UNPROVEN, PROVEN } eClass;
+  sqlite3 *db;
+  sqlite3_stmt *pStmt = 0;
+  sqlite3_uint64 iUser = 0, iKernel = 0;
+  double rCpu, rNow;
+  const char *zIp;
+  char zPrefix[64];
+  char *zKey;
+  unsigned int r;
+
+  if( !robot_budget_enabled() ) return;
+
+  /* Sync and clone requests are not charged.  They cannot be sent to
+  ** the captcha, and cloning is what crawlers should be doing. */
+  if( g.zContentType
+   && strncmp(g.zContentType, "application/x-fossil", 20)==0
+  ){
+    return;
+  }
+
+  /* Classify the client, without checking credentials if the page
+  ** did not do so. */
+  if( robot.resultCache==KNOWN_NOT_ROBOT ){
+    eClass = robot.eProof==PROOF_COOKIE ? PROVEN : SKIP;
+  }else if( robot.resultCache==MIGHT_BE_ROBOT ){
+    eClass = UNPROVEN;
+  }else if( g.userUid!=0 && g.zLogin!=0 ){
+    eClass = SKIP;
+  }else if( g.userUid==0 && login_cookie_wellformed() ){
+    eClass = SKIP;   /* Unverified, but probably a logged-in user */
+  }else if( robot_cookie_is_valid() ){
+    eClass = PROVEN;
+  }else{
+    eClass = UNPROVEN;
+  }
+  if( eClass==SKIP ) return;
+  if( eClass==PROVEN && budget.rProven<=0.0 ) return;
+  if( eClass==UNPROVEN && budget.rAll<=0.0 && budget.rIp<=0.0 ) return;
+
+  db = robot_budget_open(1);
+  if( db==0 ) return;
+  if( sqlite3_prepare_v2(db,
+       "INSERT INTO budget(key,tfree,nreq,cpu,mtime)"
+       " VALUES(?1, ?2+?3/?4, 1, ?5, ?2)"
+       " ON CONFLICT(key) DO UPDATE"
+       "   SET tfree=max(tfree,?2)+?3/?4, nreq=nreq+1, cpu=cpu+?5, mtime=?2",
+       -1, &pStmt, 0)!=SQLITE_OK ){
+    sqlite3_finalize(pStmt);
+    return;
+  }
+  fossil_cpu_times(&iUser, &iKernel);
+  rCpu = (iUser + iKernel)/1000000.0;
+  rNow = robot_budget_now();
+  zIp = PD("REMOTE_ADDR","");
+  sqlite3_bind_double(pStmt, 2, rNow);
+  sqlite3_bind_double(pStmt, 3, rCpu);
+  sqlite3_bind_int64(pStmt, 5, (sqlite3_int64)(iUser + iKernel));
+  sqlite3_exec(db, "BEGIN IMMEDIATE", 0, 0, 0);
+  if( eClass==PROVEN ){
+    zKey = mprintf("p:%s", zIp);
+    sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+    sqlite3_bind_double(pStmt, 4, budget.rProven);
+    sqlite3_step(pStmt);
+  }else{
+    if( budget.rAll>0.0 ){
+      sqlite3_bind_text(pStmt, 1, "*", -1, SQLITE_STATIC);
+      sqlite3_bind_double(pStmt, 4, budget.rAll);
+      sqlite3_step(pStmt);
+      sqlite3_reset(pStmt);
+    }
+    if( budget.rIp>0.0 ){
+      robot_ip_prefix(zIp, zPrefix, sizeof(zPrefix));
+      zKey = mprintf("i:%s", zPrefix);
+      sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+      sqlite3_bind_double(pStmt, 4, budget.rIp);
+      sqlite3_step(pStmt);
+    }
+  }
+  sqlite3_finalize(pStmt);
+  sqlite3_randomness(sizeof(r), &r);
+  if( (r % 64)==0 ){
+    /* Now and then, forget keys which have long been paid off. */
+    char *zSql = mprintf("DELETE FROM budget WHERE tfree<%.3f",
+                         rNow - ROBOT_BUDGET_KEEP);
+    sqlite3_exec(db, zSql, 0, 0, 0);
+    fossil_free(zSql);
+  }
+  sqlite3_exec(db, "COMMIT", 0, 0, 0);
+}
+
+/*
+** COMMAND: test-robot-ip-prefix
+**
+** Usage: %fossil test-robot-ip-prefix ADDRESS ...
+**
+** Show the network prefix which the robot CPU budgets use for each
+** IP ADDRESS.
+*/
+void test_robot_ip_prefix_cmd(void){
+  int i;
+  char zBuf[64];
+  for(i=2; i<g.argc; i++){
+    robot_ip_prefix(g.argv[i], zBuf, sizeof(zBuf));
+    fossil_print("%-40s %s\n", g.argv[i], zBuf);
+  }
+}
+
+/*
+** WEBPAGE: robot_budget
+**
+** Show the state of the robot CPU budgets: the keys which have been
+** charged recently, and whether each is over its budget.  Requires
+** Admin privilege.
+*/
+void robot_budget_page(void){
+  sqlite3 *db;
+  sqlite3_stmt *pStmt = 0;
+  char *zName;
+  double rNow;
+  int n = 0;
+
+  login_check_credentials();
+  if( !g.perm.Admin ){
+    login_needed(0);
+    return;
+  }
+  style_set_current_feature("setup");
+  style_header("Robot CPU Budgets");
+  robot_budget_enabled();
+  zName = robot_budget_dbname();
+  @ <p>Budgets, as shares of one CPU core:
+  @ all=%g(budget.rAll), per-network=%g(budget.rIp),
+  @ proven=%g(budget.rProven).  Burst: %d((int)ROBOT_BUDGET_BURST)
+  @ seconds.  <a href="%R/setup_robot">Change</a><br>
+  @ Database: %h(zName ? zName : "(none)")</p>
+  fossil_free(zName);
+  db = robot_budget_open(0);
+  if( db==0 ){
+    @ <p>The database does not exist yet, or cannot be opened.
+    @ It is created when a request is first charged.</p>
+    style_finish_page();
+    return;
+  }
+  rNow = robot_budget_now();
+  sqlite3_prepare_v2(db,
+     "SELECT key, tfree, nreq, cpu, mtime FROM budget"
+     " ORDER BY tfree DESC LIMIT 200", -1, &pStmt, 0);
+  @ <table border="1" cellpadding="3" cellspacing="0">
+  @ <tr><th>Key<th>Status<th>Debt (seconds at budget rate)
+  @ <th>Requests<th>CPU seconds<th>CPU ms/request<th>Last charge
+  @ (seconds ago)</tr>
+  while( pStmt && sqlite3_step(pStmt)==SQLITE_ROW ){
+    const char *zKey = (const char*)sqlite3_column_text(pStmt, 0);
+    double tfree = sqlite3_column_double(pStmt, 1);
+    sqlite3_int64 nReq = sqlite3_column_int64(pStmt, 2);
+    double rCpu = sqlite3_column_int64(pStmt, 3)/1000000.0;
+    double rAge = rNow - sqlite3_column_double(pStmt, 4);
+    double rDebt = tfree>rNow ? tfree-rNow : 0.0;
+    n++;
+    @ <tr><td>%h(zKey)
+    @ <td>%s(rDebt>ROBOT_BUDGET_BURST ? "<b>over</b>" : "ok")
+    @ <td align="right">%.1f(rDebt)
+    @ <td align="right">%lld(nReq)
+    @ <td align="right">%.2f(rCpu)
+    @ <td align="right">%.1f(nReq ? rCpu*1000.0/nReq : 0.0)
+    @ <td align="right">%.0f(rAge)</tr>
+  }
+  sqlite3_finalize(pStmt);
+  @ </table>
+  if( n==0 ){
+    @ <p>No requests have been charged recently.</p>
+  }
+  style_finish_page();
 }
 
 /*

@@ -32,6 +32,14 @@
            also exempts tarball, ZIP, and SQL-archive downloads from the
            "zipX" restriction, as documented.  Previously it applied
            only if the page name itself was on the robot-restrict list.
+      <li> New CPU budgets for clients which are not logged in:
+           "[/help/robot-budget-ip|robot-budget-ip]",
+           "[/help/robot-budget-all|robot-budget-all]", and
+           "[/help/robot-budget-proven|robot-budget-proven]".  Clients
+           over budget must pass the captcha, or get "429 Too Many
+           Requests" if they already have.  Usage is shown on the new
+           [/help/www/robot_budget|/robot_budget] page.  See
+           [./antibot.wiki#budgets|the documentation].
       <li> New "[/help/robot-restrict-load|robot-restrict-load]" setting:
            above that load average, robot-restrict behaves as if it
            were "*".

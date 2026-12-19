@@ -525,6 +525,34 @@ void setup_robots(void){
   @ <br>
   entry_attribute("", 11, "robot-restrict-load", "rbrload", "0.0", 0);
 
+  @ <p><b>CPU budgets for clients which might be robots</b><br>
+  @ Each budget is a share of one CPU core: 0.1 allows an average of
+  @ 6 CPU-seconds per minute.  Requests from clients which are not
+  @ logged in are charged with the CPU time they use, in a database
+  @ next to the repository with a ".budget" suffix, which the web
+  @ server must be able to create.  Set a budget to 0 to disable it.
+  @ <a href="%R/robot_budget">Current usage</a>.
+  @ <ul>
+  @ <li>All clients which have not passed the captcha, together.
+  @     When they exceed it, all of them must pass the captcha for
+  @     every page.
+  @     (Property: <a href="%R/help/robot-budget-all">robot-budget-all</a>)
+  @     <br>
+  entry_attribute("", 11, "robot-budget-all", "rbball", "0", 0);
+  @ <li>Clients which have not passed the captcha, per IPv4 /24 or IPv6
+  @     /64 network.  A network which exceeds it must pass the captcha
+  @     for every page.
+  @     (Property: <a href="%R/help/robot-budget-ip">robot-budget-ip</a>)
+  @     <br>
+  entry_attribute("", 11, "robot-budget-ip", "rbbip", "0", 0);
+  @ <li>Clients which have passed the captcha, per IP address.  An address
+  @     which exceeds it is refused with "429 Too Many Requests".
+  @     (Property:
+  @     <a href="%R/help/robot-budget-proven">robot-budget-proven</a>)
+  @     <br>
+  entry_attribute("", 11, "robot-budget-proven", "rbbprv", "0", 0);
+  @ </ul>
+
   @ <p><b>Exception #1</b><br>
   @ If "zipX" appears in the robot-restrict list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if
