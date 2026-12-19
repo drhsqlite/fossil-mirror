@@ -1,5 +1,5 @@
-C Merged\schat-network-efficiency\sdown\sto\strunk
-D 2026-12-19T01:58:37.399
+C Update\scheck\sfor\sgetloadavg(),\swhich\sis\sincorrectly\sreported\sas\sunavailable\son\smodern\sgcc.
+D 2026-12-19T18:56:48.439
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -17,7 +17,7 @@ F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def 035edaa2ad3f7b2a198c5a583fc79cd5d91fb98cc1134d2c65e948e7bf08968c
+F auto.def d9e81238f3a8cdbc5eb670286769876a2208a755b6ab024dad2e3c6e19cedad0
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -1039,9 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 5870d36f1071b1b419f3c22414cd8585d66a9a3f14c3e6f97b80109d750d6caa 9430086e6b207a4132afe121c69c471f19cdf8de6b755093adb983bc7d5d6f52
-R ff780e204948072694d25a55a9e4829f
-T +closed 9430086e6b207a4132afe121c69c471f19cdf8de6b755093adb983bc7d5d6f52
-U wyoung
-Z 822ae7957f48602b47775c5db8bb22be
+P b4ca34bd7d1272f4d37005c72dc88386601a6abdf6a1b26cfc5e2b7e66714580
+R 1cba13e7e0ced39cc9a91f6c7987edc8
+U stephan
+Z 9f877e8a02b5545dee44b0a303a89329
 # Remove this line to create a well-formed Fossil manifest.
