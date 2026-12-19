@@ -1,0 +1,209 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Tests for /chat and timeline-event chat relays.
+#
+
+test_setup
+
+set chatDir [pwd]
+set chatRepo [file join $chatDir .rep.fossil]
+
+# Send an HTTP request to REPO as a local administrator.
+proc chat_admin {repo text args} {
+  return [fossil_http $repo $text --ipaddr 127.0.0.1 --localauth {*}$args]
+}
+
+# Send a same-origin GET request to PATH on REPO as a local administrator.
+proc chat_get {repo path args} {
+  return [chat_admin $repo \
+      "GET $path HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\n\r\n" \
+      {*}$args]
+}
+
+# Initialize the chat table in REPO.
+proc chat_init_table {repo} {
+  set reply [chat_get $repo /chat-poll?before=1]
+  return [reply_status $reply]
+}
+
+###############################################################################
+# Timeline-event chat relay clears temp.deferred_chat_events after commit.
+
+test_eq chat-relay-init [chat_init_table $chatRepo] "HTTP/1.0 200 OK"
+fossil setting chat-timeline-user chat-bot -R $chatRepo
+
+write_file single.txt "single\n"
+fossil add single.txt
+fossil commit -m "single-checkin"
+test chat-relay-single-commit {$CODE == 0}
+
+fossil sql "SELECT count(*), xfrom FROM chat" -R $chatRepo
+test_eq chat-relay-single-count [string trim $RESULT] "1|chat-bot"
+fossil sql "SELECT xmsg FROM chat" -R $chatRepo
+test chat-relay-single-msg {[string match "*single-checkin*" $RESULT]}
+
+# A commit with autosync enabled performs multiple top-level transactions in
+# the same process (the commit itself plus subsequent sync round-trips).
+# Before temp.deferred_chat_events was cleared, the same event was re-inserted
+# on every subsequent commit in the process.
+set remoteRepo [file join $chatDir remote.fossil]
+set syncedRepo [file join $chatDir synced.fossil]
+set syncedDir  [file join $chatDir synced]
+fossil new --admin-user tester $remoteRepo
+test_backoffice_off $remoteRepo
+fossil clone --admin-user tester $remoteRepo $syncedRepo
+test_backoffice_off $syncedRepo
+file mkdir $syncedDir
+fossil open $syncedRepo --nested --user tester --chdir $syncedDir
+
+test_eq chat-relay-sync-init [chat_init_table $syncedRepo] "HTTP/1.0 200 OK"
+fossil setting chat-timeline-user chat-bot -R $syncedRepo
+
+write_file [file join $syncedDir synced.txt] "synced\n"
+fossil add synced.txt --chdir $syncedDir
+fossil commit --user tester -m "synced-checkin" --chdir $syncedDir
+test chat-relay-sync-commit {$CODE == 0}
+
+fossil sql "SELECT count(*), xfrom FROM chat" -R $syncedRepo
+test_eq chat-relay-sync-count [string trim $RESULT] "1|chat-bot"
+fossil sql "SELECT xmsg FROM chat" -R $syncedRepo
+test chat-relay-sync-msg {[string match "*synced-checkin*" $RESULT]}
+
+###############################################################################
+# Non-positive chat-poll-timeout values are clamped to the default (420s).
+
+fossil sql "SELECT max(msgid) FROM chat" -R $chatRepo
+set chatLatest [string trim $RESULT]
+
+foreach {label val} {zero 0 neg -1} {
+  fossil setting -R $chatRepo -- chat-poll-timeout $val
+  test chat-timeout-$label-set {$CODE == 0}
+  set reply [chat_get $chatRepo /chat]
+  test_eq chat-timeout-$label-page-status [reply_status $reply] "HTTP/1.0 200 OK"
+  test chat-timeout-$label-page-cfg {
+    [regexp {\mpollTimeout:\s*420\M} [reply_body $reply]]
+  }
+  set reply [chat_get $chatRepo /chat-poll?before=999]
+  test_eq chat-timeout-$label-before-status [reply_status $reply] "HTTP/1.0 200 OK"
+  test chat-timeout-$label-before-body {
+    [string match "*single-checkin*" [reply_body $reply]]
+  }
+}
+
+# A 1-second timeout returns an empty list cleanly after ~1s.
+fossil setting chat-poll-timeout 1 -R $chatRepo
+set t0 [clock milliseconds]
+set reply [chat_get $chatRepo /chat-poll?name=$chatLatest]
+set elapsed [expr {[clock milliseconds] - $t0}]
+test_eq chat-timeout-one-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-timeout-one-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\]}"
+test chat-timeout-one-elapsed {$elapsed >= 500}
+
+# A zero timeout is clamped to 420s, so an idle poll blocks rather than
+# returning immediately.
+fossil setting chat-poll-timeout 0 -R $chatRepo
+write_file request.txt \
+    "GET /chat-poll?name=$chatLatest HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\n\r\n"
+file delete reply.txt
+fossil_raw -seconds 2 http $chatRepo --in request.txt --out reply.txt \
+    --ipaddr 127.0.0.1 --localauth
+test_eq chat-timeout-zero-blocks $CODE timeout
+
+fossil unset chat-poll-timeout -R $chatRepo
+
+###############################################################################
+# Deletion tombstones are omitted on initial and history loads, while initial
+# loads return mxMsg so clients advance past trailing tombstones.
+
+set tombRepo [file join $chatDir tomb.fossil]
+fossil new --admin-user tester $tombRepo
+test_backoffice_off $tombRepo
+test_eq chat-tomb-init [chat_init_table $tombRepo] "HTTP/1.0 200 OK"
+
+# Empty room initial load returns empty msgs and mxMsg:0 on timeout.
+fossil setting chat-poll-timeout 1 -R $tombRepo
+set reply [chat_get $tombRepo /chat-poll?name=-50]
+test_eq chat-tomb-empty-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-tomb-empty-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\],\"mxMsg\":0}"
+
+# Post four messages directly via /chat-send.
+proc chat_post {repo path body} {
+  set len [string length $body]
+  return [chat_admin $repo \
+      "POST $path HTTP/1.1\r\nHost: localhost\r\nReferer: http://localhost/chat\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: $len\r\n\r\n$body"]
+}
+
+foreach n {1 2 3 4} {
+  set reply [chat_post $tombRepo /chat-send "msg=tomb-msg-$n"]
+  test_eq chat-tomb-send-$n [reply_status $reply] "HTTP/1.0 200 OK"
+}
+
+fossil sql "SELECT msgid FROM chat WHERE xmsg='tomb-msg-2'" -R $tombRepo
+set idMsg2 [string trim $RESULT]
+fossil sql "SELECT msgid FROM chat WHERE xmsg='tomb-msg-4'" -R $tombRepo
+set idMsg4 [string trim $RESULT]
+
+# Delete a middle message (2) and the latest message (4).
+set reply [chat_get $tombRepo /chat-delete/$idMsg2]
+test_eq chat-tomb-del-2 [reply_status $reply] "HTTP/1.0 200 OK"
+set reply [chat_get $tombRepo /chat-delete/$idMsg4]
+test_eq chat-tomb-del-4 [reply_status $reply] "HTTP/1.0 200 OK"
+
+fossil sql "SELECT max(msgid) FROM chat" -R $tombRepo
+set idMaxTomb [string trim $RESULT]
+test chat-tomb-max-gt {$idMaxTomb > $idMsg4}
+
+# Initial load (name=-50) omits tombstones and includes mxMsg == idMaxTomb.
+set reply [chat_get $tombRepo /chat-poll?name=-50]
+set body [reply_body $reply]
+test_eq chat-tomb-initial-status [reply_status $reply] "HTTP/1.0 200 OK"
+test chat-tomb-initial-has-1 {[string match "*tomb-msg-1*" $body]}
+test chat-tomb-initial-no-2  {![string match "*tomb-msg-2*" $body]}
+test chat-tomb-initial-has-3 {[string match "*tomb-msg-3*" $body]}
+test chat-tomb-initial-no-4  {![string match "*tomb-msg-4*" $body]}
+test chat-tomb-initial-no-mdel {![string match "*\"mdel\"*" $body]}
+test chat-tomb-initial-mxmsg \
+    {[regexp [subst -nocommands {"mxMsg":$idMaxTomb\s*\}\s*$}] $body]}
+
+# History load (before=) omits tombstones (no empty ghost rows).
+set reply [chat_get $tombRepo /chat-poll?before=999]
+set body [reply_body $reply]
+test_eq chat-tomb-before-status [reply_status $reply] "HTTP/1.0 200 OK"
+set nBefore [llength [regexp -all -inline {"msgid":} $body]]
+test_eq chat-tomb-before-count $nBefore 2
+test chat-tomb-before-has-1 {[string match "*tomb-msg-1*" $body]}
+test chat-tomb-before-has-3 {[string match "*tomb-msg-3*" $body]}
+test chat-tomb-before-no-mdel {![string match "*\"mdel\"*" $body]}
+test chat-tomb-before-no-mxmsg {![string match "*\"mxMsg\"*" $body]}
+
+# A live connected client polling from before the deletions still gets the
+# mdel tombstone rows (and no mxMsg field).
+set reply [chat_get $tombRepo /chat-poll?name=$idMsg4]
+set body [reply_body $reply]
+test_eq chat-tomb-live-status [reply_status $reply] "HTTP/1.0 200 OK"
+test chat-tomb-live-mdel-2 {[string match "*\"mdel\":$idMsg2*" $body]}
+test chat-tomb-live-mdel-4 {[string match "*\"mdel\":$idMsg4*" $body]}
+test chat-tomb-live-no-mxmsg {![string match "*\"mxMsg\"*" $body]}
+
+# Follow-up poll using the returned mxMsg does not re-fetch trailing tombstones.
+set reply [chat_get $tombRepo /chat-poll?name=$idMaxTomb]
+test_eq chat-tomb-followup-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-tomb-followup-body \
+    [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\]}"
+
+###############################################################################
+
+test_cleanup
