@@ -1,5 +1,5 @@
-C Rework\sand\sharden\sthe\scaptcha.\sEliminate\spre-calculation\sand\srequire\sno\sbutton\sfor\sinteractive\susers.\sCosts\sapproximately\s2.4k\sof\sresponse\spayload\sinstead\sof\sa\sfull\spage.\sWhen\sthe\snobody\suser\sis\spermitted\sto\sclone,\srecommend\sto\sapparent\sautomated\susers\show\sto\sclone\sthe\srepo.
-D 2026-12-19T20:33:19.163
+C Add\sX-Fossil-Robot-Check\sheader\sto\sassist\sin\sdebugging\sbrowser-specific\sweirdness.
+D 2026-12-19T21:23:25.226
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -533,7 +533,7 @@ F src/rebuild.c 3b2917f437b8d25a11b707223fe95f7edb20c37999666ec0d72e1fa2775f5290
 F src/regexp.c ff7f1ecf7508ca82b6af060b5c1a108005c6e57c5ada88339f7aa0b5f72a4054
 F src/repolist.c 30f8b2415ccc5450eaf6de4d9f5c44ea688f5e1c1f2b4166b077ccf502fb1d0c
 F src/report.c 3aa94251d24255b266460bb653dd51959a0199f62bafd0cdf5362faeb502360c
-F src/robot.c a4a6ac700bb3cf7547b61e78fb76f09465b39a0a3891000044b4c30653197298
+F src/robot.c f15ad3528aa55a80c571b47da3ed5b696b1f43376bcbd75c76a9fdb30e622551
 F src/rss.c d9bde03daca2d12cbd45b44f56172de68a141fc4f141f69de08d407656f75d4a
 F src/schema.c 602fca4d0af4cba3186a9bb01eb4ff160802f9ff501b2a018dce36f6692399e5
 F src/scroll.js 1f711eb8059a6baffcce9ed440d3e27c46201d38c929214965536f08453b6e23
@@ -1039,8 +1039,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c30b936c62178dff4554f79b2d74392d64380830fb65d12d26da971a609f8217
-R 7980f0141966deab066f17a49c47627e
+P 2e6729e2a939636746e9c0df1e0503e3660f7b11911b008d6cb3b7e3df58a31a
+R 1854b013de4986dc0c2448768207f431
 U stephan
-Z 7cc3516f205c1da435c9831f4085a719
+Z 4a0de329cdc370cfac73bffbc88ae72d
 # Remove this line to create a well-formed Fossil manifest.

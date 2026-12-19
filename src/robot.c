@@ -39,7 +39,8 @@ static struct RobotCache {
   unsigned int resultCache;  /* 0: unknown.  1: human  2: might-be-robot */
   unsigned int eProof;       /* How KNOWN_NOT_ROBOT was established */
   int cCookie;               /* robot_cookie_kind() result, or -1 */
-} robot = { 0, 0, -1 };
+  const char *zWhy;          /* Why the robot cookie was not accepted */
+} robot = { 0, 0, -1, 0 };
 
 /*
 ** Allowed values for robot.eProof
@@ -201,16 +202,25 @@ static int robot_cookie_kind(void){
   if( robot.cCookie>=0 ) return robot.cCookie;
   robot.cCookie = 0;
   z = P(robot_cookie_name());
-  if( z==0 || cgi_is_qp(robot_cookie_name()) ) return 0;
+  if( z==0 ){ robot.zWhy = "no-cookie"; return 0; }
+  if( cgi_is_qp(robot_cookie_name()) ){ robot.zWhy = "query-param"; return 0; }
+  robot.zWhy = "malformed";
   for(i=0; fossil_isdigit(z[i]) && i<12; i++) iExp = iExp*10 + z[i]-'0';
   if( i==0 || z[i]!='.' ) return 0;
   cKind = z[i+1];
   if( (cKind!='p' && cKind!='t') || z[i+2]!='.' ) return 0;
   z += i+3;
   if( strlen(z)!=16 || !validate16(z, 16) ) return 0;
-  if( iExp < (sqlite3_int64)time(0) ) return 0;
+  if( iExp < (sqlite3_int64)time(0) ){ robot.zWhy = "expired"; return 0; }
   zData = mprintf("robot-cookie/%lld/%c", iExp, cKind);
-  if( robot_mac_ok(zData, z) ) robot.cCookie = cKind;
+  if( robot_mac_ok(zData, z) ){
+    robot.cCookie = cKind;
+    robot.zWhy = 0;
+  }else{
+    /* Different User-Agent or network than when it was issued, or the
+    ** captcha-secret has changed twice since. */
+    robot.zWhy = "mac-mismatch";
+  }
   fossil_free(zData);
   return robot.cCookie;
 }
@@ -461,6 +471,18 @@ static void ask_for_proof_that_client_is_not_robot(void){
   cgi_set_content_type("text/html");
   zCsp = style_csp(1);
   fossil_free(zCsp);
+  {
+    /* Say why the client was not accepted, to help diagnose captchas
+    ** which appear when they should not.  It reveals nothing that the
+    ** client could not work out for itself. */
+    char zPrefix[64];
+    robot_cookie_kind();
+    robot_ip_prefix(PD("REMOTE_ADDR",""), zPrefix, sizeof(zPrefix));
+    cgi_printf_header("X-Fossil-Robot-Check: %s; net=%s\r\n",
+        robot.zWhy ? robot.zWhy :
+          (robot_load_is_high() || robot_budget_exceeded(0))
+            ? "escalated" : "accepted", zPrefix);
+  }
   @ <!DOCTYPE html>
   @ <html><head><meta charset="UTF-8">
   @ <meta name="viewport" content="width=device-width, initial-scale=1.0">
