@@ -165,6 +165,14 @@ advisable for any public-facing website that is running on a low-power
 platform such as a RaspberryPI or a $6/month VPS, or any platform with
 limited bandwidth.
 
+The [/help/robot-restrict-load|robot-restrict-load] setting is a
+middle ground between the default and "*".  It is a load average:
+while the load average of the host is above it, robot-restrict
+behaves as if it were "*", and below it robot-restrict applies as
+usual.  This lets robots walk the cheaper pages of a site while
+the host has capacity to spare.  See
+[./loadmgmt.md|Managing Server Load] for details.
+
 Some path elements have special meanings:
 
   *  <b>timelineX &rarr;</b>

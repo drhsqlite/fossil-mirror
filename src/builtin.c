@@ -201,6 +201,7 @@ void builtin_webpage(void){
   const char *zId = P("id");
   const char *zType = P("mimetype");
   int nId;
+  load_control_robots();
   if( zName ) zContent = (const char *)builtin_file(zName, &nContent);
   if( zContent==0 ){
     const char *zM = P("m");

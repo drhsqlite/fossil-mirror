@@ -514,6 +514,17 @@ void setup_robots(void){
   textarea_attribute("", 2, 80,
       "robot-restrict", "rbrestrict", robot_restrict_default(), 0);
 
+  @ <p><b>Restrict robots from all pages when the load is high</b><br>
+  @ If the load average of the host is above this value, then the
+  @ setting above is treated as if it were "*", so that every
+  @ client which might be a robot must pass the captcha before it can
+  @ see any page.  Set this lower than the Server Load Average Limit
+  @ below.  Set it to 0.0 to disable this feature.  This only works on
+  @ Unix servers.
+  @ (Property: <a href="%R/help/robot-restrict-load">robot-restrict-load</a>)
+  @ <br>
+  entry_attribute("", 11, "robot-restrict-load", "rbrload", "0.0", 0);
+
   @ <p><b>Exception #1</b><br>
   @ If "zipX" appears in the robot-restrict list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if

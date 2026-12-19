@@ -343,6 +343,23 @@ static void ask_for_proof_that_client_is_not_robot(void){
 */
 
 /*
+** SETTING: robot-restrict-load          width=25 default=0.0
+**
+** If this setting is greater than zero and the load average of the
+** host is above it, then the [[robot-restrict]] setting is treated as
+** if it were "*": clients which might be robots are given the captcha
+** for every page other than /login and sync requests.  Clients which
+** have already passed the captcha, or are logged in, are unaffected.
+** This lets crawlers walk the site when the host has capacity to
+** spare, but makes every crawler IP address pay for a captcha when
+** it does not.
+**
+** Set this lower than [[max-loadavg]], which refuses all pages to
+** everyone but administrators.  "0.0" disables this feature.  It has
+** no effect if robot-restrict is "off".  This only works on unix.
+*/
+
+/*
 ** Return the default restriction GLOB
 */
 const char *robot_restrict_default(void){
@@ -360,6 +377,7 @@ const char *robot_restrict_default(void){
 */
 static int robot_restrict_has_tag(const char *zTag){
   static const char *zGlob = 0;
+  static int bLoadHigh = -1;  /* 1 if above robot-restrict-load */
   if( zGlob==0 ){
     zGlob = db_get("robot-restrict",robot_restrict_default());
     if( zGlob==0 ) zGlob = "";
@@ -369,6 +387,13 @@ static int robot_restrict_has_tag(const char *zTag){
   }
   if( zTag==0 || (zTag[0]=='*' && zTag[1]==0) ){
     return 1;
+  }
+  if( bLoadHigh<0 ){
+    double mxLoad = atof(db_get("robot-restrict-load","0.0"));
+    bLoadHigh = mxLoad>0.0 && load_average()>mxLoad;
+  }
+  if( bLoadHigh ){
+    return 1;   /* Behave as if robot-restrict were "*" */
   }
   return glob_multi_match(zGlob,zTag);
 }

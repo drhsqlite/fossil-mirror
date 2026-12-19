@@ -88,6 +88,46 @@ unable to find the load average. This can either be because it is in a
 system that does not support `getloadavg()` and so the load-average
 limiter will not function.
 
+The same check can be made from the command line with
+[`fossil test-loadavg`](/help/test-loadavg). Fossil 2.28 and
+earlier, when built with a compiler which rejects implicit function
+declarations, such as GCC 14 or later and Clang 16 or later, were built
+without load-average support even on systems which have
+`getloadavg()`. On those builds the load average always shows as 0.0
+and `max-loadavg` has no effect. Rebuild from newer sources, running
+`./configure` again, to fix that.
+
+## Load Limits and Robots
+
+Many of the requests which push the load up come from robots walking
+the site. Some details of how the load limit behaves exist mainly to
+deal with them:
+
+*   The "503 Server Overload" page is self-contained. It uses no skin and
+    loads no stylesheet, script, or icon, so refusing a request does not
+    cause the client to make further requests. It also has a
+    `Retry-After` header, which some robots honor.
+
+*   A few pages, such as [`/chat`](./chat.md), are exempt from the load
+    limit so that they keep working when the load is high, and so are
+    the stylesheet and the scripts they need. Robots request the
+    stylesheet on almost every page they visit, though. So, while the
+    load is above the limit, the stylesheet and scripts are only served
+    to clients which are logged in (including as "anonymous"), have
+    passed the robot captcha, or have presented an access token.
+    Other clients get the "503 Server Overload" reply.
+
+*   The [`robot-restrict-load`](/help/robot-restrict-load) setting
+    adds a second, lower threshold. Above that load average, the
+    [robot defenses](./antibot.wiki) restrict all pages, as if the
+    [`robot-restrict`](/help/robot-restrict) setting were "`*`", so
+    every client which has not already passed the captcha must pass it
+    before it sees anything other than the login page. People pass it
+    once, but a crawler that spreads its requests over many IP
+    addresses must pass it once per address. Below that load
+    average, the `robot-restrict` setting is applied as usual. For
+    example, on the self-hosting server, with `max-loadavg` at 1.5, a
+    `robot-restrict-load` of 1.0 would be a reasonable choice.
 
 [503]: http://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.5.4
 [hte]: /help/www/test-env

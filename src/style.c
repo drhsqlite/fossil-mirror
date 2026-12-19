@@ -676,6 +676,7 @@ static const char zDfltHeader[] =
 @ <link rel="alternate" type="application/rss+xml" title="RSS Feed" \
 @  href="$home/timeline.rss">
 @ <link rel="stylesheet" href="$stylesheet_url" type="text/css">
+@ <link rel="icon" href="$favicon_url">
 @ </head>
 @ <body class="$current_feature rpage-$requested_page cpage-$canonical_page">
 ;
@@ -819,6 +820,11 @@ static void style_init_th1_vars(const char *zTitle){
   stylesheet_url_var();
   image_url_var("logo");
   image_url_var("background");
+  {
+    char *zIcon = favicon_url();
+    Th_Store("favicon_url", zIcon);
+    fossil_free(zIcon);
+  }
   if( !login_is_nobody() ){
     Th_Store("login", html_lookalike(g.zLogin,-1));
   }
@@ -1327,6 +1333,7 @@ void page_style_css(void){
   const char * zDefaults;
   const char *zSkin;
 
+  load_control_robots();
   cgi_set_content_type("text/css");
   etag_check(0, 0);
   /* Emit all default rules... */

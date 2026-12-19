@@ -17,6 +17,26 @@
        <tt>CENGINE=container</tt> on macOS.  For the Docker default, this
        requires Engine 23, as it drops the old <tt>docker build buildx</tt>
        in favor of plain <tt>docker build</tt>. Also tested with Podman 6.
+  <li> Robot and load-control improvements:<ol type="a">
+      <li> Fix the configure-script test for getloadavg(), which failed
+           with compilers that reject implicit function declarations
+           (GCC 14+, Clang 16+), silently disabling the
+           "[/help/max-loadavg|max-loadavg]" setting.
+      <li> The "503 Server Overload" page is now self-contained, so that
+           it no longer causes requests for the stylesheet or icon, and
+           it sends a Retry-After header.
+      <li> While the load is above max-loadavg, /style.css and /builtin
+           are only served to clients which are logged in or have passed
+           the robot captcha.
+      <li> New "[/help/robot-restrict-load|robot-restrict-load]" setting:
+           above that load average, robot-restrict behaves as if it
+           were "*".
+      <li> The default page header now names the site icon in a
+           &lt;link rel="icon"&gt; element, as a data: URL for small
+           icons, so that browsers no longer make a separate request
+           for /favicon.ico.  Custom skins with their own &lt;head&gt;
+           can use the new $favicon_url TH1 variable.
+      </ol>
   <li> Add the "[/help/attachment-size-limit|attachment-size-limit]" setting
        to limit the size of file attachments to wiki pages, tech notes,
        tickets, and forum posts.

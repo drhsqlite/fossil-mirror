@@ -1225,19 +1225,25 @@ void background_page(void){
 ** Return the configured "favicon.ico" image.  If no "favicon.ico" image
 ** is defined, the returned image is for the Fossil lizard icon.
 **
-** The intended use case here is to supply an icon for the "fossil ui"
-** command.  For a permanent website, the recommended process is for
-** the admin to set up a project-specific icon and reference that icon
-** in the HTML header using a line like:
-**
-**   <link rel="icon" href="URL-FOR-YOUR-ICON" type="MIMETYPE"/>
-**
+** The default page header references the icon with a
+** <link rel="icon" href="$favicon_url"> element (see favicon_url()),
+** usually as a data: URL, so browsers normally request this page only
+** for skins whose header lacks such a link, or for icons too large to
+** inline.  An id= query parameter, as added by favicon_url(), makes
+** the reply cacheable for as long as this Fossil binary is in use.
 */
 void favicon_page(void){
   Blob icon;
   char *zMime;
 
-  etag_check(ETAG_CONFIG, 0);
+  if( P("id")!=0 ){
+    /* The id= value, from favicon_url(), changes whenever the icon
+    ** does, so the reply may be cached for as long as this binary
+    ** lives, as is done for /style.css. */
+    etag_check(0, 0);
+  }else{
+    etag_check(ETAG_CONFIG, 0);
+  }
   zMime = db_get("icon-mimetype", "image/gif");
   blob_zero(&icon);
   db_blob(&icon, "SELECT value FROM config WHERE name='icon-image'");
@@ -1246,6 +1252,51 @@ void favicon_page(void){
   }
   cgi_set_content_type(zMime);
   cgi_set_content(&icon);
+}
+
+/*
+** Icons no larger than this many bytes are inlined into page headers
+** as data: URLs by favicon_url().  The default icon is about 1.1kb.
+*/
+#ifndef FOSSIL_FAVICON_INLINE_MAX
+# define FOSSIL_FAVICON_INLINE_MAX 4096
+#endif
+
+/*
+** Return a URL, in memory obtained from fossil_malloc(), suitable for
+** use in a <link rel="icon"> element.
+**
+** Browsers which are not told where the icon lives request
+** /favicon.ico on their own.  Crawlers which start each page view
+** from an empty cache do so on every page they visit, and for a CGI
+** deployment each such request costs as much as an empty page: one
+** process plus opening the repository.  To avoid that, an icon small
+** enough to be cheap is returned as a data: URL, which costs no
+** request at all.  A larger icon gets a URL with an id= cache-buster,
+** which favicon_page() answers as immutable.
+*/
+char *favicon_url(void){
+  int nIcon = db_int(0, "SELECT length(value) FROM config"
+                        " WHERE name='icon-image'");
+  if( nIcon>FOSSIL_FAVICON_INLINE_MAX ){
+    return mprintf("%R/favicon.ico?id=%x", skin_id("icon-image"));
+  }else{
+    Blob icon;
+    char *z64, *zUrl;
+    const char *zMime = "image/gif";
+    if( nIcon>0 ){
+      zMime = db_get("icon-mimetype", zMime);
+      blob_zero(&icon);
+      db_blob(&icon, "SELECT value FROM config WHERE name='icon-image'");
+    }else{
+      blob_init(&icon, (char*)aLogo, sizeof(aLogo));
+    }
+    z64 = encode64(blob_buffer(&icon), blob_size(&icon));
+    zUrl = mprintf("data:%s;base64,%s", zMime, z64);
+    fossil_free(z64);
+    blob_reset(&icon);
+    return zUrl;
+  }
 }
 
 /*

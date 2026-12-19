@@ -518,6 +518,16 @@ making it safe for output in HTML code.
    *   **`background_image_url`** - A URL for a background image for this
        project, as configured on the Admin/Logo page.
 
+   *   **`favicon_url`** - A URL for the icon of this project, as
+       configured on the Admin/Logo page, suitable for use in
+       `<link rel="icon" href="$favicon_url">`.  Small icons, including
+       the default one, are given as `data:` URLs so that browsers
+       do not need a separate request to fetch them.  The default
+       header uses this.  A custom header which has its own `<head>`
+       element should use it too: without it, browsers request
+       `/favicon.ico` from the server on their own, which costs a
+       separate request each time.
+
 All of the above are variables in the sense that either the header or the
 footer is free to change or erase them.  But they should probably be treated
 as constants.  New predefined values are likely to be added in future

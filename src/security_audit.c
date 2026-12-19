@@ -744,6 +744,13 @@ void secaudit0_page(void){
     }else{
       @ <li> Robots are excluded from pages matching: %h(z)
     }
+    if( z && strcmp(z,"off")!=0 ){
+      const char *zRL = db_get("robot-restrict-load",0);
+      if( zRL && atof(zRL)>0.0 ){
+        @ <li> Robots are excluded from all pages other than /login
+        @ when the load average is above %h(zRL)
+      }
+    }
     @ </ol>
   }
   

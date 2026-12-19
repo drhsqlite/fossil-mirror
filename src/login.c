@@ -1377,6 +1377,24 @@ int login_cookie_wellformed(void){
 }
 
 /*
+** True while login_check_credentials_no_robot() is running.
+*/
+static int bSkipRobotCheck = 0;
+
+/*
+** Works like login_check_credentials() but does not serve the robot
+** captcha to a client which might be a robot.  The caller must itself
+** deal with such clients.  load_control() uses this: it serves the
+** overload page to everyone who is not an administrator, and the
+** captcha would be both more expensive and pointless there.
+*/
+void login_check_credentials_no_robot(void){
+  bSkipRobotCheck = 1;
+  login_check_credentials();
+  bSkipRobotCheck = 0;
+}
+
+/*
 ** This routine examines the login cookie to see if it exists and
 ** is valid.  If the login cookie checks out, it then sets global
 ** variables appropriately.
@@ -1569,7 +1587,7 @@ void login_check_credentials(void){
   login_set_uid(uid, zCap);
 
   /* Maybe restrict access by robots */
-  if( g.zLogin==0 && robot_restrict(g.zPath) ){
+  if( g.zLogin==0 && !bSkipRobotCheck && robot_restrict(g.zPath) ){
     cgi_reply();
     fossil_exit(0);
   }
