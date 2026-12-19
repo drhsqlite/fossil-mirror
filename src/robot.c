@@ -546,12 +546,18 @@ int robot_restrict(const char *zTag){
 **     are allowed to download any archive.  None of the remaining rules
 **     below are consulted unless "zipX" is on the robot-restrict setting.
 **
-** (2) If the robot-zip-leaf setting is true, then robots are allowed
+** (2) If the request URI matches the robot-exception setting, then
+**     the download is allowed.  This is checked here because the
+**     usual check, in robot_would_be_restricted(), is only reached
+**     when the page name itself is on the robot-restrict list, which
+**     is not the case when only "zipX" is.
+**
+** (3) If the robot-zip-leaf setting is true, then robots are allowed
 **     to download archives for any leaf check-in.  This allows URL like
 **     /tarball/trunk/archive.tar.gz to work since branch labels like "trunk"
 **     always resolve to a leaf.
 **
-** (3) If the robot-zip-tag setting is a comma-separated tags, then any
+** (4) If the robot-zip-tag setting is a comma-separated tags, then any
 **     check-in that contains one of the tags on that list is allowed to
 **     be downloaded.  This allows check-ins with tags like "release" or
 **     "robot-access" to be downloaded by robots.
@@ -562,8 +568,13 @@ int robot_restrict_zip(int rid){
     return 0;        /* Rule (1) */
   }
 
-  if( db_get_boolean("robot-zip-leaf",0) && is_a_leaf(rid) ){
+  if( robot_exception() ){
+    robot.resultCache = KNOWN_NOT_ROBOT;
     return 0;        /* Rule (2) */
+  }
+
+  if( db_get_boolean("robot-zip-leaf",0) && is_a_leaf(rid) ){
+    return 0;        /* Rule (3) */
   }
 
   zTag = db_get("robot-zip-tag",0);
@@ -582,7 +593,7 @@ int robot_restrict_zip(int rid){
       if( glob_multi_match(zTag, db_column_text(&q,0)) ) ok = 1;
     }
     db_finalize(&q);
-    if( ok ) return 0; /* Rule (3) */
+    if( ok ) return 0; /* Rule (4) */
   }
 
   /* Generate the proof-of-work captcha */

@@ -28,6 +28,10 @@
       <li> While the load is above max-loadavg, /style.css and /builtin
            are only served to clients which are logged in or have passed
            the robot captcha.
+      <li> The "[/help/robot-exception|robot-exception]" setting now
+           also exempts tarball, ZIP, and SQL-archive downloads from the
+           "zipX" restriction, as documented.  Previously it applied
+           only if the page name itself was on the robot-restrict list.
       <li> New "[/help/robot-restrict-load|robot-restrict-load]" setting:
            above that load average, robot-restrict behaves as if it
            were "*".

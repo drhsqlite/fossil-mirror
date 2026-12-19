@@ -200,6 +200,12 @@ Some path elements have special meanings:
              check-in are allowed.  This allow check-ins tagged with
              "release" or "allow-robots" (for example) to be downloaded
              without restriction.
+     <li><p> If the request URI matches the
+             [/help/robot-exception|robot-exception] setting
+             (see below), the download is allowed.  This permits,
+             for example, downloads by tag names like "version-1.2.3"
+             which are not leaves and might not have a tag matching
+             robot-zip-tag.
      </ol>
      The "zipX" restriction is not in the default robot-restrict setting.
      This is something you might want to add, depending on your needs.
