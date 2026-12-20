@@ -367,6 +367,25 @@ cannot, the budgets have no effect.  Only reads of that database
 happen while a page is being generated; its one write per request
 happens after the reply has been sent.
 
+Several repositories on one server can share a single budget database.
+A crawler which spreads its requests across many repositories is then
+charged for all of them together, and robot-budget-all limits the
+whole server rather than each repository.  Name the database with a
+"budget-db: FILENAME" line in the CGI script, which covers every
+repository the script serves, or with the --budget-db option of
+"[/help/server|fossil server]" or "[/help/http|fossil http]".  The
+[/help/robot-budget-db|robot-budget-db] setting, which only Setup
+users can change, overrides both for one repository; a relative name
+there is relative to the repository's directory.  When the server
+runs in a chroot jail, the name must be valid inside the jail.
+
+The web server must be able to write the shared database and create
+its "-wal" and "-shm" files.  Each request is charged against the
+budget values of the repository which served it, so repositories which
+share a database should normally use the same values.  The
+[/robot_budget|/robot_budget] page of each of them lists the clients
+of all of them.
+
 The [/robot_budget] page shows which networks and addresses have been
 charged recently, how much CPU time they used, and which are over their
 budget.  Use it to choose budgets.  Reasonable starting points for

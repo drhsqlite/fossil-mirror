@@ -901,7 +901,9 @@ int robot_restrict_zip(int rid){
 ** Each request from a client which is not logged in is charged with
 ** the CPU time it used, after the reply has been sent, in a database
 ** separate from the repository, named like the repository but with a
-** ".budget" suffix in place of ".fossil".  Clients which exceed
+** ".budget" suffix in place of ".fossil", unless robot_budget_dbname()
+** finds the name of a database shared by several repositories.
+** Clients which exceed
 ** their budget are made to pass the captcha on every page, or, if
 ** they have already passed it, refused with a "429 Too Many Requests"
 ** reply.
@@ -1012,17 +1014,59 @@ static struct RobotBudget {
   double rProven;      /* robot-budget-proven */
   double rProvenAll;   /* robot-budget-proven-all */
   int bRefused;        /* This request was refused by robot_budget_refuse() */
+  int bShared;         /* The database was named by setting or option */
   double tfree[2];     /* Cached results of robot_budget_tfree() */
   int bHaveTfree[2];   /* True if tfree[] is valid */
 } budget;
 
 /*
+** SETTING: robot-budget-db               width=40 sensitive
+**
+** The name of the SQLite database in which the robot CPU budgets are
+** kept.  Several repositories which name the same database share
+** their budgets: a client's use of all of them is charged together,
+** and the robot-budget-all budget applies to the whole server.  A
+** relative name is relative to the directory of the repository.  The
+** web server must be able to create and write the database, and its
+** "-wal" and "-shm" files, in that directory.  The repositories should
+** use the same budget settings, since each request is charged against
+** the budgets of the repository which served it.
+**
+** If this is empty, the database is named by the "budget-db:" line of
+** the CGI script or the --budget-db option of the "fossil server" or
+** "fossil http" command which serves the repository.  If there is
+** neither, it is a file next to the repository with the same name and
+** a ".budget" suffix in place of ".fossil".
+*/
+
+/*
 ** Return the name of the budget database, in memory obtained from
-** fossil_malloc(), or NULL if there is no repository.
+** fossil_malloc(), or NULL if there is no repository.  See the
+** robot-budget-db setting for how the name is chosen.
 */
 static char *robot_budget_dbname(void){
   int i, n;
+  char *zDb;
   if( g.zRepositoryName==0 ) return 0;
+  zDb = db_get("robot-budget-db", 0);
+  if( zDb && zDb[0] ){
+    char *zDir;
+    budget.bShared = 1;
+    if( file_is_absolute_path(zDb) ) return zDb;
+    zDir = file_dirname(g.zRepositoryName);
+    if( zDir ){
+      char *z = mprintf("%s/%s", zDir, zDb);
+      fossil_free(zDir);
+      fossil_free(zDb);
+      return z;
+    }
+    return zDb;
+  }
+  fossil_free(zDb);
+  if( g.zBudgetDb && g.zBudgetDb[0] ){
+    budget.bShared = 1;
+    return fossil_strdup(g.zBudgetDb);
+  }
   n = (int)strlen(g.zRepositoryName);
   for(i=n-1; i>=0; i--){
     if( g.zRepositoryName[i]=='/' ){ i = n; break; }
@@ -1444,6 +1488,10 @@ void robot_budget_page(void){
   @ Burst: %d((int)ROBOT_BUDGET_BURST)
   @ seconds.  <a href="%R/setup_robot">Change</a><br>
   @ Database: %h(zName ? zName : "(none)")</p>
+  if( zName && budget.bShared ){
+    @ <p>This database may be shared with other repositories, whose
+    @ clients are listed here too.</p>
+  }
   fossil_free(zName);
   db = robot_budget_open(0);
   if( db==0 ){

@@ -47,6 +47,10 @@
            "[/help/robot-budget-proven-all|robot-budget-proven-all]",
            a combined CPU budget for all clients which have passed the
            captcha.
+      <li> The robot CPU budget database can be shared by several
+           repositories, named by a "budget-db:" line in a CGI script,
+           the --budget-db option of "fossil server" and "fossil http",
+           or the "[/help/robot-budget-db|robot-budget-db]" setting.
       <li> New CPU budgets for clients which are not logged in:
            "[/help/robot-budget-ip|robot-budget-ip]",
            "[/help/robot-budget-all|robot-budget-all]", and

@@ -425,6 +425,9 @@ static void win32_http_request(void *pAppData){
   if( g.zErrlog && g.zErrlog[0] ){
     fprintf(aux,"--errorlog %s\n", g.zErrlog);
   }
+  if( g.zBudgetDb && g.zBudgetDb[0] ){
+    fprintf(aux,"--budget-db %s\n", g.zBudgetDb);
+  }
   if( (p->flags & HTTP_SERVER_HAD_CHECKOUT)==0 ){
     fprintf(aux,"%s",g.zRepositoryName);
   }

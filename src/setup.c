@@ -551,7 +551,8 @@ void setup_robots(void){
   @ 6 CPU-seconds per minute.  Requests from clients which are not
   @ logged in are charged with the CPU time they use, in a database
   @ next to the repository with a ".budget" suffix, which the web
-  @ server must be able to create.  Set a budget to 0 to disable it.
+  @ server must be able to create, unless another database is named
+  @ below.  Set a budget to 0 to disable it.
   @ <a href="%R/robot_budget">Current usage</a>.
   @ <ul>
   @ <li>All clients which have not passed the captcha, together.
@@ -580,6 +581,15 @@ void setup_robots(void){
   @     <br>
   entry_attribute("", 11, "robot-budget-proven-all", "rbbprva", "0", 0);
   @ </ul>
+  @ <p><b>Budget database</b><br>
+  @ An SQLite database for the budgets, which several repositories may
+  @ share so that a client's use of all of them is charged together.
+  @ A relative name is relative to the repository's directory.  Leave
+  @ empty to use the "budget-db:" line of the CGI script or the
+  @ --budget-db option of the server, or else a file next to the
+  @ repository.
+  @ (Property: <a href="%R/help/robot-budget-db">robot-budget-db</a>)<br>
+  entry_attribute("", 40, "robot-budget-db", "rbbdb", "", 0);
 
   @ <p><b>Exception #1</b><br>
   @ If "zipX" appears in the robot-restrict list above, then tarballs,

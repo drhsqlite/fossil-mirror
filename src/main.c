@@ -229,6 +229,7 @@ struct Global {
   const char *zLogin;     /* Login name.  NULL or "" if not logged in. */
   const char *zCkoutAlias;   /* doc/ uses this branch as an alias for "ckout" */
   const char *zMainMenuFile; /* --mainmenu FILE from server/ui/cgi */
+  const char *zBudgetDb;     /* --budget-db FILE from server/ui/http/cgi */
   const char *zSSLIdentity;  /* Value of --ssl-identity option, filename of
                              ** SSL client identity */
   const char *zCgiFile;      /* Name of the CGI file */
@@ -2466,6 +2467,12 @@ static void redirect_web_page(int nRedirect, char **azRedirect){
 **                             files. See the help text for the --jsmode
 **                             flag of the http command.
 **
+**    budget-db: FILE          Keep the robot CPU budgets of every repository
+**                             served by this script in the SQLite database
+**                             FILE, so that they are shared.  The
+**                             robot-budget-db setting of a repository
+**                             overrides this.
+**
 **    mainmenu: FILE           Override the mainmenu config setting with the
 **                             contents of the given file.
 **
@@ -2688,6 +2695,17 @@ void cmd_cgi(void){
       blob_reset(&value);
       continue;
     }
+    if( blob_eq(&key, "budget-db:") && blob_token(&line, &value) ){
+      /* budget-db: FILENAME
+      **
+      ** Keep the robot CPU budgets in FILENAME, an SQLite database
+      ** which may be shared by several repositories, unless the
+      ** repository's robot-budget-db setting names another.
+      */
+      g.zBudgetDb = fossil_strdup(blob_str(&value));
+      blob_reset(&value);
+      continue;
+    }
     if( blob_eq(&key, "mainmenu:") && blob_token(&line, &value) ){
       /* mainmenu: FILENAME
       **
@@ -2892,6 +2910,9 @@ static void decode_ssl_options(void){
 ** Options:
 **   --acme              Deliver files from the ".well-known" subdirectory
 **   --baseurl URL       Base URL (useful with reverse proxies)
+**   --budget-db FILE    Keep robot CPU budgets in the SQLite database FILE,
+**                       which several repositories may share.  See the
+**                       robot-budget-db setting.
 **   --cert FILE         Use TLS (HTTPS) encryption with the certificate (the
 **                       fullchain.pem) taken from FILE.
 **   --chroot DIR        Use directory for chroot instead of repository path.
@@ -3027,6 +3048,7 @@ void cmd_http(void){
   }
   zHost = find_option("host", 0, 1);
   if( zHost ) cgi_replace_parameter("HTTP_HOST",zHost);
+  g.zBudgetDb = find_option("budget-db",0,1);
   g.zMainMenuFile = find_option("mainmenu",0,1);
   if( g.zMainMenuFile!=0 && file_size(g.zMainMenuFile,ExtFILE)<0 ){
     fossil_fatal("Cannot read --mainmenu file %s", g.zMainMenuFile);
@@ -3274,6 +3296,9 @@ void fossil_set_timeout(int N){
 ** Options:
 **   --acme              Deliver files from the ".well-known" subdirectory
 **   --baseurl URL       Use URL as the base (useful for reverse proxies)
+**   --budget-db FILE    Keep robot CPU budgets in the SQLite database FILE,
+**                       which several repositories may share.  See the
+**                       robot-budget-db setting.
 **   --cert FILE         Use TLS (HTTPS) encryption with the certificate (the
 **                       fullchain.pem) taken from FILE.
 **   --chroot DIR        Use directory for chroot instead of repository path
@@ -3442,6 +3467,7 @@ void cmd_webserver(void){
     flags |= HTTP_SERVER_LOCALHOST;
   }
   g.zCkoutAlias = find_option("ckout-alias",0,1);
+  g.zBudgetDb = find_option("budget-db",0,1);
   g.zMainMenuFile = find_option("mainmenu",0,1);
   if( g.zMainMenuFile!=0 && file_size(g.zMainMenuFile,ExtFILE)<0 ){
     fossil_fatal("Cannot read --mainmenu file %s", g.zMainMenuFile);
