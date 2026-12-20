@@ -1,5 +1,5 @@
-C Add\sthe\s'robot-budget-db'\srepo\ssetting,\sas\s[forum:2cad7a00c6a0ca2b|suggested\sin\sthe\sforum].\sThe\sbudget\sdb\smay\sbe\sshared\sacross\srepos\sand\sprovided\sas\sa\srepo\ssetting,\sa\sCGI\swrapper\sscript\ssetting,\sor\sthe\s(server/http\s--budget-db\sFILE)\sflag.
-D 2026-12-20T19:26:21.021
+C Efficiency:\savoid\san\sunnecessary\sfork()\sfor\snon-same-origin\srequests.\sAvoid\sa\sduplicate\ssqlite3_open()\sresp.\sread\sof\sthe\sdb\sschema\sby\sdelaying\swhen\sthe\sschema\sis\svalidated.
+D 2026-12-20T21:30:53.721
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -395,7 +395,7 @@ F src/alerts/plunk.wav 8c78b234304a265bc4948e3c923593f1b3194f4ff998babeeb743ecc3
 F src/allrepo.c f2250f3fd1fd4c69aa8816885d47da5110cb7936adf66eae1df83e6c46f9c0a6
 F src/attach.c 8649ce21f5cd040438bfe1b81d722f6a3e7bdba793af3cd332bd8a094b0b2f3b
 F src/backlink.c df29056b3234d39ad47051ba8da1ecf3cc155adbc20cf9218dd3ef20fe20c174
-F src/backoffice.c b7b9c26549593245206fceaac5f044a21da623271886230cf0c912202c65f22f
+F src/backoffice.c 22a08c67dd8ac11fe67514820accbfdf2fd222ce70c3f13adf9f922f8c207bd0
 F src/bag.c 4e12068e095a8ce749c62ce89414a29fcacbf962453f76ccda8db9b5928ab281
 F src/bisect.c 8a3df0598feb500028ab44923cffb29c8cfad6d85f96a10f0585fa7552e629bc
 F src/blob.c 0db6072f88b07c68e6e33320575717770ddfa995ec447f0ced0bd3aff49be930
@@ -421,7 +421,7 @@ F src/content.c 4f008d60bcb27eb48987c8417940dd282048c3c9dda46f98fa45faf772da6d4a
 F src/cookies.c 4df0b9c2007f72c15774d06c65b655abc6c67aba9095c67985a8d277211a47e0
 F src/copybtn.js b56a60f4d8b40667effb40839d88c406146a666f1c0ff62148fd6c847d9c8019
 F src/cygsup.h 70accd0c38dce40aa828cb321dffdde1f49f4e8c
-F src/db.c 69f1c61223c8f04277f1430fcd20ac0623b882692865745c8439fefee949b948
+F src/db.c 0d90ab7cb115e505c7228a13e4c042ba826db62a09ceb32783cdeb499c92b9d5
 F src/default.css 368914629b6b092fbe46db6d73c8221f0fc96541d241d1c31f5d3103e658e1c3
 F src/delta.c cf89b017ccd931da9541746ca5fbc54ac6084d72f6020412c7f7eb7478090eb2
 F src/deltacmd.c c1ef737a015f3404d82049002d88df25f4a0cb242ff0ab85b933c1bd85c5b367
@@ -1056,8 +1056,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P e588c991afb0c43d88bee75d4aa8cad5268863b2f7e78ae0a0dc1224b63f31b5
-R 26b92b8c99502e0ed8b422a1842d264e
+P 054d6423fadc31b3d2cfa3bd1b549c68ac3cda0737663bb113befbc6204a3a1f
+R 9b054470fd07db56cf2f3e7417159bf4
 U stephan
-Z a7a9fe6fb0111d1d34a37bf8a96c1932
+Z 4ea7694e7cc2f533bc25178652bb5ddd
 # Remove this line to create a well-formed Fossil manifest.
