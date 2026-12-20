@@ -1,5 +1,5 @@
-C merge\strunk\sinto\sunicode-case-folding-probe
-D 2026-12-20T09:12:58.466
+C Add\swww/filenames.md\s,\sa\spolicy\sdocument\sexplaining\show\sFossil\scurrently\nhandles\sthe\sdifference\sbetween\sfile\snames\sthat\sare\sheld\sin\sthe\sDAG\sand\s\nfile\snames\sthat\scan\sbe\srepresented\son\sthe\sfilesystem\sin\suse.\sFossil\sis\snot\nyet\sconsistent\sor\scomplete\sin\sits\scoverage,\sand\swe\shave\sdecided\sthat\s2.29\nwill\snot\ssupport\snon-ASCII\scase\sfolding,\sbut\sat\sleast\snow\sbehaviour\sis\ndocumented.
+D 2026-12-20T15:12:06.147
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -912,6 +912,7 @@ F www/faq.tcl 67d1413f63a45d68c2ae409d0d7676ce926ddea6d61c5b3eeaa0e81c2a979ec8 x
 F www/faq.wiki f298490c861b6f2d7cc39b376d0925aad0692312f78df495df7ee6157b7a7cb6
 F www/fileedit-page.md 05b5429894d86d052d647ee354d94a7b18f66e701c23a94040b2517328431260
 F www/fileformat.wiki 464b9d51ae614a4dcfdda2758f39b0da331bdde5e953370673fc74a91df24c11
+F www/filenames.md bda69df6290eb586cb7143bba20fd7d56489105b6b9c5bccb527196608b642fe
 F www/fiveminutes.wiki fec4d042fa75e694bf207729b53401582e7bcc48892ac1ec8e798df1236d169d
 F www/fixing-fossil-exports-to-git.md a3e41d05feedd92ee12954cfd45cc4d69202ea0e99bbe1d82fb7eae5e3c87f03
 F www/forum.wiki e0fe545843331ba66f9ec0edd7291b849a60ecd8ad546b8768b45e30cc7ab0d3
@@ -1053,8 +1054,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b7b8b88cf43df2b8af2c3b3b4a8b1245e4d403418b156d98e4d35e68a02efc91 ce9957f3e5a7a6f63c07a12f66ce953f248641e975eda5af90f63b63cabbe195
-R 22717ccc94a9512b56df3930d93f9f91
+P 3f273d48a02d718a6d5356755ccc91735673c0b1036c6bef772bd26154df6a1e
+R 8f93ffb4c6e1b68d3d26fdf4cbe53627
 U danshearer
-Z 540cd125c022c91a8febc35b0e79be32
+Z 8f9fcd3a203278a004e2448c4f8cba0d
 # Remove this line to create a well-formed Fossil manifest.
