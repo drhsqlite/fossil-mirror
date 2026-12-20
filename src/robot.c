@@ -68,10 +68,26 @@ static struct RobotCache {
 ** The amount of work, in bits, which the robot captcha asks of the
 ** web browser.  Each additional bit doubles the work.  The default,
 ** 18, takes a fraction of a second on a desktop computer and perhaps
-** a second on a phone.  The captcha asks for four more bits while the
-** load average is above [[robot-restrict-load]] or while clients
-** which might be robots are over their [[robot-budget-all]] or
-** [[robot-budget-ip]] budget.  The maximum is 32.
+** a second on a phone.  The captcha asks for [[robot-captcha-escalation]]
+** more bits while the load average is above [[robot-restrict-load]] or
+** while clients which might be robots are over their
+** [[robot-budget-all]] or [[robot-budget-ip]] budget.  The maximum is 32.
+**
+** The work varies from one solution to the next: about one in twenty
+** takes three times the average.  On a site which crawlers visit
+** constantly, the budgets are likely to be exceeded most of the time,
+** so choose this value for what people will see with the escalation
+** added.
+*/
+/*
+** SETTING: robot-captcha-escalation    width=10 default=2
+**
+** The number of bits added to [[robot-captcha-difficulty]] while robot
+** defenses are escalated: while the load average is above
+** [[robot-restrict-load]] or clients which might be robots are over
+** their [[robot-budget-all]] or [[robot-budget-ip]] budget.  Each bit
+** doubles the work, so 2 means four times the work and 4 means sixteen
+** times.  0 disables the escalation.
 */
 /*
 ** SETTING: robot-cookie-lifespan       width=10 default=240
@@ -233,7 +249,7 @@ static int robot_difficulty(void){
   if( robot_load_is_high()
    || (robot_budget_enabled() && robot_budget_exceeded(0))
   ){
-    d += 4;
+    d += db_get_int("robot-captcha-escalation", 2);
   }
   if( d<0 ) d = 0;
   if( d>32 ) d = 32;
@@ -913,6 +929,9 @@ int robot_restrict_zip(int rid){
 **    "p:ADDRESS"   Clients from IP address ADDRESS which have passed
 **                  the captcha.  The budget is robot-budget-proven.
 **
+**    "p*"          All clients which have passed the captcha,
+**                  collectively.  The budget is robot-budget-proven-all.
+**
 ** Logged-in users, including "anonymous", clients with an access
 ** token, requests which match robot-exception, and sync and clone
 ** requests are not charged.
@@ -957,6 +976,19 @@ int robot_restrict_zip(int rid){
 */
 
 /*
+** SETTING: robot-budget-proven-all      width=10 default=0
+**
+** The share of one CPU core which all clients that are not logged in,
+** but have passed the robot captcha, may use together.  When they
+** exceed it, all of them are refused with "429 Too Many Requests"
+** until their use drops.  Crawlers which solve the captcha from many
+** IP addresses each get a separate [[robot-budget-proven]] budget,
+** and this is the limit on their sum.  Logged-in users, including
+** "anonymous", are not affected, so people who are refused can still
+** log in.  "0" disables this budget.  See also [[robot-budget-all]].
+*/
+
+/*
 ** How many seconds of use at the budgeted rate a key may run ahead.
 */
 #ifndef ROBOT_BUDGET_BURST
@@ -978,6 +1010,8 @@ static struct RobotBudget {
   double rAll;         /* robot-budget-all */
   double rIp;          /* robot-budget-ip */
   double rProven;      /* robot-budget-proven */
+  double rProvenAll;   /* robot-budget-proven-all */
+  int bRefused;        /* This request was refused by robot_budget_refuse() */
   double tfree[2];     /* Cached results of robot_budget_tfree() */
   int bHaveTfree[2];   /* True if tfree[] is valid */
 } budget;
@@ -1008,7 +1042,10 @@ static int robot_budget_enabled(void){
       budget.rAll = atof(db_get("robot-budget-all","0"));
       budget.rIp = atof(db_get("robot-budget-ip","0"));
       budget.rProven = atof(db_get("robot-budget-proven","0"));
-      if( budget.rAll>0.0 || budget.rIp>0.0 || budget.rProven>0.0 ){
+      budget.rProvenAll = atof(db_get("robot-budget-proven-all","0"));
+      if( budget.rAll>0.0 || budget.rIp>0.0 || budget.rProven>0.0
+       || budget.rProvenAll>0.0
+      ){
         budget.eState = 2;
       }
     }
@@ -1144,6 +1181,9 @@ static double robot_budget_tfree(int bProven){
       char *zKey = mprintf("p:%s", zIp);
       sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
     }
+    if( budget.rProvenAll>0.0 ){
+      sqlite3_bind_text(pStmt, 2, "p*", -1, SQLITE_STATIC);
+    }
   }else{
     if( budget.rAll>0.0 ){
       sqlite3_bind_text(pStmt, 1, "*", -1, SQLITE_STATIC);
@@ -1196,6 +1236,7 @@ void robot_budget_refuse(void){
   double rWait = robot_budget_tfree(1) - robot_budget_now()
                     - ROBOT_BUDGET_BURST;
   int nWait = rWait<1.0 ? 1 : (int)rWait + 1;
+  budget.bRefused = 1;
   cgi_reset_content();
   cgi_set_content_type("text/html");
   @ <!DOCTYPE html>
@@ -1207,6 +1248,8 @@ void robot_budget_refuse(void){
   @ </head><body>
   @ <h1>%h(db_get("project-name","Fossil"))</h1>
   @ <h2>Too many requests.  Please try again in %d(nWait) seconds.</h2>
+  @ <p>Or <a href="%R/login">log in</a>, as "anonymous" if you have no
+  @ account, which is not subject to this limit.</p>
   if( g.perm.Clone ){
     @ <p>This is a <a href="https://fossil-scm.org">Fossil</a> repository.
     @ To work with all of it, clone it with
@@ -1287,7 +1330,9 @@ static void robot_budget_charge_inner(void){
     eClass = UNPROVEN;
   }
   if( eClass==SKIP ) return;
-  if( eClass==PROVEN && budget.rProven<=0.0 ) return;
+  if( eClass==PROVEN && budget.rProven<=0.0 && budget.rProvenAll<=0.0 ){
+    return;
+  }
   if( eClass==UNPROVEN && budget.rAll<=0.0 && budget.rIp<=0.0 ) return;
 
   db = robot_budget_open(1);
@@ -1310,10 +1355,22 @@ static void robot_budget_charge_inner(void){
   sqlite3_bind_int64(pStmt, 5, (sqlite3_int64)(iUser + iKernel));
   sqlite3_exec(db, "BEGIN IMMEDIATE", 0, 0, 0);
   if( eClass==PROVEN ){
-    zKey = mprintf("p:%s", zIp);
-    sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
-    sqlite3_bind_double(pStmt, 4, budget.rProven);
-    sqlite3_step(pStmt);
+    if( budget.rProvenAll>0.0 && !budget.bRefused ){
+      /* Refusals are not charged to the shared budget.  Otherwise
+      ** clients that keep retrying would keep it exhausted, refusing
+      ** everyone indefinitely, instead of limiting what is served.
+      ** They are still charged to their own address, below. */
+      sqlite3_bind_text(pStmt, 1, "p*", -1, SQLITE_STATIC);
+      sqlite3_bind_double(pStmt, 4, budget.rProvenAll);
+      sqlite3_step(pStmt);
+      sqlite3_reset(pStmt);
+    }
+    if( budget.rProven>0.0 ){
+      zKey = mprintf("p:%s", zIp);
+      sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+      sqlite3_bind_double(pStmt, 4, budget.rProven);
+      sqlite3_step(pStmt);
+    }
   }else{
     if( budget.rAll>0.0 ){
       sqlite3_bind_text(pStmt, 1, "*", -1, SQLITE_STATIC);
@@ -1383,7 +1440,8 @@ void robot_budget_page(void){
   zName = robot_budget_dbname();
   @ <p>Budgets, as shares of one CPU core:
   @ all=%g(budget.rAll), per-network=%g(budget.rIp),
-  @ proven=%g(budget.rProven).  Burst: %d((int)ROBOT_BUDGET_BURST)
+  @ proven=%g(budget.rProven), proven-all=%g(budget.rProvenAll).
+  @ Burst: %d((int)ROBOT_BUDGET_BURST)
   @ seconds.  <a href="%R/setup_robot">Change</a><br>
   @ Database: %h(zName ? zName : "(none)")</p>
   fossil_free(zName);

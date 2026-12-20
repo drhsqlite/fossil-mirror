@@ -297,10 +297,22 @@ a client that has passed the captcha may then use.
 The amount of work is set by
 [/help/robot-captcha-difficulty|robot-captcha-difficulty], in bits:
 each additional bit doubles it.  The default is 18.  The captcha asks
-for 4 more bits while the load average is above
+for [/help/robot-captcha-escalation|robot-captcha-escalation] more
+bits, 2 by default, while the load average is above
 [/help/robot-restrict-load|robot-restrict-load] or while the clients
 which have not passed the captcha are over their
 [#budgets|CPU budget].
+
+On average the browser needs 2<sup>bits</sup> attempts, and the time
+varies a lot: about one solution in twenty takes three times the
+average.  A desktop computer manages roughly a million attempts per
+second, and a phone perhaps a quarter of that, so 18 bits take a
+fraction of a second on a desktop and about a second on a phone,
+while 22 bits take several seconds on a desktop and longer on a phone.
+On a site which crawlers visit constantly, the budgets will be exceeded
+most of the time, so choose the difficulty for what people will see
+with the escalation added.  Even 16 bits make a crawler do about a
+million SHA1 computations for each network it uses.
 
 The captcha requires Javascript.  Visitors without it can log in,
 as "anonymous" if they have no account, instead.
@@ -329,6 +341,17 @@ which use more than their share are restricted:
      address.  An address over its budget is refused with
      "429 Too Many Requests" until it slows down.
 
+  *  [/help/robot-budget-proven-all|robot-budget-proven-all] applies
+     to all clients which have passed the captcha but are not logged
+     in, together.  When they are over it, all of them are refused with
+     "429 Too Many Requests" until their use drops.  Crawlers that solve
+     the captcha from many addresses each get their own
+     robot-budget-proven budget, so this is the limit on their total.
+     Logged-in users, including "anonymous", are not affected.  Refused
+     requests are not charged to this budget, so it limits how much is
+     served rather than shutting everyone out while crawlers keep
+     retrying.
+
 Each budget is a share of one CPU core: 0.1 means an average of 6
 CPU-seconds per minute, with bursts of up to one minute's worth.  All
 are 0, meaning disabled, by default.  Users who are logged in, even as
@@ -347,11 +370,25 @@ happens after the reply has been sent.
 The [/robot_budget] page shows which networks and addresses have been
 charged recently, how much CPU time they used, and which are over their
 budget.  Use it to choose budgets.  Reasonable starting points for
-a small server are 0.05 for robot-budget-ip, 0.3 for robot-budget-all,
-and 0.1 for robot-budget-proven.  Remember that showing the captcha
-costs CPU time too: if robot-budget-all is less than what serving
-captchas to the usual unproven traffic costs, the captcha will be
-required all the time.
+a server with one CPU core are below.  On a server with more cores,
+multiply the two load averages and the two combined budgets,
+robot-budget-all and robot-budget-proven-all, by the number of cores.
+
+  *  [/help/robot-restrict-load|robot-restrict-load]: 0.6
+  *  [/help/max-loadavg|max-loadavg]: 1.5
+  *  robot-budget-all: 0.1
+  *  robot-budget-ip: 0.03
+  *  robot-budget-proven: 0.05
+  *  robot-budget-proven-all: 0.2
+  *  [/help/robot-captcha-difficulty|robot-captcha-difficulty]: 16 to
+     18, with the default escalation of 2
+
+Then watch the load average: if it rarely reaches robot-restrict-load,
+the budgets are generous enough.  Remember that showing the captcha
+costs CPU time too, as much as an inexpensive page: once robot-budget-all
+is exceeded, each request from a client which has not passed the
+captcha still costs one captcha page.  That budget decides when the
+defenses escalate; it cannot make such requests cheaper than that.
 
 <h2>The Ongoing Struggle</h2>
 

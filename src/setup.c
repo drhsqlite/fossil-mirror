@@ -527,11 +527,19 @@ void setup_robots(void){
 
   @ <p><b>Captcha difficulty</b><br>
   @ The work which the robot captcha asks of the web browser, in bits.
-  @ Each additional bit doubles it.  4 bits are added while the load is
-  @ high or the budgets below are exceeded.
+  @ Each additional bit doubles it.  On average, 16 bits take well under a
+  @ second on a desktop computer, 18 bits about a quarter of a second, and
+  @ 22 bits several seconds, and phones are several times slower.
   @ (Property: <a href="%R/help/robot-captcha-difficulty">\
   @ robot-captcha-difficulty</a>)<br>
   entry_attribute("", 11, "robot-captcha-difficulty", "rbcdiff", "18", 0);
+  @ <p><b>Captcha escalation</b><br>
+  @ Bits added to the captcha difficulty while the load is above the
+  @ limit above or the budgets below are exceeded.  On a site which is
+  @ crawled constantly, expect this to apply most of the time.
+  @ (Property: <a href="%R/help/robot-captcha-escalation">\
+  @ robot-captcha-escalation</a>)<br>
+  entry_attribute("", 11, "robot-captcha-escalation", "rbcesc", "2", 0);
   @ <p><b>Captcha lifespan</b><br>
   @ The number of minutes for which passing the captcha remains valid.
   @ (Property: <a href="%R/help/robot-cookie-lifespan">\
@@ -564,6 +572,13 @@ void setup_robots(void){
   @     <a href="%R/help/robot-budget-proven">robot-budget-proven</a>)
   @     <br>
   entry_attribute("", 11, "robot-budget-proven", "rbbprv", "0", 0);
+  @ <li>All clients which have passed the captcha, together.  When they
+  @     exceed it, all of them are refused with "429 Too Many Requests"
+  @     until their use drops.  Logged-in users are not affected.
+  @     (Property:
+  @     <a href="%R/help/robot-budget-proven-all">robot-budget-proven-all</a>)
+  @     <br>
+  entry_attribute("", 11, "robot-budget-proven-all", "rbbprva", "0", 0);
   @ </ul>
 
   @ <p><b>Exception #1</b><br>

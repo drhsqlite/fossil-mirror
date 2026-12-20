@@ -41,6 +41,12 @@
            it lasts "[/help/robot-cookie-lifespan|robot-cookie-lifespan]"
            minutes, 4 hours by default, instead of 15.  The captcha page no
            longer loads the skin or stylesheet.
+      <li> New "[/help/robot-captcha-escalation|robot-captcha-escalation]"
+           setting for the bits added to the captcha difficulty when
+           defenses are escalated, and
+           "[/help/robot-budget-proven-all|robot-budget-proven-all]",
+           a combined CPU budget for all clients which have passed the
+           captcha.
       <li> New CPU budgets for clients which are not logged in:
            "[/help/robot-budget-ip|robot-budget-ip]",
            "[/help/robot-budget-all|robot-budget-all]", and
