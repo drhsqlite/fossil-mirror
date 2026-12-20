@@ -355,11 +355,14 @@ void checkout_cmd(void){
   vfile_check_case_collisions(
     "SELECT pathname FROM vfile WHERE vid=%d AND NOT deleted", vid);
   if( !keepFlag ){
+    vfile_probe_names(
+      "SELECT pathname FROM vfile WHERE vid=%d AND NOT deleted", vid);
     uncheckout(prior);
   }
   db_multi_exec("DELETE FROM vfile WHERE vid!=%d", vid);
   if( !keepFlag ){
     vfile_to_disk(vid, 0, !g.fQuiet, promptFlag);
+    vfile_check_names_on_disk(vid);
   }
   checkout_set_all_exe(vid);
   ensure_empty_dirs_created(0);

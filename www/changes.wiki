@@ -77,7 +77,11 @@
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
-       in ASCII A-Z case. Unicode filenames still collide.
+       in ASCII A-Z case. Before open, update, or merge writes files,
+       Fossil asks the file system whether any two names would be one
+       file, and refuses if they would. This covers Unicode letter case
+       and normalization, and names that Windows treats as the same.
+       See [./filenames.md|File Names].
   <li> Sync and network:<ol type="a">
       <li> Sync errors produce a warning at the end of the operation, and
            failed pull, push, and sync commands exit with a non-zero status.

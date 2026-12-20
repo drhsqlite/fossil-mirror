@@ -266,6 +266,12 @@ void update_cmd(void){
     "SELECT pathname FROM vfile WHERE vid=%d"
     " UNION SELECT pathname FROM vfile"
     "  WHERE vid=%d AND rid=0 AND NOT deleted", tid, vid);
+  if( !dryRunFlag ){
+    vfile_probe_names(
+      "SELECT pathname FROM vfile WHERE vid=%d"
+      " UNION SELECT pathname FROM vfile"
+      "  WHERE vid=%d AND rid=0 AND NOT deleted", tid, vid);
+  }
 
   /*
   ** The record.fn field is used to match files against each other.  The
@@ -731,6 +737,7 @@ void update_cmd(void){
     if( g.argc<=3 ){
       /* All files updated.  Shift the current check-out to the target. */
       db_multi_exec("DELETE FROM vfile WHERE vid!=%d", tid);
+      vfile_check_names_on_disk(tid);
       checkout_set_all_exe(tid);
       db_set_checkout(tid, 1);
     }else{
