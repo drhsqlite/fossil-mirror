@@ -310,16 +310,20 @@ void vfile_warn_case_collisions(int vid){
 /*
 ** Return true if the file system holding directory zDir treats two
 ** spellings of a name as one file: names that differ in ASCII letter
-** case, in non-ASCII letter case ("\u00e4" and "\u00c4"), or in Unicode
-** normalization ("\u00e9" and "e\u0301").  Each first spelling is created
-** as an empty file in zDir and removed again.  Return true also if a
-** test file cannot be created, so that the caller runs the full probe.
+** case, in non-ASCII letter case ("\u00e4" and "\u00c4"), in Unicode
+** normalization ("\u00e9" and "e\u0301"), in a dot at the end, or in ":"
+** and the private-use character that fossil_utf8_to_path() writes for
+** ":" on Windows.  Each first spelling is created as an empty file in
+** zDir and removed again.  Return true also if a test file cannot be
+** created, so that the caller runs the full probe.
 */
 static int vfile_dir_folds_names(const char *zDir){
   static const char *const azPair[] = {
     "case-test-a",            "CASE-TEST-A",
     "case-test-\xc3\xa4",     "case-test-\xc3\x84",
     "norm-test-\xc3\xa9",     "norm-test-e\xcc\x81",
+    "dot-test-a.",            "dot-test-a",
+    "map-test-:",             "map-test-\xef\x80\xba",
   };
   int i;
   int folds = 0;
@@ -348,21 +352,23 @@ static int vfile_dir_folds_names(const char *zDir){
 **
 ** Fossil folds only the letters A to Z (filename_collation()), and a
 ** case-insensitive file system folds other letters, and may normalize
-** Unicode, by an unknown algorithm.  Any name that has a non-ASCII
-** character, or that differs from another name only in letter case, is
-** created as an empty file in a temporary directory beneath the
-** check-out root, which is on the same file system.  A name that
-** already exists there when its turn comes is the same file, to this
-** file system, as a name created before it, so that writing both would
-** make one file overwrite the other.  The probe directory is removed
-** afterwards.
+** Unicode, by an unknown algorithm.  Windows ignores a dot or space at
+** the end of a pathname element.  On Windows, fossil_utf8_to_path()
+** writes a control character or one of "*:<>?| as a private-use
+** character, so that "a:b" and "a\uf03ab" are one file.
+**
+** A name is at risk if it has a non-ASCII character, a control
+** character or one of "*:<>?|, if it differs from another name only in
+** letter case, or if it has a dot or space at the end of a pathname
+** element or differs from such a name only in letter case, dots and
+** spaces.  Each name at risk is created as an empty file in a temporary
+** directory beneath the check-out root, which is on the same file
+** system.  A name that already exists there when its turn comes is the
+** same file, to this file system, as a name created before it, so that
+** writing both would make one file overwrite the other.  The probe
+** directory is removed afterwards.
 ** On a file system that keeps every spelling distinct, according to
 ** vfile_dir_folds_names(), the names are not tested.
-**
-** Only collisions from letter case and Unicode normalization are found.
-** Names in plain ASCII that differ only in letter case are tested, but
-** other rules a file system may apply to ASCII names, such as Windows
-** ignoring a trailing dot or space, are not.
 */
 void vfile_probe_names(const char *zFormat, ...){
   Stmt q;
@@ -381,9 +387,15 @@ void vfile_probe_names(const char *zFormat, ...){
     "INSERT OR IGNORE INTO probeset %s;"
     "DELETE FROM probeset"
     " WHERE pathname NOT GLOB '*[^ -~]*'"
+    "   AND pathname NOT GLOB '*[\"*:<>?|]*'"
     "   AND unicode_casefold(pathname) NOT IN"
     "      (SELECT unicode_casefold(pathname) FROM probeset"
-    "        GROUP BY 1 HAVING count(*)>1);",
+    "        GROUP BY 1 HAVING count(*)>1)"
+    "   AND replace(replace(unicode_casefold(pathname),'.',''),' ','')"
+    "       NOT IN"
+    "      (SELECT replace(replace(unicode_casefold(pathname),'.',''),' ','')"
+    "         FROM probeset"
+    "        WHERE pathname GLOB '*[. ]' OR pathname GLOB '*[. ]/*');",
     zSql /*safe-for-%s*/
   );
   fossil_free(zSql);
@@ -434,9 +446,9 @@ void vfile_probe_names(const char *zFormat, ...){
   }
   fossil_free(zProbe);
   if( nBad ){
-    fossil_fatal("on this file system, each of these names would be the"
-                 " same file as another name in the check-out, differing"
-                 " only in letter case or Unicode normalization:%s\n"
+    fossil_fatal("on this file system, each of these names cannot be"
+                 " created, or would be the same file as another name in"
+                 " the check-out:%s\n"
                  "No files were changed.  Rename the files in the"
                  " repository, or use a check-out on a file system that"
                  " keeps such names distinct.", blob_str(&bad));

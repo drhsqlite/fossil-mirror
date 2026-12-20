@@ -1,0 +1,232 @@
+#
+# Copyright (c) 2026 Dan Shearer
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Tests that "fossil open", "fossil update" and "fossil merge" refuse to
+# write a check-out in which the file system would make one tracked file
+# overwrite another, and that they write a check-out where every name is
+# a separate file.
+#
+# tools/nocase-fs/nocase-fs.c is a library that fossil loads with
+# LD_PRELOAD.  It makes one directory treat names as Windows does: it
+# ignores letter case, it ignores dots and spaces at the end of a name,
+# and it stores ":" and similar characters as private-use characters.
+# The tests run fossil on a file system that treats names the way the
+# library does.  To find out whether Windows and macOS treat names that
+# way, run fossil on them.
+#
+
+require_no_open_checkout
+
+if {$::tcl_platform(os) ne "Linux"} {
+  test_skip "the name folding library replaces glibc functions, which\
+$::tcl_platform(os) does not have"
+}
+set shimSource [file join $::testfiledir .. tools nocase-fs nocase-fs.c]
+if {![file exists $shimSource]} {
+  test_skip "the source tree has no tools/nocase-fs/nocase-fs.c"
+}
+set workDir [test_setup ""]
+set cc [expr {[info exists ::env(CC)] ? $::env(CC) : ""}]
+if {$cc eq ""} {set cc cc}
+set shim [file join $workDir nocase-fs.so]
+if {[catch {exec {*}$cc -shared -fPIC -o $shim $shimSource} err] &&
+    [catch {exec {*}$cc -shared -fPIC -o $shim $shimSource -ldl} err]} {
+  protOut $err
+  test_skip "$cc cannot build tools/nocase-fs/nocase-fs.c:\
+[lindex [split $err \n] 0]"
+}
+
+# Runs fossil with ARGS in directory DIR, with the NAME=VALUE settings of
+# the list ENV added to its environment, and returns a list of its exit
+# status and its output.
+#
+proc np_exec {env dir args} {
+  set saved [pwd]
+  cd $dir
+  set names {}
+  foreach setting $env {
+    regexp {^([^=]+)=(.*)$} $setting all name value
+    set ::env($name) $value
+    lappend names $name
+  }
+  fossil_raw {*}$args
+  foreach name $names {
+    unset ::env($name)
+  }
+  cd $saved
+  return [list $::CODE [string trim $::RESULT]]
+}
+
+# Runs a fossil command that prepares a repository.  A failure is an
+# error.
+#
+proc np_setup {dir args} {
+  set r [np_exec {} $dir {*}$args]
+  if {[lindex $r 0] != 0} {
+    error "fossil $args: [lindex $r 1]"
+  }
+}
+
+# Runs fossil with ARGS in directory DIR, which the library treats as
+# Windows would.  ENV is further NAME=VALUE settings for the library.
+#
+proc np_folded {env dir args} {
+  set preload $::shim
+  if {[info exists ::env(LD_PRELOAD)]} {
+    append preload : $::env(LD_PRELOAD)
+  }
+  lappend env NOCASE_ROOT=[file normalize $dir] LD_PRELOAD=$preload
+  return [np_exec $env $dir {*}$args]
+}
+
+# Makes the repository REPO with one check-in that has a file for each
+# of NAMES.  The names go to "fossil import", because "fossil add"
+# skips a name with a private-use character.
+#
+proc np_import {repo names} {
+  set stream "blob\nmark :1\ndata 5\nfile\n\n"
+  append stream "commit refs/heads/trunk\nmark :2\n"
+  append stream "committer T <t@example.org> 1700000000 +0000\n"
+  append stream "data 5\nnames\n"
+  foreach name $names {
+    append stream "M 100644 :1 [encoding convertto utf-8 $name]\n"
+  }
+  append stream "\n"
+  write_file $repo.stream $stream
+  if {[catch {exec $::fossilexe import --git $repo < $repo.stream 2>@1} err]} {
+    error "fossil import --git $repo: $err"
+  }
+}
+
+# Returns the files beneath directory DIR, without the check-out
+# database.
+#
+proc np_files {dir} {
+  set files {}
+  foreach entry [glob -nocomplain -directory $dir -types {f d hidden} *] {
+    lappend files $entry
+  }
+  foreach entry [glob -nocomplain -directory $dir -types {f d} *] {
+    lappend files $entry
+  }
+  set result {}
+  foreach entry [lsort -unique $files] {
+    set tail [file tail $entry]
+    if {$tail in {. ..} || [string match .fslckout* $tail]} continue
+    if {[file isdirectory $entry]} {
+      lappend result {*}[np_files $entry]
+    } else {
+      lappend result $entry
+    }
+  }
+  return $result
+}
+
+# Checks that the fossil command with result R, in check-out directory
+# DIR, refused to write files because of PATTERN, and removed its probe
+# directory.  KEPT is the number of files the check-out had before.
+#
+proc np_expect_refused {test r dir pattern {kept 0}} {
+  test_eq name-probe-$test-status [expr {[lindex $r 0] != 0}] 1
+  test_match name-probe-$test-message [lindex $r 1] $pattern
+  test_eq name-probe-$test-files [llength [np_files $dir]] $kept
+  set probes [glob -nocomplain -directory $dir -types {d hidden} \
+      .fossil-name-probe-*]
+  test_eq name-probe-$test-probe-removed $probes {}
+}
+
+set env(FOSSIL_USER) tester
+
+# A fossil that is statically linked does not load the library.
+file mkdir [file join $workDir effect]
+np_folded {} [file join $workDir effect] new UPPER.fossil
+if {[glob -nocomplain -tails -directory [file join $workDir effect] *]
+    ne "upper.fossil"} {
+  unset env(FOSSIL_USER)
+  test_skip "LD_PRELOAD of nocase-fs.so has no effect on fossil,\
+which may be statically linked"
+}
+
+# Each row is a test, the names in the check-in, and whether "fossil
+# open" should refuse the check-in or write that many files.
+#
+set sameFile {same file as another name}
+foreach {test names expected} {
+  case          {README readme other.txt}           refused
+  case-unicode  {\u00c4rger.txt \u00e4rger.txt}     refused
+  dot           {end. end other.txt}                refused
+  dot-case      {End. end}                          refused
+  space         {{end } end}                        refused
+  dot-directory {dir./f dir/f}                      refused
+  mapped        {a:b a\uf03ab}                      refused
+  plain         {a.txt b.txt}                       2
+  one-case      {README other.txt}                  2
+  one-dot       {end. other.txt}                    2
+  inner-dot     {a.b ab}                            2
+  one-mapped    {a:b other.txt}                     2
+} {
+  set repo [file join $workDir $test.fossil]
+  set dir [file join $workDir open-$test]
+  np_import $repo [subst -nocommands -novariables $names]
+  file mkdir $dir
+  set r [np_folded {} $dir open $repo]
+  if {$expected eq "refused"} {
+    np_expect_refused $test $r $dir $sameFile
+  } else {
+    test_eq name-probe-$test-status [lindex $r 0] 0
+    test_eq name-probe-$test-files [llength [np_files $dir]] $expected
+  }
+}
+
+# A check-out that can't have a probe directory is not written.
+set dir [file join $workDir open-denied]
+file mkdir $dir
+set r [np_folded {DENY_PROBE_MKDIR=1} $dir open \
+    [file join $workDir case.fossil]]
+np_expect_refused denied $r $dir {cannot create .*fossil-name-probe-}
+
+# README is checked in on trunk, tagged "first".  The next check-in on
+# trunk, and a check-in on the branch "side", add readme.
+set repo [file join $workDir later.fossil]
+set src [file join $workDir later-src]
+file mkdir $src
+np_setup $workDir new $repo
+np_setup $src open $repo
+write_file [file join $src README] "upper\n"
+np_setup $src add README
+np_setup $src commit -m first --tag first
+write_file [file join $src readme] "lower\n"
+np_setup $src add readme
+np_setup $src commit -m side --branch side
+np_setup $src update first
+write_file [file join $src readme] "lower\n"
+np_setup $src add readme
+np_setup $src commit -m second
+
+foreach {test cmd} {
+  update {update trunk}
+  merge  {merge side}
+} {
+  set dir [file join $workDir $test]
+  file mkdir $dir
+  set r [np_folded {} $dir open $repo first]
+  test_eq name-probe-$test-open [lindex $r 0] 0
+  set r [np_folded {} $dir {*}$cmd]
+  np_expect_refused $test $r $dir $sameFile 1
+  test_eq name-probe-$test-content [read_file [lindex [np_files $dir] 0]] \
+      "upper\n"
+}
+
+unset env(FOSSIL_USER)
+
+test_cleanup

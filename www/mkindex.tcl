@@ -59,6 +59,7 @@ set doclist {
   faq.wiki {Frequently Asked Questions}
   fileedit-page.md {The fileedit Page}
   fileformat.wiki {Fossil File Format}
+  filenames.md {File Names}
   fiveminutes.wiki {Up and Running in 5 Minutes as a Single User}
   fixing-fossil-exports-to-git.md {Fixing Git mirrors made by Fossil 2.28 or earlier}
   forum.wiki {Fossil Forums}
