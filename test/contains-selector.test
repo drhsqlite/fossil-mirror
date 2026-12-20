@@ -22,7 +22,7 @@ test_setup ""
 
 proc contains-selector {testId css selectorResultMap} {
   set css [string trim $css]
-  set filename [file join $::tempPath compare-selector.css]
+  set filename [file join $::tempPath compare-selector-[pid].css]
   set fh [open $filename w]
   puts -nonewline $fh $css
   close $fh

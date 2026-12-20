@@ -613,15 +613,18 @@ xferclient_expect mcdc-uv-pull-only-nothing-to-send sync \
 
 ###############################################################################
 # A repository that cannot be written to can pull from a server that has
-# nothing new.  It does not record the address of the server.
+# nothing new.  It does not record the address of the server.  Root can
+# write to any repository.
 
-set xferclientMode [file attributes .rep.fossil -permissions]
-file attributes .rep.fossil -permissions 0444
-xferclient_sync_url pull http://example.org/readonly {}
-file attributes .rep.fossil -permissions $xferclientMode
-fossil sql "SELECT count(*) FROM config WHERE name GLOB 'syncwith:*'"
-test_eq xfer-client-mcdc-pull-into-read-only \
-    "$xferclientCode [xferclient_requests] [string trim $RESULT]" "0 1 0"
+if {$::tcl_platform(user) ne "root"} {
+  set xferclientMode [file attributes .rep.fossil -permissions]
+  file attributes .rep.fossil -permissions 0444
+  xferclient_sync_url pull http://example.org/readonly {}
+  file attributes .rep.fossil -permissions $xferclientMode
+  fossil sql "SELECT count(*) FROM config WHERE name GLOB 'syncwith:*'"
+  test_eq xfer-client-mcdc-pull-into-read-only \
+      "$xferclientCode [xferclient_requests] [string trim $RESULT]" "0 1 0"
+}
 
 ###############################################################################
 # Clones.  The stand-in answers a clone as it answers a pull, so each clone
@@ -661,10 +664,10 @@ proc xferclient_clone_holds {hashes} {
 # A server of the first version of the protocol lists what it has in
 # "igot" cards and sends each artifact, in a "file" card, when it is asked
 # for it.  The clone asks in every round and never asks for clusters.
+set xferclientSize [string length $xferclientManifest]
 xferclient_clone [list \
     "${xferclientPush}igot $xferclientFirst\nigot $xferclientFile\n" \
-    "file $xferclientFirst [string length $xferclientManifest]\n\
-$xferclientManifest" \
+    "file $xferclientFirst $xferclientSize\n$xferclientManifest" \
     "file $xferclientFile 12\nhello world\n"]
 test xfer-client-mcdc-clone-by-igot {$xferclientCode == 0
     && [xferclient_requests] == 4

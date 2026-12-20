@@ -1425,10 +1425,10 @@ proc xferserverMcdc_fid {comment} {
   return [string trim $::RESULT]
 }
 # Version 2 becomes public while it is stored as a delta of the private
-# version 3, and version 1 becomes a delta of version 2.
-fossil sql "SELECT uuid FROM blob WHERE rid=(SELECT objid FROM event
-            WHERE comment='private-2')"
-fossil publish [string trim $RESULT]
+# version 3, as an earlier version of fossil stored it, and version 1 becomes a
+# delta of version 2.
+fossil sql "DELETE FROM private WHERE rid=[xferserverMcdc_fid private-2]
+            OR rid=(SELECT objid FROM event WHERE comment='private-2')"
 fossil test-content-deltify [xferserverMcdc_fid public-1] \
     [xferserverMcdc_fid private-2]
 file copy .rep.fossil srv.fossil

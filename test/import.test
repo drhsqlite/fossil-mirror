@@ -472,7 +472,7 @@ test_eq import-git-all-two [import_files all two] \
         "a.txt w, b.txt w, dir/x w, dir/y w, empty w, in.txt w, " \
         "link2 l link, tmpfile w"] ""]
 test_eq import-git-all-two-parent [import_parents all two] one
-test_eq import-git-all-two-tags [import_tags all two] "master trunk"
+test_eq import-git-all-two-tags [import_tags all two] trunk
 test_eq import-git-all-three-parent [import_parents all three] ""
 test_eq import-git-all-three-tags [import_tags all three] "dev trunk"
 test_eq import-git-all-four [import_files all four] \
@@ -480,11 +480,11 @@ test_eq import-git-all-four [import_files all four] \
         "a.txt w, b.txt w, dir2/x w, dir2/y w, dir3/x w dir/x, " \
         "dir3/y w dir/y, empty w, in.txt w, link2 l, tmpfile w"] ""]
 test_eq import-git-all-four-parents [import_parents all four] "two one three"
-test_eq import-git-all-four-tags [import_tags all four] "dev trunk v2 v3 v4"
+test_eq import-git-all-four-tags [import_tags all four] "dev v2 v3 v4"
 test_eq import-git-all-tag-comment [import_sql all "SELECT value FROM tagxref
     WHERE tagid=(SELECT tagid FROM tag WHERE tagname='sym-v2')"] "the tag"
-test_eq import-git-all-five-tags [import_tags all five] "dev trunk"
-test_eq import-git-all-six-tags [import_tags all six] "dev trunk v1"
+test_eq import-git-all-five-tags [import_tags all five] dev
+test_eq import-git-all-six-tags [import_tags all six] "dev v1"
 test_eq import-git-all-no-other-tags [import_sql all "SELECT count(*) FROM tag
     WHERE tagname IN ('sym-nodate','sym-nofrom','sym-unknown')"] 0
 
@@ -796,7 +796,7 @@ fossil sql "SELECT group_concat(f.filename, ' ')
 test_eq import-git-marks-file-files $RESULT only.txt
 
 # With neither --git nor --svn the input is a git stream, and its master
-# branch keeps its name.
+# branch becomes trunk.
 #
 set importStream [import_blob 1 "hello\n"]
 append importStream [import_commit refs/heads/master 2 first "M 100644 :1 a\n"]
@@ -804,7 +804,7 @@ write_file default.fi $importStream
 fossil_raw -seconds 60 import default.fossil default.fi
 test import-default-format {$CODE == 0}
 test_eq import-default-format-checkins [import_checkins default] first
-test_eq import-default-format-tags [import_tags default first] "master trunk"
+test_eq import-default-format-tags [import_tags default first] trunk
 
 # A ref of fewer than five bytes names its branch.
 #
@@ -1454,7 +1454,7 @@ if {$::is_windows} {
        AND tagtype=1 AND value IS NOT NULL"] "tag message"
   test_eq import-git-made-five [import_files made five] "link l,\
       moved.txt w, q\"uote.txt w, side.txt w, sp ace.txt w, t\tab.txt w"
-  test_eq import-git-made-five-tags [import_tags made five] "master trunk"
+  test_eq import-git-made-five-tags [import_tags made five] trunk
 }
 
 ###############################################################################

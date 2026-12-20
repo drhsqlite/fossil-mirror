@@ -25,7 +25,7 @@ proc cmd-line {usefile testname args} {
   foreach {cmdline result} $args {
     if {$usefile} {
       set cmdlinefile [file join \
-          [getTemporaryPath] fossil-cmd-line-$testname.txt]
+          [getTemporaryPath] fossil-cmd-line-[pid]-$testname.txt]
 
       write_file $cmdlinefile $cmdline
       fossil test-echo --args $cmdlinefile

@@ -737,11 +737,13 @@ test_eq rebuild-deconstruct-phantom-files [rebuild_names d-phantom] \
 test rebuild-deconstruct-phantom-has-checkin \
     {[lsearch -exact [rebuild_names d-phantom] $rebuildSide] >= 0}
 
-# A public artifact stored as a delta from a private one, which "fossil
-# publish" of the older of two private check-ins leaves.  Without
-# --private the public one is written and the private one is not.
+# A public artifact stored as a delta from a private one, as an earlier
+# version of fossil stored it.  Without --private, only the public one is
+# written.
 file copy full.fossil publish.fossil
-fossil publish $rebuildSecret1 -R publish.fossil
+fossil sql -R publish.fossil "DELETE FROM private WHERE rid IN
+    (SELECT rid FROM blob
+      WHERE uuid IN ('$rebuildSecret1','$rebuildSecretFile1'))"
 test rebuild-public-from-private-setup {[rebuild_sql "SELECT count(*)
     FROM delta
    WHERE rid=(SELECT rid FROM blob WHERE uuid='$rebuildSecretFile1')

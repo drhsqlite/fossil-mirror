@@ -19,7 +19,8 @@
 #
 # The HTTPS tests need openssl and a fossil built with TLS support.  The
 # tests that reset a connection, and the HTTPS tests that check what
-# fossil does with a reply, need python3 to run http-relay.py.
+# fossil does with a reply, need python3 to run http-relay.py.  Without
+# python3, http-python3-installed fails.
 #
 
 require_no_open_checkout
@@ -44,7 +45,34 @@ foreach var {SSL_CERT_FILE SSL_CERT_DIR} {
 test_setup ""
 fossil test-th-eval {hasfeature ssl}
 set haveTls [expr {[normalize_result] eq "1" && [auto_execok openssl] ne ""}]
-set havePython [expr {[auto_execok python3] ne ""}]
+
+# Return the name of a Python 3 command that can run http-relay.py, or an
+# empty string if there is none.  Some systems only install Python with
+# its version in the name, such as python3.12.
+#
+proc http_python {} {
+  set versions [list]
+  foreach dir [split $::env(PATH) $::tcl_platform(pathSeparator)] {
+    foreach name [glob -nocomplain -tails -directory $dir python3.*] {
+      if {[regexp {^python3\.\d+$} $name]} {lappend versions $name}
+    }
+  }
+  foreach name [concat python3 [lsort -dictionary -decreasing $versions]] {
+    if {![catch {exec $name -I -c "import ssl"}]} {return $name}
+  }
+  return ""
+}
+set httpPython [http_python]
+set havePython [expr {$httpPython ne ""}]
+if {!$haveTls} {
+  test_skip_part "the HTTPS tests: they need openssl and a fossil with TLS"
+}
+if {!$havePython} {
+  test_skip_part "the tests that use http-relay.py: they need python3 and\
+      its ssl module"
+}
+test_report http-python3-installed $havePython "" [list \
+    "Install Python 3 with its ssl module.  http-relay.py needs it."]
 set haveIpv6 [expr {![catch {close [socket -server list -myaddr ::1 0]}]}]
 set httpPids [list]
 set httpFossilServers [list]
@@ -96,8 +124,10 @@ proc http_listen_close {} {
 #
 proc http_relay {args} {
   set log relay-[getSeqNo].log
-  lappend ::httpPids {*}[exec python3 -I \
+  lappend ::httpPids {*}[exec $::httpPython -I \
       [file join $::testfiledir http-relay.py] {*}$args >& $log &]
+  set pid [lindex $::httpPids end]
+  lappend ::testServers [list $pid $pid $log]
   for {set i 0} {$i < 100} {incr i} {
     after 100
     if {[regexp {listening (\d+)} [read_file $log] -> port]} {
@@ -200,7 +230,11 @@ proc http_proxy {name chan request} {
       lappend header "Transfer-Encoding: chunked"
     }
     set size $half
-    if {$name eq "chunk-short"} {incr size -1}
+    if {$name eq "chunk-short"} {
+      # White space where the CRLF should be must be an error.
+      incr size -1
+      set body [string replace $body $size $size " "]
+    }
     set first [format %x $size]
     switch -- $name {
       chunk-extension-empty {append first ";"}
@@ -392,10 +426,22 @@ set schemes [list http [http_server repos --repolist]]
 
 # Certificates signed by a private CA: for localhost, for another host,
 # for 127.0.0.1, for ::1, and for all of localhost, 127.0.0.1 and ::1.
+# "openssl req" needs a configuration file, and some systems don't have
+# one installed.
 #
 if {$haveTls} {
+  write_file openssl.cnf {
+    [req]
+    distinguished_name = dn
+    x509_extensions = ca
+    [dn]
+    [ca]
+    basicConstraints = critical,CA:TRUE
+    subjectKeyIdentifier = hash
+  }
   if {[catch {
-    exec openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=TestCA \
+    exec openssl req -config openssl.cnf -x509 \
+        -newkey rsa:2048 -nodes -days 2 -subj /CN=TestCA \
         -keyout ca.key -out ca.pem >& /dev/null
     foreach {cert names} {
       localhost DNS:localhost
@@ -405,14 +451,15 @@ if {$haveTls} {
       all DNS:localhost,IP:127.0.0.1,IP:::1
     } {
       write_file $cert.ext subjectAltName=$names\n
-      exec openssl req -newkey rsa:2048 -nodes -subj /CN=$cert \
+      exec openssl req -config openssl.cnf \
+          -newkey rsa:2048 -nodes -subj /CN=$cert \
           -keyout $cert.key -out $cert.csr >& /dev/null
       exec openssl x509 -req -in $cert.csr -CA ca.pem -CAkey ca.key \
           -CAcreateserial -days 2 -extfile $cert.ext -out $cert.pem \
           >& /dev/null
     }
   } msg]} {
-    protOut "SKIPPED the HTTPS tests: openssl failed: $msg" 1
+    test_skip_part "the HTTPS tests: openssl failed: $msg"
     set haveTls 0
   }
 }
@@ -578,23 +625,37 @@ if {$haveTls && $havePython} {
   test_match http-proxy-tls-close-after-handshake \
       [http_clone https://localhost:$closed/] {did not reply}
 
+  # Most systems find "localhost" in /etc/hosts and ask a name server for
+  # "localhost.", so the tests of the trailing dot can need a network.  A
+  # new process reads RES_OPTIONS, which limits the wait for a name server
+  # that does not answer to a second.
+  set env(RES_OPTIONS) "timeout:1 attempts:1"
+  set haveLocalhostDot [expr {![catch {exec [info nameofexecutable] \
+      << "close \[socket localhost. $closePort\]"}]}]
+  unset env(RES_OPTIONS)
+  if {!$haveLocalhostDot} {
+    test_skip_part "the trailing dot tests: \"localhost.\" does not resolve"
+  }
   http_server_names $relay
   foreach {name host expected} {
     https-trailing-dot-proxy  localhost.  {SNI: localhost}
     https-mixed-case-host     LocalHost   {SNI: localhost}
     https-ip-literal          127.0.0.1   {SNI: None}
   } {
+    if {$host eq "localhost." && !$haveLocalhostDot} continue
     test_eq http-rfc-$name [http_clone https://$host:$relay/] cloned
     test_eq http-rfc-$name-server-name [http_server_names $relay] $expected
   }
   set tlsPort [http_server r.fossil --cert all.pem --pkey all.key]
-  test_eq http-rfc-https-trailing-dot \
-      [http_clone https://localhost.:$tlsPort/] cloned
+  if {$haveLocalhostDot} {
+    test_eq http-rfc-https-trailing-dot \
+        [http_clone https://localhost.:$tlsPort/] cloned
+  }
   unset env(SSL_CERT_FILE)
 }
 
 test_listen_stop
-foreach pid $httpPids {catch {exec kill $pid}}
+foreach pid $httpPids {catch {test_kill $pid}}
 foreach server $httpFossilServers {
   test_stop_server [lindex $server 0] [lindex $server 0] [lindex $server 2]
 }

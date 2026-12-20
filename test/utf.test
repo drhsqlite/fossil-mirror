@@ -715,7 +715,7 @@ if {$level eq "smoke"} {
 set cellN 0
 foreach {i j k} $utfCells {
   set bytes [utf_cell_bytes $i $j $k]
-  set path [file join $tempPath utf-cell-$i-$j-$k.jnk]
+  set path [file join $tempPath utf-cell-[pid]-$i-$j-$k.jnk]
   utf_check_cell $i-$j-$k $bytes $path
   file delete $path
   incr cellN
@@ -723,7 +723,7 @@ foreach {i j k} $utfCells {
 
 if {$level eq "stress"} {
   foreach {label bytes} [utf_stress_extras] {
-    set path [file join $tempPath utf-stress-$label.jnk]
+    set path [file join $tempPath utf-stress-[pid]-$label.jnk]
     utf_check_cell stress-$label $bytes $path
     file delete $path
     incr cellN

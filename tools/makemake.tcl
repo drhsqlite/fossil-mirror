@@ -348,7 +348,7 @@ writeln {#
 XBCC = $(BCC) $(BCCFLAGS)
 XTCC = $(TCC) $(CFLAGS_INCLUDE) -I$(OBJDIR) $(TCCFLAGS)
 
-TESTFLAGS = -quiet
+TESTFLAGS =
 }
 writeln -nonewline "SRC ="
 foreach s [lsort $src] {
@@ -414,8 +414,7 @@ $(OBJDIR)/codecheck1:	$(SRCDIR_tools)/codecheck1.c
 #  -halt     Stop testing after the first failed test
 #  -keep     Keep the temporary workspace for debugging
 #  -prot     Write a detailed log of the tests to the file ./prot
-#  -verbose  Include even more details in the output
-#  -quiet    Hide most output from the terminal
+#  -verbose  Print everything that the tests do
 #  -strict   Treat known bugs as failures
 #  -assurance smoke|ci|stress   How thorough a run is
 #
@@ -423,15 +422,26 @@ $(OBJDIR)/codecheck1:	$(SRCDIR_tools)/codecheck1.c
 # the run to just those test cases.
 #
 test:	$(APPNAME)
-	$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) $(TESTFLAGS)
+	@case "$(TCLSH)" in ""|false) <<<NEXT_LINE>>>
+		echo "make test needs tclsh 8.6 or later." >&2; <<<NEXT_LINE>>>
+		echo "Install Tcl, then run configure again." >&2; <<<NEXT_LINE>>>
+		exit 1;; esac
+	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS)
+
+# Build fossil in $(OBJDIR)/test-full with the optional features that some
+# test files need, and run the test suite on it.
+#
+test-full:
+	sh $(SRCDIR)/../tools/testbuild.sh full $(OBJDIR)/test-full
+	cd $(OBJDIR)/test-full && $(MAKE) test TESTFLAGS="$(TESTFLAGS)"
 
 $(OBJDIR)/VERSION.h:	$(SRCDIR)/../manifest.uuid $(SRCDIR)/../manifest $(SRCDIR)/../VERSION $(OBJDIR)/mkversion $(OBJDIR)/phony.h
-	$(OBJDIR)/mkversion $(SRCDIR)/../manifest.uuid <<<NEXT_LINE>>>
+	@$(OBJDIR)/mkversion $(SRCDIR)/../manifest.uuid <<<NEXT_LINE>>>
 		$(SRCDIR)/../manifest <<<NEXT_LINE>>>
 		$(SRCDIR)/../VERSION >$(OBJDIR)/VERSION.h
 
 $(OBJDIR)/phony.h:
-	# Force rebuild of VERSION.h every time we run "make"
+	@# Force rebuild of VERSION.h every time we run "make"
 
 # Setup the options used to compile the included SQLite library.
 SQLITE_OPTIONS = <<<SQLITE_OPTIONS>>>
@@ -499,7 +509,7 @@ EXTRAOBJ = <<<NEXT_LINE>>>
 
 writeln {
 $(APPNAME):	$(OBJDIR)/headers $(OBJDIR)/codecheck1 $(EXTRAOBJ) $(OBJ)
-	$(OBJDIR)/codecheck1 $(TRANS_SRC)
+	@$(OBJDIR)/codecheck1 $(TRANS_SRC)
 	$(TCC) $(TCCFLAGS) -o $(APPNAME) $(EXTRAOBJ) $(OBJ) $(LIB)
 
 # This rule prevents make from using its default rules to try build
@@ -534,8 +544,8 @@ writeln "\$(OBJDIR)/builtin_data.h: \$(OBJDIR)/mkbuiltin \$(EXTRA_FILES)"
 writeln "\t\$(OBJDIR)/mkbuiltin --prefix \$(SRCDIR)/ \$(EXTRA_FILES) >\$@\n"
 
 writeln "\$(OBJDIR)/headers:\t\$(OBJDIR)/page_index.h \$(OBJDIR)/builtin_data.h \$(OBJDIR)/makeheaders \$(OBJDIR)/VERSION.h"
-writeln "\t\$(OBJDIR)/makeheaders $mhargs"
-writeln "\ttouch \$(OBJDIR)/headers"
+writeln "\t@\$(OBJDIR)/makeheaders $mhargs"
+writeln "\t@touch \$(OBJDIR)/headers"
 writeln "\$(OBJDIR)/headers: Makefile"
 writeln "\$(OBJDIR)/json.o \$(OBJDIR)/json_artifact.o \$(OBJDIR)/json_branch.o \$(OBJDIR)/json_config.o \$(OBJDIR)/json_diff.o \$(OBJDIR)/json_dir.o \$(OBJDIR)/json_finfo.o \$(OBJDIR)/json_login.o \$(OBJDIR)/json_query.o \$(OBJDIR)/json_report.o \$(OBJDIR)/json_status.o \$(OBJDIR)/json_tag.o \$(OBJDIR)/json_timeline.o \$(OBJDIR)/json_user.o \$(OBJDIR)/json_wiki.o : \$(SRCDIR)/json_detail.h"
 
@@ -642,7 +652,7 @@ compile-commands-clean:
 # 'make' from getting confused when someone makes an error in a rule.
 #
 
-.PHONY: all install test clean
+.PHONY: all install test test-full clean
 .PHONY: compile-commands-clean compile-commands-dir
 }]
 
