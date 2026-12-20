@@ -624,9 +624,10 @@ void cgi_reply(void){
   g.cgiOutput = 2;
   if( g.db!=0 ){
     robot_budget_charge();
-  }
-  if( g.db!=0 && iReplyStatus==200 ){
-    backoffice_check_if_needed();
+    assert( 0!=g.db );
+    if( iReplyStatus==200 ){
+      backoffice_check_if_needed();
+    }
   }
 }
 

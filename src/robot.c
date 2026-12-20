@@ -1049,8 +1049,7 @@ static sqlite3 *robot_budget_open(int bCreate){
        0, 0, 0);
   }
   if( rc!=SQLITE_OK ){
-    sqlite3_close(budget.db);
-    budget.db = 0;
+    robot_budget_close();
     budget.bOpenFailed = 1;
   }
   return budget.db;
