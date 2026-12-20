@@ -1,5 +1,5 @@
-C Merge\sunicode-case-folding-probe,\sthe\slast\sof\sthe\scase/character/file\sname\nwork\sfor\s2.29
-D 2026-12-20T15:20:19.460
+C Delete\sdesign\snotes\sand\sreproducers\sfor\sthe\sfolding\sprobe\spatches.
+D 2026-12-20T20:07:36.492
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -733,19 +733,6 @@ F test/valgrind-www.tcl b298cdae985190042a1cf83782af99ec28875b03
 F test/wiki.test 15b07d5ae2b50401d07e1c852cecdbaf8e70d99de2401621a0762d5c50a26d1f
 F test/xfer-client.test e450a0a26ffe1d80828930bb34fb37cb8b3fd6c2170bd3bcc99bc58a6648f717
 F test/xfer-server.test 32ecc8b0599ac0e19bd3636f2cbbdd66b62ce8ae259c219b2a9e8c8959d1dad3
-F tmp-unicode-folding-probe/README.md cb4c86dc59195a8361e955bceb5863576ba3b0e4b989792b81b723cf9fa4c64b
-F tmp-unicode-folding-probe/repro/nfd-readdir.c dcafebddde145e98ad30e5c5009cf81cd975c1cbab8d8aa316b0ae8f9ca58df0
-F tmp-unicode-folding-probe/repro/nocase-fs.c efd0ccba707ca762eba1a6de138eb5061ced765e80026f69a7907b117196ad1d
-F tmp-unicode-folding-probe/repro/run.sh 383ae92933cb1eb996f67218c2d60bacdfd7ce096dd6cb3b2ed349881a6e7277
-F tmp-unicode-folding-probe/repro/t-case.sh bf433175a334233dfb34bec7c92a67a8138aba2b7f88925cbbfc09c7765e2b93
-F tmp-unicode-folding-probe/repro/t-merge-probe.sh c309a11168a75e7878541a1c0050e62625afbd0643329654d1369d11522d824e
-F tmp-unicode-folding-probe/repro/t-merge-rename.sh c34bcf1a8486e1447e132dcdc444c63137a94903256a6fd711a80c1a8e8c86ff
-F tmp-unicode-folding-probe/repro/t-mv-rename.sh bb6c0dcf743b60a3ba30c2b11208dd17d38e501932886270c2766b509eeba622
-F tmp-unicode-folding-probe/repro/t-nfd.sh c7821802770412dac273900ffa3a259618527e93805cae657031044fa4301de9
-F tmp-unicode-folding-probe/repro/t-probe-unicode.sh 29d58e12532493f06d21bd304e792c1c15339978e67c5330e3637b4452e65e78
-F tmp-unicode-folding-probe/repro/t-probe.sh 2b2ebef3757fc6344c11a97f41d19b4b2df2047733e8ab2b29c36531101399f3
-F tmp-unicode-folding-probe/repro/t-time.sh e04d00686d1b742174cec23bfd340e95b337e18354547ad7f0895a369379560b
-F tmp-unicode-folding-probe/repro/t-update-rename.sh 788bbf509140a79879470ce2f4759a0bc31981efdd64a7e88fdc8d680d0b8e98
 F tools/README.md ae6868ea144b76a21778f0ea1cec25ed10c059680d44784e0f4174ae525b1bc9
 F tools/co-rsync.tcl bcc9d6d68374f0d03cb4db5a06b0680015df8ed1d185c235939e7a0b0b966e17 x
 F tools/codecheck1.c 6d1bc50e8e3273640f681d8dab370ba05de8ca1ad1e7b4af0714e1f1d25990ac
@@ -1056,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P ce9957f3e5a7a6f63c07a12f66ce953f248641e975eda5af90f63b63cabbe195 29d7aee061702f2bf5697ebcd64a5b083ddcd075d03ceaab9308fc1f42ee4ab4
-R 7ba734863451878f2d2ccc44441f5f66
+P 65fe4e2164c8f10f8950a8dfbe23552ebd19dca7b649c545836e859560413efa
+R 1b55ffd2a7b2ec3e19670c369d0eb180
 U danshearer
-Z c4e511063d2ed46901e2f75341777a7a
+Z be14d0de8e61356fd0a615a718b2f2d4
 # Remove this line to create a well-formed Fossil manifest.
