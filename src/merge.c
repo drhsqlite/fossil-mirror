@@ -1682,13 +1682,8 @@ merge_next_child:
         }
         blob_reset(&tmpPath);
       }
-      if( file_islink(zFullOldPath) ){
-        symlink_copy(zFullOldPath, zFullNewPath);
-      }else{
-        file_copy(zFullOldPath, zFullNewPath);
-      }
+      file_move(zFullOldPath, zFullNewPath);
       file_setexe(zFullNewPath, isExe);
-      file_delete(zFullOldPath);
       free(zFullNewPath);
       free(zFullOldPath);
     }

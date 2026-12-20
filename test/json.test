@@ -26,7 +26,7 @@
 fossil test-th-eval "hasfeature json"
 
 if {[normalize_result] ne "1"} {
-  test_skip "Fossil was not compiled with JSON support."
+  test_skip "fossil was built without configure --json"
 }
 
 # We need a JSON parser to effectively test the JSON produced by
@@ -694,7 +694,12 @@ if {$is_windows} then {
 protOut "chmod 444 repo"
 fossil_http_json /json/query?sql=PRAGMA%20repository.journal_mode%3Ddelete \
     $U1Cookie -expectError --json-preserve-rc
-test json-ROrepo-2-1 {$CODE != 0}
+if {[file writable .rep.fossil]} {
+  test_skip_part \
+      "json-ROrepo-2-1: needs a repository the user running the tests cannot write"
+} else {
+  test json-ROrepo-2-1 {$CODE != 0}
+}
 test json-ROrepo-2-2 {[regexp {\}\s*$} $RESULT]}
 test json-ROrepo-2-3 {![regexp {SQLITE_[A-Z]+:} $RESULT]}
 if {$is_windows} then {

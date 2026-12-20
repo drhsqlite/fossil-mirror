@@ -537,6 +537,12 @@ proc url_httpmsg {replies args} {
   test_listen_stop
 }
 
+# Returns 1 if the last command printed only that its request failed.
+#
+proc url_only_failed {} {
+  return [regexp {^HTTP request to \S+ failed\s*$} $::RESULT]
+}
+
 # Replies that are accepted.  Each row is a name, the reply header, the
 # reply body and the body that test-httpmsg must print.
 #
@@ -787,9 +793,9 @@ url_httpmsg [list [url_crlf "HTTP/1.1 302 Found\nLocation: ssh://h\n\n"]] -v
 test_match url-http-refused-redirect-to-ssh-no-path "$CODE $RESULT" \
     {^1 (?:.*\n)*.*cannot redirect to ssh://h}
 
-# A status line that test-httpmsg prints an error for without -v only
-# when it is not told to be quiet: it is quiet when it prints the reply
-# on standard output, and it is not when the reply goes to a file.
+# Without -v, test-httpmsg prints the reason for a failure only when the
+# reply goes to a file.  When the reply goes to standard output, it prints
+# only that the request failed.
 #
 foreach {urlName urlReply urlMessage} [list \
   status-500 "HTTP/1.1 500 Server Error\n\n" {server says: 500 Server Error} \
@@ -806,11 +812,11 @@ foreach {urlName urlReply urlMessage} [list \
   test url-http-message-$urlName \
       {$CODE == 1 && [string first $urlMessage $RESULT] >= 0}
   url_httpmsg [list [url_crlf $urlReply]]
-  test url-http-message-quiet-$urlName {$CODE == 1 && $RESULT eq ""}
+  test url-http-message-quiet-$urlName {$CODE == 1 && [url_only_failed]}
 }
 
-# A reply that is shorter than its Content-Length is an error, and only
-# the bytes that came are printed.
+# A reply that is shorter than its Content-Length is an error, and the
+# output has only the error.
 #
 set urlShort [url_crlf "HTTP/1.1 200 OK\nContent-Length: 6\n\nhello"]
 file delete out.txt
@@ -818,7 +824,7 @@ url_httpmsg [list $urlShort] --out out.txt
 test url-http-message-truncated {$CODE == 1 &&
     [string first "response truncated: got 5 bytes of 6" $RESULT] >= 0}
 url_httpmsg [list $urlShort]
-test url-http-truncated-bytes {$RESULT eq "hello"}
+test url-http-message-quiet-truncated {$CODE == 1 && [url_only_failed]}
 
 # A redirect is followed three times, with the same method and payload,
 # and the fourth is refused.  301, 302, 307 and 308 are followed.  A
@@ -1200,7 +1206,7 @@ fossil_raw -seconds 60 test-httpmsg file://$urlRepo --subpath / -v
 test url-file-redirect {$CODE == 1 &&
     [string first "cannot redirect from file://$urlRepo to " $RESULT] >= 0}
 fossil_raw -seconds 60 test-httpmsg file://$urlRepo --subpath /
-test url-file-redirect-quiet {$CODE == 1 && $RESULT eq ""}
+test url-file-redirect-quiet {$CODE == 1 && [url_only_failed]}
 
 ###############################################################################
 # Clone, pull and sync against the server of this file.
@@ -1612,7 +1618,7 @@ if {!$is_windows && [lindex [auto_execok ssh] 0] ne $urlSshStub} {
     status-500 "Status: 500 Server Error\n\n" {server says: 500 Server Error} \
     status-404 "Status: 404\n\n" {server says: 404} \
     status-tab "Status:\t500\n\n" {server says: \n} \
-    status-no-code "Status: none\n\n" {Read: \[Status: none\]\s*$} \
+    status-no-code "Status: none\n\n" {Read: \[Status: none\]\s+HTTP request to \S+ failed\s*$} \
     status-301-no-location "Status: 301 Moved\nContent-Length: 0\n\n" \
         {"location:" missing from 301 redirect reply} \
     status-302 "Status: 302 Found\nLocation: http://127.0.0.1:1/x\n\n" \
@@ -1630,7 +1636,7 @@ if {!$is_windows && [lindex [auto_execok ssh] 0] ne $urlSshStub} {
   url_ssh [list [url_crlf \
       "Status: 302 Found\nLocation: http://127.0.0.1:1/x\n\n"]] \
       test-httpmsg ssh://hh/dir/r.fossil --subpath /x
-  test url-ssh-redirect-quiet {$CODE == 1 && $RESULT eq ""}
+  test url-ssh-redirect-quiet {$CODE == 1 && [url_only_failed]}
 
   # A sync request over ssh has no login card.
   #
@@ -1669,7 +1675,7 @@ if {!$is_windows && [lindex [auto_execok ssh] 0] ne $urlSshStub} {
           $RESULT] >= 0}
   url_ssh [list "" ""] test-httpmsg ssh://hh/dir/r.fossil --subpath /x
   test url-ssh-retry-fails-quiet {$CODE == 1 && [url_ssh_runs] == 2 &&
-      $RESULT eq ""}
+      [url_only_failed]}
   url_ssh [list "" ""] test-httpmsg ssh://hh/dir/r.fossil --subpath /x \
       --out out.txt --sshtrace
   test url-ssh-retry-fails-sshtrace {$CODE == 1 && [url_ssh_runs] == 2 &&

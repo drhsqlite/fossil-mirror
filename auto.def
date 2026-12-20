@@ -20,6 +20,7 @@ options {
     with-tcl-stubs=0     => {Enable Tcl integration via stubs library mechanism}
     with-tcl-private-stubs=0
                          => {Enable Tcl integration via private stubs mechanism}
+    with-all-features=0  => {Enable the optional features that "make test" covers: JSON, TH1 docs, TH1 hooks and Tcl}
     with-mman=0          => {Enable use of POSIX memory APIs from "sys/mman.h"}
     with-see=0           => {Enable the SQLite Encryption Extension (SEE)}
     print-minimum-sqlite-version=0
@@ -301,7 +302,7 @@ if {[opt-bool with-see]} {
   msg-result "Enabling encryption support"
 }
 
-if {[opt-bool json]} {
+if {[opt-bool json] || [opt-bool with-all-features]} {
   # Reminder/FIXME (stephan): FOSSIL_ENABLE_JSON
   # is required in the CFLAGS because json*.c
   # have #ifdef guards around the whole file without
@@ -317,13 +318,13 @@ if {[opt-bool with-exec-rel-paths]} {
   msg-result "Relative paths in external diff/gdiff enabled"
 }
 
-if {[opt-bool with-th1-docs]} {
+if {[opt-bool with-th1-docs] || [opt-bool with-all-features]} {
   define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_TH1_DOCS
   define FOSSIL_ENABLE_TH1_DOCS
   msg-result "TH1 embedded documentation support enabled"
 }
 
-if {[opt-bool with-th1-hooks]} {
+if {[opt-bool with-th1-hooks] || [opt-bool with-all-features]} {
   define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_TH1_HOOKS
   define FOSSIL_ENABLE_TH1_HOOKS
   msg-result "TH1 hooks support enabled"
@@ -679,11 +680,41 @@ handle-with-sqlite
 define-append CFLAGS_INCLUDE {-I. -I$(SRCDIR) -I$(SRCDIR_extsrc)}; # must be after handle-with-sqlite
 
 #
+# Return the directory of tclConfig.sh for the tclsh that runs the test
+# suite, or "" if a program cannot be linked with that Tcl.
+#
+proc find-tcl-for-tests {} {
+  set tclsh [get-define TCLSH]
+  set script "puts \[::tcl::pkgconfig get libdir,runtime\]; puts \$tcl_version"
+  if {[catch {exec sh -c "echo '$script' | $tclsh"} found]} {
+    return ""
+  }
+  lassign [split $found \n] libdir version
+  foreach dir [list $libdir $libdir/tcl$version] {
+    if {![file exists $dir/tclConfig.sh]} continue
+    array set tclconfig [parse-tclconfig-sh $dir]
+    set libs "$tclconfig(TCL_LIB_SPEC) $tclconfig(TCL_LIBS)"
+    if {[cctest -link 1 -cflags $tclconfig(TCL_INCLUDE_SPEC) -libs $libs -source {
+      #include <tcl.h>
+      int main(void){ Tcl_CreateInterp(); return 0; }
+    }]} {
+      return $dir
+    }
+  }
+  return ""
+}
+
 # Handle the --with-tcl flag.
 #
 proc handle-with-tcl {} {
   global v
   set tclpath [opt-val with-tcl]
+  if {$tclpath eq "" && [opt-bool with-all-features]} {
+    set tclpath [find-tcl-for-tests]
+    if {$tclpath eq ""} {
+      msg-result "WARNING: no Tcl library, so 'make test' will skip the Tcl tests."
+    }
+  }
   if {$tclpath eq ""} {
     return
   }
@@ -863,8 +894,13 @@ if {[cctest -link 1 -includes {unistd.h} -code "getpass(0);"]} {
 }
 
 # Check for getloadavg(), and if it doesn't exist, define FOSSIL_OMIT_LOAD_AVERAGE
+#
+# glibc and the BSDs declare getloadavg() in <stdlib.h>, not <unistd.h>.
+# Without the declaration, compilers which treat implicit function
+# declarations as errors (GCC 14+, Clang 16+) fail this test, which
+# silently disables the max-loadavg setting.
 if {![cc-check-functions getloadavg] ||
-    ![cctest -link 1 -includes {unistd.h} -code "double a\[3\]; getloadavg(a,3);"]} {
+    ![cctest -link 1 -includes {stdlib.h unistd.h} -code "double a\[3\]; getloadavg(a,3);"]} {
   define FOSSIL_OMIT_LOAD_AVERAGE 1
   msg-result "Load average support unavailable"
 }

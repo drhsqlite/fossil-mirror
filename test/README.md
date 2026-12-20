@@ -36,13 +36,15 @@ Where `merge1` and `update` are names of test files, eg `test/update.test`.
 
 Options are:
 
-* `-quiet` prints only failures, skipped files and the summary. It writes
-  everything else to `fossil-test-PID.log` in the temporary directory, where
-  PID is the process ID of the run, and the summary gives the path. The log
-  has the output of every `fossil` command and the expected and actual values
-  of each known bug, so you don't have to run the tests again to see them.
+* `-quiet` prints one line for each test file, with its name and result, and
+  then the summary. `make test` uses it unless you add `-verbose`. Everything else goes to
+  `fossil-test-PID.log` in the temporary directory, where PID is the process
+  ID of the run, and the second line gives the path. The log has the output
+  of every `fossil` command, and the expected and actual values of each
+  failure and known bug, so you don't have to run the tests again to see
+  them. The summary gives the reason for each of the first 20 failures.
 * `-verbose` prints the output of every `fossil` command, and the expected and
-  actual values of each known bug.
+  actual values of each known bug. It turns `-quiet` off.
 * `-strict` counts the failure of a known bug as a failure.
 * `-halt` stops at the first failure.
 * `-keep` leaves the temporary repositories in place.
@@ -65,7 +67,7 @@ Options are:
   half a second of them. The Coverage table below says which files need
   which level.
 
- `make test TESTFLAGS="-quiet update"` passes options and names via `make`.
+ `make test TESTFLAGS="-strict update"` passes options and names via `make`.
 
 Assurance recipes:
 
@@ -74,6 +76,11 @@ make test                                          # smoke (default)
 make test TESTFLAGS="-assurance ci"                # full current coverage
 make test TESTFLAGS="-assurance stress"            # ci plus generated cases
 ``` 
+
+`make test-full` runs more of the suite than `make test`. It makes a second
+build in `bld/test-full` with every optional feature that has tests, such as
+JSON and Tcl, and runs the tests on that. Options and
+names go in `TESTFLAGS`, as they do for `make test`.
 
 `tester.tcl` exits with status 0 when all tests pass, 1 when one or more tests
 fail. Failed tests are reported with what it expected vs what it got. The
@@ -84,11 +91,32 @@ and known bugs do not change the exit status unless `-strict` is given.
 
 A new test should only require adding another `.test` file.
 
+## Package builds and CI
+
+`make test` runs as any user, including root, and doesn't need a network, a
+terminal or a home directory. It fails if any test fails, and the summary
+gives the reason for each of the first 20 failures.
+
+* Set `TMPDIR` to a directory that your build system keeps if you want the
+  log of a failed run. The directory must exist, otherwise the log goes to
+  another temporary directory.
+* Install Python 3, and `openssl` and `git` if you can. Without Python,
+  `make test` fails. Without the other two, it skips tests and says so.
+* Use `make test TESTFLAGS="-assurance ci"` for a more thorough run, which
+  needs a C compiler for `powerloss`.
+* Test an installed binary with
+  `tclsh test/tester.tcl /usr/bin/fossil -quiet`.
+
 ## Requirements
 
 * Tcl 8.6 or later, we also test with Tcl 9.0 which is now common. `configure` finds `tclsh`, and `make test` fails if it finds none.
 * A writable temporary directory, from `TMPDIR`, `TEMP` or `TMP`, falling back to `/tmp`. All writes are made to the temporary directory, except with `-prot`
   which writes a session log to wherever it was started from.
+* Python 3 with its `ssl` module, for the tests in `http` that run
+  `http-relay.py`. The command can be `python3` or have its version in the
+  name, such as `python3.12`. Don't assume it's installed, whatever the
+  platform. If it's missing, the test `http-python3-installed` fails, and so
+  does `make test`.
 * `src/` which must be at the same level in the same directory as `test/`, reflecting the source tree layout. The tests (at least) `settings.test` and `settings-repo.test` need the source to do their job.
 
 Tests are skipped when their requirements are missing:
@@ -98,19 +126,21 @@ Tests are skipped when their requirements are missing:
 | a TCP connection over the loopback interface | `http`, `unversioned`, the HTTP tests in `sync`, and the HTTP clone in `powerloss` |
 | `-assurance ci` or `stress` | `powerloss` |
 | `openssl` and a Fossil built with TLS support | the HTTPS tests in `http` |
-| `python3` | the tests in `http` that run `http-relay.py` |
+| a system that resolves `localhost.`, with the dot | the trailing dot tests in `http` |
 | a C compiler (`cc`, or `CC`), `LD_PRELOAD`, `tools/powerloss/powerloss.c` from the source tree, and a Fossil that isn't statically linked | `powerloss` |
 | a Unix shell | `ssh`, `xfer-client`, and the no-reply and merge-tool tests in `sync` and `regress` |
 | `git` | `git-export` |
-| `configure --json` | `json` |
-| `configure --with-th1-docs` | `th1-docs` |
+| `configure --json`, and the `json` package from Tcllib | `json` |
+| `configure --with-th1-docs --with-tcl=1` | `th1-docs` |
 | `configure --with-th1-hooks` | `th1-hooks` |
-| `configure --with-tcl` | `th1-tcl` |
+| `configure --with-tcl=1` | `th1-tcl` |
+
+`configure --with-all-features` enables all of these features. It leaves out Tcl, with a warning, if it can't link with the Tcl that `tclsh` belongs to.
 
 [`tools/powerloss/README-POWERLOSS.md`](../tools/powerloss/README-POWERLOSS.md) describes the `powerloss` library dependency.
 
 None of the tests need network access. That doesn't mean all network-related tests will work, because some isolated environments don't even have loopback and
-the test suite detects this.
+the test suite detects this. Many systems ask a name server for `localhost.`, so the trailing dot tests are skipped when there isn't one.
 
 ## Coverage
 
@@ -203,7 +233,7 @@ test_cleanup
 * Comment a procedure only if its name and arguments don't say what it does. Don't repeat the code in a comment.
 * Call your global variables what you like. `tester.tcl` removes them when your file ends, so two files can't collide. Don't set a variable that `tester.tcl` owns, such as `RESULT`, `CODE`, `testdir` or `fossilexe`.
 * If the file needs something the system might not have, call `test_skip` near the top so the summary shows it.
-* If part of the file runs for minutes at some `-assurance` level, call `test_long_running` just before that part. It prints a line even with `-quiet`, so a run that is busy doesn't look like one that has hung.
+* If part of the file runs for minutes at some `-assurance` level, call `test_long_running` just before that part. With `-quiet` it prints "(long-running)" after the file's name, so a run that is busy doesn't look like one that has hung.
 * `fossil ARGS` counts output on standard error as a failure and can't tell a crash from an error. If your test expects either, reads the output as bytes, gives `fossil` input or needs a time limit, use `fossil_raw ARGS`, which sets `CODE` to the exit status, `crash` or `timeout`. Don't call `exec $::fossilexe` yourself, unless the test has to leave `fossil` running in the background.
 * Read a file with `read_file` and write one with `write_file`.
 * If a test needs a program to stand in for a server, `ssh` or a merge tool, look in `standin/` before writing another script inside a Tcl string. `test_standin NAME DESTINATION` copies one into the test's directory.
@@ -244,7 +274,7 @@ If you suspect an output-change bug, use `-verbose` to print the output of every
 
 When a test finds a fault that is not yet fixed, add `knownBug` as the test's last argument, so that the suite still exits with status 0. A known bug that passes is reported as `OK (knownBug)?`. Don't forget to remove `knownBug` when you're sure the fault is fixed.
 
-If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` or `UNEXPECTED SUCCESS` line on every run, even with `-quiet`. With `-knownBug` you only see that line under `-strict`.
+If the known bug is the exit status of a `fossil` command, add `-knownBug` to that command too. Otherwise the command prints an `ERROR` or `UNEXPECTED SUCCESS` line on every run, which `-quiet` writes to the log. With `-knownBug` you only see that line under `-strict`.
 
 A test marked `knownBug` should fail on every applicable system. If the fault only shows up in some environments, the test must set up the relevant environment. If Fossil really does behave differently on some system depending how the system is configured (for example decomposed pathnames on macOS, which vary depending whether the filesystem is HFS+ or APFS) the test must check the behavior. The test suite avoids operating system names by testing for behaviors instead, wherever possible. If a test needs something the system might not have, that becomes a requirement and you can use `test_skip` for.
 

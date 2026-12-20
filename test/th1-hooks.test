@@ -21,7 +21,7 @@
 fossil test-th-eval "hasfeature th1Hooks"
 
 if {[normalize_result] ne "1"} {
-  test_skip "Fossil was not compiled with TH1 hooks support."
+  test_skip "fossil was built without configure --with-th1-hooks"
 }
 
 ###############################################################################

@@ -330,7 +330,7 @@ set remote [appendArgs http://uvtester: $password @localhost: $port /]
 ###############################################################################
 
 set clientDir [file join $tempPath [appendArgs \
-    uvtest_ [string trim [clock seconds] -] _ [getSeqNo]]]
+    uvtest_ [pid] _ [string trim [clock seconds] -] _ [getSeqNo]]]
 
 set savedPwd [pwd]
 file mkdir $clientDir; cd $clientDir

@@ -61,7 +61,7 @@ proc login_send_all {texts} {
     write_file lreq$n.txt $text
     file delete lreply$n.txt
     lappend servers [open |[list $fossilexe http $loginRepo --in lreq$n.txt \
-        --out lreply$n.txt --ipaddr 9.9.9.9]]
+        --out lreply$n.txt --ipaddr 9.9.9.9 --nojail]]
   }
   set replies {}
   foreach server $servers {
@@ -661,8 +661,9 @@ login_config remote_user_ok ""
 # Local authentication.  A request from 127.0.0.1 to "fossil http
 # --localauth" is served as the first user with Setup capability, or,
 # when the repository is the open check-out's, as the check-out's default
-# user.  With the "localauth" setting on, the request is served as
-# "nobody".
+# user.  Run by root, fossil closes the check-out before it serves the
+# request, so the user with Setup capability is expected there too.  With
+# the "localauth" setting on, the request is served as "nobody".
 
 proc login_local {args} {
   write_file lreq.txt "GET /test-env HTTP/1.1\r\nHost: x\r\n\r\n"
@@ -681,7 +682,8 @@ test login-local {[login_who $loginReply] eq $loginSetupUser
 fossil user default
 set loginDefaultUser [string trim $RESULT]
 fossil user default loginbob
-test_eq login-local-default-user [login_who [login_local]] loginbob
+test_eq login-local-default-user [login_who [login_local]] \
+    [expr {$tcl_platform(user) eq "root" ? $loginSetupUser : "loginbob"}]
 fossil user default $loginDefaultUser
 fossil settings localauth 1
 test_eq login-local-setting [login_who [login_local $loginRepo]] nobody
