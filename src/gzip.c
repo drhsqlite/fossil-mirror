@@ -87,7 +87,7 @@ void gzip_step(const char *pIn, int nIn){
     gzip.stream.zalloc = (alloc_func)0;
     gzip.stream.zfree = (free_func)0;
     gzip.stream.opaque = 0;
-    deflateInit2(&gzip.stream, 9, Z_DEFLATED, -MAX_WBITS,8,Z_DEFAULT_STRATEGY);
+    deflateInit2(&gzip.stream, 6, Z_DEFLATED, -MAX_WBITS,8,Z_DEFAULT_STRATEGY);
     gzip.eState = 2;
   }
   gzip.iCRC = crc32(gzip.iCRC, gzip.stream.next_in, gzip.stream.avail_in);

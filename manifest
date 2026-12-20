@@ -1,5 +1,5 @@
-C Efficiency:\savoid\san\sunnecessary\sfork()\sfor\snon-same-origin\srequests.\sAvoid\sa\sduplicate\ssqlite3_open()\sresp.\sread\sof\sthe\sdb\sschema\sby\sdelaying\swhen\sthe\sschema\sis\svalidated.
-D 2026-12-20T21:30:53.721
+C Experimentally\schange\sgzip\scompression\slevel\sfrom\s9\sto\s6,\sbased\son\smetrics\sand\srecommendation\sposted\sin\s/chat.
+D 2026-12-20T21:48:05.717
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -472,7 +472,7 @@ F src/fuzz.c b31a20db3489603f88493ec408a56b905418dfb8fe106b108d77e3225ee5da13
 F src/glob.c b5d80245b76fba9bb77b066c5062be2407657e7a87330a24deaebb551a4d1491
 F src/graph.c 361e117d45701731673dc4ac7215d557212acfb7ec7720fe1464bef2b60cc969
 F src/graph.js 6832bf2b15a5ad6a9802c842c511f9bac2cf717015ea9929d0465bd9bec6a309
-F src/gzip.c 7958b376aa8512a41e3b52063c797c180c1767bf4c6ee31e43268525ac2f841f
+F src/gzip.c 589d1c46814b7a98fe5353366c3c7c599f5803f741ce9cb4bc6c565ac3794956
 F src/hbmenu.js 1b46625447424257946f4743fe792b71ed9e233c772d3233c643a807f3c626ae
 F src/hname.c a40c637ebad60edc30b99d7307c4f95a55753be20862267787cdf6cd9146f53c
 F src/hook.c 622578a5156b42001f583e8446e6418f6419b8a27670c2d5530b91975ff1b35a
@@ -1056,8 +1056,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 054d6423fadc31b3d2cfa3bd1b549c68ac3cda0737663bb113befbc6204a3a1f
-R 9b054470fd07db56cf2f3e7417159bf4
+P 5fb459afc76e263ebccbf7de52c0e21d825eaf19db1278855d2fe486c4f4f6b6
+R a6d0be9cfada74640288c7b8215e3ac4
 U stephan
-Z 4ea7694e7cc2f533bc25178652bb5ddd
+Z ac1db089a139f509c37976880cef06e7
 # Remove this line to create a well-formed Fossil manifest.
