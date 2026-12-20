@@ -2722,21 +2722,24 @@ int db_allow_symlinks(void){
 }
 
 /*
-** Return TRUE if the file in the argument seems like it might be an
-** SQLite database file that contains a Fossil repository schema.
+** Return TRUE if the size of file zDbName is plausible for a
+** repository.
 */
-int db_looks_like_a_repository(const char *zDbName){
-  sqlite3 *db = 0;
-  i64 sz;
+static int db_size_looks_like_a_repository(const char *zDbName){
+  i64 sz = file_size(zDbName, ExtFILE);
+  if( sz<16834 ) return 0;
+  if( !g.zVfsName && sz%512 ) return 0;
+  return 1;
+}
+
+/*
+** Return TRUE if the main schema of database connection db contains
+** the tables of a Fossil repository.
+*/
+static int db_schema_looks_like_a_repository(sqlite3 *db){
   int rc;
   int res = 0;
   sqlite3_stmt *pStmt = 0;
-
-  sz = file_size(zDbName, ExtFILE);
-  if( sz<16834 ) return 0;
-  db = db_open(zDbName);
-  if( !db ) return 0;
-  if( !g.zVfsName && sz%512 ) return 0;
   rc = sqlite3_prepare_v2(db,
        "SELECT count(*) FROM sqlite_schema"
        " WHERE name COLLATE nocase IN"
@@ -2750,6 +2753,20 @@ int db_looks_like_a_repository(const char *zDbName){
 
 is_repo_end:
   sqlite3_finalize(pStmt);
+  return res;
+}
+
+/*
+** Return TRUE if the file in the argument seems like it might be an
+** SQLite database file that contains a Fossil repository schema.
+*/
+int db_looks_like_a_repository(const char *zDbName){
+  sqlite3 *db;
+  int res;
+  if( !db_size_looks_like_a_repository(zDbName) ) return 0;
+  db = db_open(zDbName);
+  if( !db ) return 0;
+  res = db_schema_looks_like_a_repository(db);
   sqlite3_close(db);
   return res;
 }
@@ -2778,6 +2795,8 @@ void test_is_repo(void){
 ** get the name from the already open local database.
 */
 void db_open_repository(const char *zDbName){
+  int bIsRepo;
+  int bOpened = 0;
   if( g.repositoryOpen ) return;
   if( zDbName==0 ){
     if( g.localOpen ){
@@ -2787,7 +2806,29 @@ void db_open_repository(const char *zDbName){
       db_err("unable to find the name of a repository database");
     }
   }
-  if( !db_looks_like_a_repository(zDbName) ){
+  if( g.db==0 ){
+    /* The repository will be the main database.  Open it and check its
+    ** schema on that one connection, rather than opening it once for
+    ** db_looks_like_a_repository() and again to use it, which would
+    ** read and parse the schema twice. */
+    bIsRepo = 0;
+    if( db_size_looks_like_a_repository(zDbName) ){
+      g.db = db_open(zDbName);
+      if( g.db ){
+        bIsRepo = db_schema_looks_like_a_repository(g.db);
+        if( bIsRepo ){
+          db_set_main_schemaname(g.db, "repository");
+          bOpened = 1;
+        }else{
+          sqlite3_close(g.db);
+          g.db = 0;
+        }
+      }
+    }
+  }else{
+    bIsRepo = db_looks_like_a_repository(zDbName);
+  }
+  if( !bIsRepo ){
     if( file_access(zDbName, F_OK) ){
 #ifdef FOSSIL_ENABLE_JSON
       g.json.resultCode = FSL_JSON_E_DB_NOT_FOUND;
@@ -2807,7 +2848,7 @@ void db_open_repository(const char *zDbName){
     }
   }
   g.zRepositoryName = fossil_strdup(zDbName);
-  db_open_or_attach(g.zRepositoryName, "repository");
+  if( !bOpened ) db_open_or_attach(g.zRepositoryName, "repository");
   g.repositoryOpen = 1;
   db_multi_exec("PRAGMA repository.cache_size=-32000");
   if( g.localOpen ) db_repository_sync_full();

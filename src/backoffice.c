@@ -420,6 +420,13 @@ void backoffice_check_if_needed(void){
   if( g.db==0 ) return;
   if( !db_table_exists("repository","config") ) return;
   if( db_get_boolean("backoffice-disable",0) ) return;
+  if( db_is_protected(PROTECT_READONLY) ){
+    /* backoffice_thread() would return without doing anything, so do
+    ** not fork a process to run it.  This is the case for every request
+    ** which is not same-origin, which includes nearly every request
+    ** from a robot. */
+    return;
+  }
   tmNow = time(0);
   backofficeReadLease(&x);
   if( x.tmNext>=tmNow && backofficeProcessExists(x.idNext) ){
