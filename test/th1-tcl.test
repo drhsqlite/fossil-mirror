@@ -25,7 +25,7 @@ set path [file dirname [info script]]
 fossil test-th-eval "hasfeature tcl"
 
 if {[normalize_result] ne "1"} {
-  test_skip "Fossil was not compiled with Tcl support."
+  test_skip "fossil was built without configure --with-tcl"
 }
 
 ###############################################################################

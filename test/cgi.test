@@ -789,7 +789,7 @@ proc cgi_attack {value} {
           "GET /timeline?inj=$value HTTP/1.1\r\nHost: x\r\n" \
           "Cookie: fossil-x=secret\r\n\r\n"] ""]
   file delete reply.txt attack.log
-  fossil_raw http $cgiRepo --in request.txt --out reply.txt \
+  fossil_raw http $cgiRepo --in request.txt --out reply.txt --nojail \
       --ipaddr 9.9.9.9 --errorlog [file join [pwd] attack.log]
   return [expr {[file exists reply.txt] ? [read_file reply.txt] : ""}]
 }
@@ -1123,7 +1123,7 @@ test cgi-httptrace-post-content {[string match "*body=sent" $cgiLogText]}
 test cgi-httptrace-post-header \
     {[string match "POST /test-env HTTP/1.1*" $cgiLogText]}
 write_file request.txt [request_get /test-env?traced=2]
-if {$::tcl_platform(platform) eq "unix"} {
+if {$::tcl_platform(platform) eq "unix" && $::tcl_platform(user) ne "root"} {
   set cgiHere [pwd]
   file mkdir readonly
   file attributes readonly -permissions 0555
@@ -1161,7 +1161,7 @@ test cgi-original-url {[string first \
 
 write_file request.txt [request_get "/timeline?ss=1;select"]
 file delete reply.txt attack.log
-fossil_raw http $cgiRepo --in request.txt --out reply.txt \
+fossil_raw http $cgiRepo --in request.txt --out reply.txt --nojail \
     --ipaddr 9.9.9.9 --errorlog [file join [pwd] attack.log]
 test cgi-attack-read-parameter {
     [reply_status [read_file reply.txt]] eq "HTTP/1.0 418 I'm a teapot"
@@ -1787,7 +1787,7 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
   }
   # True if the process PID has not ended.
   proc cgi_running {pid} {
-    return [expr {![catch {exec kill -0 $pid}]}]
+    return [expr {![catch {test_kill $pid 0}]}]
   }
   # Wait for the server PID to print that it listens, and return true
   # once it has.  A server that ends without listening ends the wait.
@@ -1842,7 +1842,7 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
       catch {set reply [cgi_client $host $port $request]}
     }
     cgi_wait {expr {![cgi_running $pid]}}
-    catch {exec kill -9 $pid}
+    catch {test_kill $pid KILL}
     return [list [string trim [read_file server.out]] $reply]
   }
 
@@ -1938,7 +1938,7 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
       after 100
       set made [file exists cgi-probe-sock]
     }
-    catch {exec kill $pid}
+    catch {test_kill $pid}
     file delete cgi-probe-sock
     return $made
   }
@@ -1998,9 +1998,9 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
   # Stop the server with process id PID: ask it to end, and kill it if
   # it has not ended after five seconds.
   proc cgi_serve_stop {pid} {
-    catch {exec kill $pid}
+    catch {test_kill $pid}
     cgi_wait {expr {![cgi_running $pid]}}
-    catch {exec kill -9 $pid}
+    catch {test_kill $pid KILL}
   }
   # The process ids of the processes that the server PID has started
   # for requests and has not yet found to have ended.
@@ -2026,7 +2026,7 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
         puts -nonewline $cgiSock "GET /login HTTP/1.1\r\n"
         flush $cgiSock
         cgi_wait {llength [cgi_children $cgiPid]}
-        exec kill -9 {*}[cgi_children $cgiPid]
+        test_kill [cgi_children $cgiPid] KILL
         cgi_wait {expr {[cgi_children $cgiPid] eq ""}}
         close $cgiSock
         set cgiReply [cgi_client 127.0.0.1 $cgiPort [request_get /login]]
@@ -2070,7 +2070,7 @@ if {$::tcl_platform(platform) eq "unix" && [loopback_available]} {
         [list bash -c {ulimit -u 1 && exec "$@"} bash]]
     set cgiReply unset
     catch {set cgiReply [cgi_client 127.0.0.1 $cgiPort [request_get /login]]}
-    set cgiAlive [expr {![catch {exec kill -0 $cgiPid}]}]
+    set cgiAlive [expr {![catch {test_kill $cgiPid 0}]}]
     cgi_serve_stop $cgiPid
     test cgi-server-no-process-browser {[string match \
         "*cannot start browser: echo*" [read_file server.err]]}
