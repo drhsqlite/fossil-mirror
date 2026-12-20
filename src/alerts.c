@@ -157,21 +157,24 @@ void alert_schema(int bOnlyIfEnabled){
 */
 static int alert_process_deferred_triggers(void){
   if( db_table_exists("temp","deferred_chat_events")
-   && db_table_exists("repository","chat")
+   && db_exists("SELECT 1 FROM temp.deferred_chat_events")
   ){
-    const char *zChatUser = db_get("chat-timeline-user", 0);
-    if( zChatUser && zChatUser[0] ){
-      chat_create_tables(); /* Make sure TEMP TRIGGERs for FTS exist */
-      db_multi_exec(
-        "INSERT INTO chat(mtime,lmtime,xfrom,xmsg)"
-        " SELECT julianday(), "
-               " strftime('%%Y-%%m-%%dT%%H:%%M:%%S','now','localtime'),"
-               " %Q,"
-               " chat_msg_from_event(type, objid, user, comment)\n"
-        "   FROM deferred_chat_events;\n",
-        zChatUser
-      );
+    if( db_table_exists("repository","chat") ){
+      const char *zChatUser = db_get("chat-timeline-user", 0);
+      if( zChatUser && zChatUser[0] ){
+        chat_create_tables(); /* Make sure TEMP TRIGGERs for FTS exist */
+        db_multi_exec(
+          "INSERT INTO chat(mtime,lmtime,xfrom,xmsg)"
+          " SELECT julianday(), "
+                 " strftime('%%Y-%%m-%%dT%%H:%%M:%%S','now','localtime'),"
+                 " %Q,"
+                 " chat_msg_from_event(type, objid, user, comment)\n"
+          "   FROM temp.deferred_chat_events;\n",
+          zChatUser
+        );
+      }
     }
+    db_multi_exec("DELETE FROM temp.deferred_chat_events;");
   }
   return 0;
 }

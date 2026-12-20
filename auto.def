@@ -894,8 +894,13 @@ if {[cctest -link 1 -includes {unistd.h} -code "getpass(0);"]} {
 }
 
 # Check for getloadavg(), and if it doesn't exist, define FOSSIL_OMIT_LOAD_AVERAGE
+#
+# glibc and the BSDs declare getloadavg() in <stdlib.h>, not <unistd.h>.
+# Without the declaration, compilers which treat implicit function
+# declarations as errors (GCC 14+, Clang 16+) fail this test, which
+# silently disables the max-loadavg setting.
 if {![cc-check-functions getloadavg] ||
-    ![cctest -link 1 -includes {unistd.h} -code "double a\[3\]; getloadavg(a,3);"]} {
+    ![cctest -link 1 -includes {stdlib.h unistd.h} -code "double a\[3\]; getloadavg(a,3);"]} {
   define FOSSIL_OMIT_LOAD_AVERAGE 1
   msg-result "Load average support unavailable"
 }

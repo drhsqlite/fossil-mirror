@@ -233,16 +233,16 @@ window.fossil.onPageLoad(function(){
         errCount: 0 /* Current poller connection error count */,
         minErrForNotify: 4 /* Don't warn for connection errors until this
                               many have occurred */,
-        pollTimeout: (1 && window.location.hostname.match(
-          "localhost" /*presumably local dev mode*/
-        )) ? 15000
-          : (+F.config.chat.pollTimeout>0
-             ? (1000 * (F.config.chat.pollTimeout - Math.floor(F.config.chat.pollTimeout * 0.1)))
-             /* ^^^^^^^^^^^^ we want our timeouts to be slightly shorter
-                than the server's so that we can distingished timed-out
-                polls on our end from HTTP errors (if the server times
-                out). */
-             : 30000),
+        pollTimeout: (+F.config.chat.pollTimeout > 0
+          ? 1000 * (+F.config.chat.pollTimeout
+                    + Math.max(5, Math.floor(+F.config.chat.pollTimeout * 0.1)))
+          : 30000),
+          /* ^^^^^^^^^^^^ we want our timeout to be slightly longer
+             than the server's so that /chat-poll returns HTTP 200
+             {"msgs":[]} and exits cleanly instead of being aborted
+             early and left running until its own timer expires. This
+             XHR timeout remains as a safety net for dead connections
+             and proxies. */
         /** Returns a random fudge value for reconnect attempt times,
             intended to keep the /chat server from getting hammered if
             all clients which were just disconnected all reconnect at
@@ -2854,6 +2854,9 @@ window.fossil.onPageLoad(function(){
       }/*processPost()*/;
     }/*end static init*/
     jx.msgs.forEach((m)=>f.processPost(m,atEnd));
+    if( 'number'===typeof jx.mxMsg && jx.mxMsg>Chat.mxMsg ){
+      Chat.mxMsg = jx.mxMsg;
+    }
     Chat.updateActiveUserList();
     if('visible'===document.visibilityState){
       if(Chat.changesSincePageHidden){

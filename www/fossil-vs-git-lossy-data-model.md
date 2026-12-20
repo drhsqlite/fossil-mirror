@@ -1,9 +1,7 @@
 # The lossy Git data model compared to Fossil
 
-Dan Shearer  
-December 2026
 
-Fossil aims precisely record versions of data so it can be completely
+Fossil aims to precisely record versions of data so it can be completely
 constructed by whatever kinds of computers are used many human generations from
 today. Git has different aims.
 

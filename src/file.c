@@ -673,6 +673,29 @@ void file_copy(const char *zFrom, const char *zTo){
 }
 
 /*
+** Move the file or symlink zFrom to zTo, replacing any file named zTo.
+**
+** A case-insensitive file system can treat zFrom and zTo as the same
+** file, for a rename such as README to readme.  Writing zTo would then
+** overwrite zFrom, and deleting zFrom would delete zTo.  So zFrom is
+** first renamed to an unused name in its own directory, and copied to
+** zTo from there.
+*/
+void file_move(const char *zFrom, const char *zTo){
+  char *zTmp = file_newname(zFrom, "rename", 0);
+  if( file_rename(zFrom, zTmp, 0, 0) ){
+    fossil_fatal("cannot rename \"%s\" to \"%s\"", zFrom, zTmp);
+  }
+  if( file_islink(zTmp) ){
+    symlink_copy(zTmp, zTo);
+  }else{
+    file_copy(zTmp, zTo);
+  }
+  file_delete(zTmp);
+  fossil_free(zTmp);
+}
+
+/*
 ** COMMAND: test-file-copy
 **
 ** Usage: %fossil test-file-copy SOURCE DESTINATION

@@ -4804,8 +4804,9 @@ struct Setting {
 ** SETTING: case-sensitive  boolean default=off
 ** If TRUE, the files whose names differ only in case
 ** are considered distinct.  If FALSE files whose names
-** differ only in case are the same file.  Defaults to
-** TRUE for unix and FALSE for Cygwin, Mac and Windows.
+** differ only in the case of the letters A to Z are the
+** same file.  Defaults to TRUE for unix and FALSE for
+** Cygwin, Mac and Windows.
 */
 #endif
 #if !(defined(_WIN32)||defined(__CYGWIN__)||defined(__APPLE__))
@@ -4813,8 +4814,9 @@ struct Setting {
 ** SETTING: case-sensitive  boolean default=on
 ** If TRUE, the files whose names differ only in case
 ** are considered distinct.  If FALSE files whose names
-** differ only in case are the same file.  Defaults to
-** TRUE for unix and FALSE for Cygwin, Mac and Windows.
+** differ only in the case of the letters A to Z are the
+** same file.  Defaults to TRUE for unix and FALSE for
+** Cygwin, Mac and Windows.
 */
 #endif
 /*

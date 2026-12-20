@@ -1028,12 +1028,7 @@ static void process_files_to_move(
             file_rename(zOldName, zNewName, isOldDir, isNewDir);
           }
         }else{
-          if( file_islink(zOldName) ){
-            symlink_copy(zOldName, zNewName);
-          }else{
-            file_copy(zOldName, zNewName);
-          }
-          file_delete(zOldName);
+          file_move(zOldName, zNewName);
         }
       }
       fossil_print("MOVED_FILE %s\n", zOldName);

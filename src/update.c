@@ -541,6 +541,7 @@ void update_cmd(void){
         fossil_print("***** Cannot merge symlink %s\n", zNewName);
         zOp = "CONFLICT";
         nConflict++;
+        if( nameChng && !dryRunFlag ) file_delete(zFullPath);
       }else{
         /* Merge the changes in the current tree into the target version */
         Blob r, t, v;
@@ -563,6 +564,10 @@ void update_cmd(void){
         }
         if( rc>=0 ){
           if( !dryRunFlag ){
+            /* Delete the old name before writing the new one.  A
+            ** case-insensitive file system can treat the two names as
+            ** the same file, for a rename such as README to readme. */
+            if( nameChng ) file_delete(zFullPath);
             blob_write_to_file(&r, zFullNewPath);
             file_setexe(zFullNewPath, isexe);
           }
@@ -585,6 +590,7 @@ void update_cmd(void){
               file_copy(zFullPath, zOrig);
               fossil_free(zOrig);
             }
+            if( nameChng ) file_delete(zFullPath);
             blob_write_to_file(&t, zFullNewPath);
             file_setexe(zFullNewPath, isexe);
           }
@@ -602,7 +608,6 @@ void update_cmd(void){
         blob_reset(&t);
         blob_reset(&r);
       }
-      if( nameChng && !dryRunFlag ) file_delete(zFullPath);
     }else{
       nUpdate--;
       if( chnged ){
