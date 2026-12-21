@@ -1,5 +1,5 @@
-C Experimentally\schange\sgzip\scompression\slevel\sfrom\s9\sto\s6,\sbased\son\smetrics\sand\srecommendation\sposted\sin\s/chat.
-D 2026-12-20T21:48:05.717
+C Add\sthe\srobot-budget-burst\ssetting\sto\sreplace\sthe\sROBOT_BUDGET_BURST\scompile-time\soption.\sModify\show\sthe\sbudget\skey\sis\sassigned\sbased\son\s/chat\sfeedback\sfrom\sDan\sShearer.\sSee\snew\sdocs\sfor\sexplanations\sof\sboth.
+D 2026-12-21T13:16:40.892
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -533,13 +533,13 @@ F src/rebuild.c 3b2917f437b8d25a11b707223fe95f7edb20c37999666ec0d72e1fa2775f5290
 F src/regexp.c ff7f1ecf7508ca82b6af060b5c1a108005c6e57c5ada88339f7aa0b5f72a4054
 F src/repolist.c 30f8b2415ccc5450eaf6de4d9f5c44ea688f5e1c1f2b4166b077ccf502fb1d0c
 F src/report.c 3aa94251d24255b266460bb653dd51959a0199f62bafd0cdf5362faeb502360c
-F src/robot.c 4b8aaeed2570703793950fb47d4b0081531b3fd538719042b3cc0cf61a28a72b
+F src/robot.c bc2042075d3979481cfe1a834f4bbb9b47aa4f5db3d7e8581f271727984696e7
 F src/rss.c d9bde03daca2d12cbd45b44f56172de68a141fc4f141f69de08d407656f75d4a
 F src/schema.c 602fca4d0af4cba3186a9bb01eb4ff160802f9ff501b2a018dce36f6692399e5
 F src/scroll.js 1f711eb8059a6baffcce9ed440d3e27c46201d38c929214965536f08453b6e23
 F src/search.c dacb9f1b2caba1acfe6b6b45fb753970668941c485cd090a4cb55fadb3e348fe
 F src/security_audit.c 2ce62004957b540ef52d4d8ae4c4b4b0ae4fc2ec159a29a5f839ec6ca76ad453
-F src/setup.c aa1373f9632c5c895e0f7778b302dcd0e47853bbffa1b0563dc0b7d4e256247f
+F src/setup.c 5ac776198cd9e934273be7338c472628e5dde95891c7e9e8a3b640df216112b7
 F src/setupuser.c aa4c9396387af5dce5cba030c83751c0e8eaface31d061102938a50b3ed022fd
 F src/sha1.c 58fb2b11857bd03d2211797bcd5be5c8529600e599fb4c90af52fb00223bcdd0
 F src/sha1hard.c 70b29eb5a5338928fd4b89a7427d1d38db2445868ef56bba910e9a9929ffc2e0
@@ -848,7 +848,7 @@ F www/aboutcgi.wiki d1403d486d200b5d5de25ea03f3036cf16fa6b1eac3f2d07630e663adfce
 F www/aboutdownload.wiki dccb233a942a1f870490a471cdc0dbe934315d1828b0a8dd99b589cbd1768259
 F www/adding_code.wiki 06de2a518a772ed1fa8fdb165ff3c53149b6e68f43ad114b80d6df158683158a
 F www/alerts.md 20fac72b2258f0db019db2e80f8520f112bbcec61c71c226d1a2c6484e1c02c5
-F www/antibot.wiki d36f8cad3071de073458472e46242271270610a090fe33f3fdedf9d959094a97
+F www/antibot.wiki f47a9235ce68d7f5638f2d432edea8bb7213f0bfb951c7833b13e16e00db0baa
 F www/apple-touch-icon.png 68adbb71243e6c7c4eddeeeda339c76ef77084e5
 F www/background.jpg 85f8f27f45a743484488e6c5cf0bd060137973a8
 F www/backoffice.md daad9c846687cc1af67ee770f0a3e73d18957997b6b96212c9b3777c1acccefc
@@ -1056,8 +1056,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 5fb459afc76e263ebccbf7de52c0e21d825eaf19db1278855d2fe486c4f4f6b6
-R a6d0be9cfada74640288c7b8215e3ac4
+P 7cf5eb8adb115edf3f608f5e986bfc23dc6ed6442f73ff95d0282ad5a31717eb
+R 6c98f60299cf856b4de26051b22172b0
 U stephan
-Z ac1db089a139f509c37976880cef06e7
+Z 5fb4fb36e8938991237b5d8888ae7d00
 # Remove this line to create a well-formed Fossil manifest.

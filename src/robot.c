@@ -99,7 +99,7 @@ static struct RobotCache {
 ** how much a client that has passed the captcha may use.
 */
 
-static void robot_ip_prefix(const char*, char*, int);  /* Forward refs */
+static int robot_ip_prefix(const char*, char*, int);  /* Forward refs */
 static int robot_budget_enabled(void);
 static int robot_load_is_high(void);
 
@@ -909,14 +909,15 @@ int robot_restrict_zip(int rid){
 ** reply.
 **
 ** Budgets are measured as a fraction of one CPU core.  A budget of
-** 0.1 allows a client to use, on average, 6 CPU-seconds per minute,
-** with bursts of up to ROBOT_BUDGET_BURST times that rate.
+** 0.1 allows a client to use, on average, 6 CPU-seconds per minute.
+** A key may run up to robot-budget-burst seconds of use at its
+** budgeted rate ahead of that average before it is over budget.
 **
 ** Each key in the database has a single number, tfree: the time at
 ** which its debt will have been paid off.  A request which uses C
 ** CPU-seconds, charged against a budget of R, moves tfree to
 ** max(tfree,now)+C/R.  The key is over budget if tfree is more than
-** ROBOT_BUDGET_BURST seconds in the future.  So checking a budget
+** robot-budget-burst seconds in the future.  So checking a budget
 ** needs only a read of the database, and does not need the rate.
 **
 ** Keys:
@@ -928,8 +929,13 @@ int robot_restrict_zip(int rid){
 **                  IPv6 /64 network PREFIX.  The budget is the
 **                  robot-budget-ip setting.
 **
-**    "p:ADDRESS"   Clients from IP address ADDRESS which have passed
-**                  the captcha.  The budget is robot-budget-proven.
+**    "p:ADDRESS"   Clients which have passed the captcha, from the
+**                  IPv4 address ADDRESS or the IPv6 /64 network
+**                  ADDRESS.  The budget is robot-budget-proven.
+**
+**    "n:PREFIX"    Clients which have passed the captcha, from the
+**                  IPv4 /24 network PREFIX.  The budget is
+**                  ROBOT_BUDGET_NET_MULTIPLE times robot-budget-proven.
 **
 **    "p*"          All clients which have passed the captcha,
 **                  collectively.  The budget is robot-budget-proven-all.
@@ -971,9 +977,16 @@ int robot_restrict_zip(int rid){
 ** SETTING: robot-budget-proven          width=10 default=0
 **
 ** The share of one CPU core which a client that is not logged in, but
-** has passed the robot captcha, may use from any one IP address.
-** Requests beyond that are refused with "429 Too Many Requests"
-** until the client has slowed down.  "0" disables this budget.
+** has passed the robot captcha, may use from any one IPv4 address or
+** IPv6 /64 network.  Requests beyond that are refused with "429 Too
+** Many Requests" until the client has slowed down.  "0" disables this
+** budget.
+**
+** Passing the captcha is valid for a whole IPv4 /24 network, so the
+** clients of each /24 network together also get four times this
+** budget.  A crawler on one address is limited by its own budget and
+** leaves its neighbors alone, while one which moves from address to
+** address within its network is limited by the network's budget.
 ** See also [[robot-budget-all]].
 */
 
@@ -991,11 +1004,23 @@ int robot_restrict_zip(int rid){
 */
 
 /*
-** How many seconds of use at the budgeted rate a key may run ahead.
+** SETTING: robot-budget-burst            width=10 default=60
+**
+** How far ahead of its budget a client may run, in seconds of use at
+** the budgeted rate.  With [[robot-budget-ip]] at 0.05 and a burst of
+** 60, a network may use 3 CPU-seconds all at once before it is over
+** budget, then 0.05 CPU-seconds per second on average.  It applies to
+** all of the robot-budget-* budgets.  Larger values tolerate brief
+** bursts of activity, such as a person opening many pages at once,
+** but let a crawler use more before it is stopped.  Values below 1
+** are treated as 1.  See also [[robot-budget-all]].
 */
-#ifndef ROBOT_BUDGET_BURST
-# define ROBOT_BUDGET_BURST 60.0
-#endif
+
+/*
+** The budget of the clients of an IPv4 /24 network which have passed
+** the captcha, as a multiple of robot-budget-proven.
+*/
+#define ROBOT_BUDGET_NET_MULTIPLE 4.0
 
 /*
 ** Keys whose debt was paid off this many seconds ago are deleted.
@@ -1013,6 +1038,7 @@ static struct RobotBudget {
   double rIp;          /* robot-budget-ip */
   double rProven;      /* robot-budget-proven */
   double rProvenAll;   /* robot-budget-proven-all */
+  double rBurst;       /* robot-budget-burst */
   int bRefused;        /* This request was refused by robot_budget_refuse() */
   int bShared;         /* The database was named by setting or option */
   double tfree[2];     /* Cached results of robot_budget_tfree() */
@@ -1087,6 +1113,8 @@ static int robot_budget_enabled(void){
       budget.rIp = atof(db_get("robot-budget-ip","0"));
       budget.rProven = atof(db_get("robot-budget-proven","0"));
       budget.rProvenAll = atof(db_get("robot-budget-proven-all","0"));
+      budget.rBurst = atof(db_get("robot-budget-burst","60"));
+      if( !(budget.rBurst>=1.0) ) budget.rBurst = 1.0;
       if( budget.rAll>0.0 || budget.rIp>0.0 || budget.rProven>0.0
        || budget.rProvenAll>0.0
       ){
@@ -1142,8 +1170,11 @@ static sqlite3 *robot_budget_open(int bCreate){
 ** address, in canonical form.  An IPv4 address mapped into IPv6, such
 ** as "::ffff:1.2.3.4", is treated as IPv4.  An address which cannot
 ** be parsed is copied unchanged.
+**
+** Return 4 for an IPv4 address, 6 for an IPv6 address, or 0 if the
+** address cannot be parsed.
 */
-static void robot_ip_prefix(const char *zIp, char *zBuf, int nBuf){
+static int robot_ip_prefix(const char *zIp, char *zBuf, int nBuf){
   const char *zLastColon = strrchr(zIp, ':');
   if( zLastColon && strchr(zLastColon, '.') ){
     zIp = zLastColon+1;   /* IPv4 mapped into IPv6 */
@@ -1153,8 +1184,10 @@ static void robot_ip_prefix(const char *zIp, char *zBuf, int nBuf){
     const char *zDot = strrchr(zIp, '.');
     if( zDot ){
       sqlite3_snprintf(nBuf, zBuf, "%.*s", (int)(zDot - zIp), zIp);
+      return 4;
     }else{
       sqlite3_snprintf(nBuf, zBuf, "%s", zIp);
+      return 0;
     }
   }else{
     unsigned int aGrp[8];
@@ -1189,11 +1222,33 @@ static void robot_ip_prefix(const char *zIp, char *zBuf, int nBuf){
     }
     if( *z!=0 || nHead+nTail>8 ){
       sqlite3_snprintf(nBuf, zBuf, "%s", zIp);
-      return;
+      return 0;
     }
     for(i=0; i<nTail; i++) aGrp[8-nTail+i] = aTail[i];
     sqlite3_snprintf(nBuf, zBuf, "%x:%x:%x:%x",
                      aGrp[0], aGrp[1], aGrp[2], aGrp[3]);
+    return 6;
+  }
+}
+
+/*
+** Compute the keys of the robot-budget-proven budgets of the current
+** client: "p:" with its IPv4 address or IPv6 /64 network into *pzAddr,
+** and, for IPv4, "n:" with its /24 network into *pzNet, or else NULL.
+** The caller must free both with fossil_free().
+*/
+static void robot_budget_proven_keys(char **pzAddr, char **pzNet){
+  const char *zIp = PD("REMOTE_ADDR","");
+  const char *zColon = strrchr(zIp, ':');
+  char zPrefix[64];
+  int eFamily = robot_ip_prefix(zIp, zPrefix, sizeof(zPrefix));
+  *pzNet = 0;
+  if( eFamily==6 ){
+    *pzAddr = mprintf("p:%s", zPrefix);
+  }else{
+    if( eFamily==4 && zColon ) zIp = zColon+1;  /* IPv4 mapped into IPv6 */
+    *pzAddr = mprintf("p:%s", zIp);
+    if( eFamily==4 ) *pzNet = mprintf("n:%s", zPrefix);
   }
 }
 
@@ -1215,15 +1270,17 @@ static double robot_budget_tfree(int bProven){
   budget.tfree[bProven] = 0.0;
   if( (db = robot_budget_open(0))==0 ) return 0.0;
   if( sqlite3_prepare_v2(db,
-        "SELECT max(tfree) FROM budget WHERE key IN (?1,?2)",
+        "SELECT max(tfree) FROM budget WHERE key IN (?1,?2,?3)",
         -1, &pStmt, 0)!=SQLITE_OK ){
     sqlite3_finalize(pStmt);
     return 0.0;
   }
   if( bProven ){
     if( budget.rProven>0.0 ){
-      char *zKey = mprintf("p:%s", zIp);
-      sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+      char *zAddr, *zNet;
+      robot_budget_proven_keys(&zAddr, &zNet);
+      sqlite3_bind_text(pStmt, 1, zAddr, -1, fossil_free);
+      if( zNet ) sqlite3_bind_text(pStmt, 3, zNet, -1, fossil_free);
     }
     if( budget.rProvenAll>0.0 ){
       sqlite3_bind_text(pStmt, 2, "p*", -1, SQLITE_STATIC);
@@ -1268,7 +1325,7 @@ static double robot_budget_now(void){
 */
 int robot_budget_exceeded(int bProven){
   if( !robot_budget_enabled() ) return 0;
-  return robot_budget_tfree(bProven) > robot_budget_now()+ROBOT_BUDGET_BURST;
+  return robot_budget_tfree(bProven) > robot_budget_now()+budget.rBurst;
 }
 
 /*
@@ -1278,7 +1335,7 @@ int robot_budget_exceeded(int bProven){
 */
 void robot_budget_refuse(void){
   double rWait = robot_budget_tfree(1) - robot_budget_now()
-                    - ROBOT_BUDGET_BURST;
+                    - budget.rBurst;
   int nWait = rWait<1.0 ? 1 : (int)rWait + 1;
   budget.bRefused = 1;
   cgi_reset_content();
@@ -1410,10 +1467,20 @@ static void robot_budget_charge_inner(void){
       sqlite3_reset(pStmt);
     }
     if( budget.rProven>0.0 ){
-      zKey = mprintf("p:%s", zIp);
-      sqlite3_bind_text(pStmt, 1, zKey, -1, fossil_free);
+      /* Refusals are charged to the client's own address and network,
+      ** so that a client which keeps retrying stays refused. */
+      char *zAddr, *zNet;
+      robot_budget_proven_keys(&zAddr, &zNet);
+      sqlite3_bind_text(pStmt, 1, zAddr, -1, fossil_free);
       sqlite3_bind_double(pStmt, 4, budget.rProven);
       sqlite3_step(pStmt);
+      if( zNet ){
+        sqlite3_reset(pStmt);
+        sqlite3_bind_text(pStmt, 1, zNet, -1, fossil_free);
+        sqlite3_bind_double(pStmt, 4,
+                            budget.rProven*ROBOT_BUDGET_NET_MULTIPLE);
+        sqlite3_step(pStmt);
+      }
     }
   }else{
     if( budget.rAll>0.0 ){
@@ -1484,9 +1551,10 @@ void robot_budget_page(void){
   zName = robot_budget_dbname();
   @ <p>Budgets, as shares of one CPU core:
   @ all=%g(budget.rAll), per-network=%g(budget.rIp),
-  @ proven=%g(budget.rProven), proven-all=%g(budget.rProvenAll).
-  @ Burst: %d((int)ROBOT_BUDGET_BURST)
-  @ seconds.  <a href="%R/setup_robot">Change</a><br>
+  @ proven=%g(budget.rProven) (per IPv4 /24 network:
+  @ %g(budget.rProven*ROBOT_BUDGET_NET_MULTIPLE)),
+  @ proven-all=%g(budget.rProvenAll).
+  @ Burst: %g(budget.rBurst) seconds.  <a href="%R/setup_robot">Change</a><br>
   @ Database: %h(zName ? zName : "(none)")</p>
   if( zName && budget.bShared ){
     @ <p>This database may be shared with other repositories, whose
@@ -1517,7 +1585,7 @@ void robot_budget_page(void){
     double rDebt = tfree>rNow ? tfree-rNow : 0.0;
     n++;
     @ <tr><td>%h(zKey)
-    @ <td>%s(rDebt>ROBOT_BUDGET_BURST ? "<b>over</b>" : "ok")
+    @ <td>%s(rDebt>budget.rBurst ? "<b>over</b>" : "ok")
     @ <td align="right">%.1f(rDebt)
     @ <td align="right">%lld(nReq)
     @ <td align="right">%.2f(rCpu)

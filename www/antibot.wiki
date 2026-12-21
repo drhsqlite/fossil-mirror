@@ -337,9 +337,15 @@ which use more than their share are restricted:
      requests over thousands of IP addresses.
 
   *  [/help/robot-budget-proven|robot-budget-proven] applies to clients
-     which have passed the captcha but are not logged in, per IP
-     address.  An address over its budget is refused with
-     "429 Too Many Requests" until it slows down.
+     which have passed the captcha but are not logged in, per IPv4
+     address or IPv6 /64 network.  An address or network over its
+     budget is refused with "429 Too Many Requests" until it slows
+     down.  Since passing the captcha is valid for a whole IPv4 /24
+     network, each /24 network also gets a budget of four times
+     robot-budget-proven, which stops a crawler from escaping its
+     budget by moving to a neighboring address.  A crawler on a single
+     address runs out of its own budget long before its network's, so
+     its neighbors are not affected.
 
   *  [/help/robot-budget-proven-all|robot-budget-proven-all] applies
      to all clients which have passed the captcha but are not logged
@@ -353,7 +359,9 @@ which use more than their share are restricted:
      retrying.
 
 Each budget is a share of one CPU core: 0.1 means an average of 6
-CPU-seconds per minute, with bursts of up to one minute's worth.  All
+CPU-seconds per minute, with bursts of up to
+[/help/robot-budget-burst|robot-budget-burst] seconds' worth, one
+minute by default.  All
 are 0, meaning disabled, by default.  Users who are logged in, even as
 "anonymous", clients with an [/tokens|access token], requests which
 match the robot-exception setting, and sync and clone requests are

@@ -567,8 +567,10 @@ void setup_robots(void){
   @     (Property: <a href="%R/help/robot-budget-ip">robot-budget-ip</a>)
   @     <br>
   entry_attribute("", 11, "robot-budget-ip", "rbbip", "0", 0);
-  @ <li>Clients which have passed the captcha, per IP address.  An address
-  @     which exceeds it is refused with "429 Too Many Requests".
+  @ <li>Clients which have passed the captcha, per IPv4 address or IPv6
+  @     /64 network, which is refused with "429 Too Many Requests" when it
+  @     exceeds it.  Each IPv4 /24 network also gets four times this
+  @     budget, so that a client cannot escape it by changing addresses.
   @     (Property:
   @     <a href="%R/help/robot-budget-proven">robot-budget-proven</a>)
   @     <br>
@@ -581,6 +583,13 @@ void setup_robots(void){
   @     <br>
   entry_attribute("", 11, "robot-budget-proven-all", "rbbprva", "0", 0);
   @ </ul>
+  @ <p><b>Budget burst</b><br>
+  @ How far ahead of its budget a client may run before it is over
+  @ budget, in seconds of use at the budgeted rate.  Applies to all of
+  @ the budgets above.
+  @ (Property: <a href="%R/help/robot-budget-burst">robot-budget-burst</a>)
+  @ <br>
+  entry_attribute("", 11, "robot-budget-burst", "rbbburst", "60", 0);
   @ <p><b>Budget database</b><br>
   @ An SQLite database for the budgets, which several repositories may
   @ share so that a client's use of all of them is charged together.
