@@ -144,10 +144,15 @@ override them:
 
 ### Runtime search paths
 
-If `configure` finds zlib or OpenSSL through an explicit `-L` directory, it
-adds a matching rpath. Pkgsrc and similar systems want this. Others forbid it.
-To avoid it, do not pass `--with-zlib=/usr` or `--with-openssl=/usr`: let
-`configure` find the system libraries itself. Check with:
+`configure` doesn't add an rpath for the `-L` directories it uses, because a
+library can be in one directory at build time and in another when Fossil runs.
+If `configure` finds OpenSSL with `pkg-config`, it uses the linker flags from
+the `.pc` file, including any `-Wl,-R`. For any other library directory that
+the runtime linker doesn't search, put the runtime path in `LDFLAGS`:
+
+    LDFLAGS="-Wl,-R/opt/pkg/lib" ./configure --with-openssl=/opt/pkg
+
+Check with:
 
     readelf -d fossil | grep -E 'RPATH|RUNPATH'
 

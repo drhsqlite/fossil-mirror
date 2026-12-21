@@ -1,5 +1,5 @@
-C Fix\stest\ssuite\sscript\sfailures\son\sWindows\srelated\sto\sTcl\sbehaving\sdifferently.
-D 2026-12-21T08:52:05.489
+C Fix\show\sconfigure\slinks\szlib\sand\sOpenSSL\sfrom\soutside\sthe\scompiler's\sdefault\ndirectories,\sfollowing\scomments\sfrom\sTaylor\sR\sCampbell\son\spkgsrc-users.\sUpdated\ndocs.
+D 2026-12-21T11:30:04.154
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -17,7 +17,7 @@ F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def 3c92eed3c583fe8a59a1c34ab5aed56c6cd51788bac69febdd9903a87be55e68
+F auto.def bc62dc54eacd30174691f2620688436a1257e371d53c166beefac383fbb50d8b
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -971,7 +971,7 @@ F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0f
 F www/mirrortogithub.md 88421f30a77e9e52fd72e0ee2094a1b71126a92307bd63b93789812d438307d6
 F www/mkindex.tcl 4095d1b91193900ace873c8213d9d2658d45ce3ec6f441ad3b6e12a274e71229 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
-F www/packaging.md 0531463132c8f1e6f19d5ad80c03213af2f9d67b649db2dd913c679e3bfddda4
+F www/packaging.md 9a958792301b7aa9132bde0a64d33cefdd8aead0797e58e4ad790ce6e200ff3e
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
 F www/patchcmd.md eec1e87eb12649e85ff434833e63c2e169195e70333ca4510238b298f54a955e
 F www/permutedindex.html 196e28c0111694bd9a74c1a7a498cef7bdcbf994adf7dfc92da694577ffacdfc
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P a329ae6e11d466d1bf70dc6b7fb223843539608cc277456df8517f6b80d16b26
-R 33f62c78b555679b2d270004263dfd45
+P b6ae94c44af5e11d160c68ac4a50f42f1399afd1feffac01724ac5d7ef61f7c1
+R 52dc4785368936dbee3d36293e2ecbb8
 U danshearer
-Z 7f4d5868496dacc107d174844f494450
+Z a87f14fd4d20d7777182b87b44096017
 # Remove this line to create a well-formed Fossil manifest.
