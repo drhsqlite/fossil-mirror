@@ -136,8 +136,10 @@ test_eq manifest-case-no-commit [manifest_ci case] ""
 write_file run.sh "#!/bin/sh\n"
 fossil add run.sh
 fossil commit -m exec
-file attributes run.sh -permissions 0755
-fossil commit -m exec-set
+if {!$::is_windows} {
+  file attributes run.sh -permissions 0755
+  fossil commit -m exec-set
+}
 fossil branch new side $manifestV2
 fossil update side
 test manifest-json-update-side {$CODE == 0}
@@ -171,6 +173,7 @@ foreach {manifestName manifestPath manifestWant} [list \
     cherrypick "\$.Q\[0\].type" + \
     tag "\$.T\[0\].name" sym-release \
 ] {
+  if {$manifestName eq "exec" && $::is_windows} continue
   switch $manifestName {
     exec { set manifestOf [manifest_ci exec-set] }
     rename { set manifestOf $manifestV2 }

@@ -857,7 +857,7 @@ write_file cgi.ctl \
     "repository: [file nativename $cgiRepo]\ncgi-debug: debug.txt\n"
 file delete debug.txt
 set ::env(REQUEST_METHOD) GET
-set ::env(SCRIPT_NAME) ""
+set ::env(SCRIPT_NAME) /s
 set ::env(PATH_INFO) /test-env
 set ::env(QUERY_STRING) "dbg=1"
 set ::env(REMOTE_ADDR) 127.0.0.1

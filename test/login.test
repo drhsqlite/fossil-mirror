@@ -642,7 +642,7 @@ fossil sql "UPDATE user SET login='nobody' WHERE login='nobody-saved'"
 
 write_file login.ctl "repository: [file nativename $loginRepo]\n"
 proc login_cgi {user} {
-  set vars [list REQUEST_METHOD GET SCRIPT_NAME "" PATH_INFO /test-env \
+  set vars [list REQUEST_METHOD GET SCRIPT_NAME /s PATH_INFO /test-env \
       REMOTE_ADDR 9.9.9.9 REMOTE_USER $user]
   foreach {name value} $vars { set ::env($name) $value }
   fossil_raw cgi login.ctl
@@ -1270,7 +1270,7 @@ test login-resetpw-url-nouser {[string match "*/resetpw/* 0 (???)*" $RESULT]}
 # where the file stays readable (as for root).
 
 write_file lnoperm.fossil "x\n"
-file attributes lnoperm.fossil -permissions 0000
+if {!$::is_windows} { file attributes lnoperm.fossil -permissions 0000 }
 if {![file readable lnoperm.fossil]} {
   login_config peer-repo-2222222222222222 [file join [pwd] lnoperm.fossil]
   set loginSess [login_session loginbob groupnew2]
@@ -1287,7 +1287,7 @@ if {![file readable lnoperm.fossil]} {
   test_skip_part \
       "login-group-noperm-*: need a file the user running the tests cannot read"
 }
-file attributes lnoperm.fossil -permissions 0644
+if {!$::is_windows} { file attributes lnoperm.fossil -permissions 0644 }
 
 ###############################################################################
 # Pages that depend on the client.  A request with a "Mobi" User-Agent is
@@ -1459,7 +1459,7 @@ test login-local-ssh {[login_method $loginReply] eq "LOCAL"
 
 # Under CGI with no QUERY_STRING, the redirect to /login names only the page.
 proc login_cgi_path {path} {
-  set vars [list REQUEST_METHOD GET SCRIPT_NAME "" PATH_INFO $path \
+  set vars [list REQUEST_METHOD GET SCRIPT_NAME /s PATH_INFO $path \
       REMOTE_ADDR 9.9.9.9]
   foreach {name value} $vars { set ::env($name) $value }
   fossil_raw cgi login.ctl

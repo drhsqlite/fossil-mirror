@@ -43,6 +43,12 @@ test_setup
 set urlRepo [file join [pwd] .rep.fossil]
 set urlDir [pwd]
 
+# Fossil on Windows puts the drive letter of the current directory before
+# /nosuchdir in the name of a file: URL.
+set urlNoDir [file normalize /nosuchdir]
+set urlNoDirMap \
+    [list file:///nosuchdir file://$urlNoDir /nosuchdir $urlNoDir]
+
 ###############################################################################
 # The parts of a URL.
 
@@ -190,6 +196,7 @@ foreach {urlName urlText urlExpected} {
   {isFile 1 name {/nosuchdir/my r.fossil}
    canonical file:///nosuchdir/my+r.fossil}
 } {
+  set urlExpected [string map $urlNoDirMap $urlExpected]
   url_parse_test url-parse-$urlName $urlText {} $urlExpected
 }
 
@@ -263,9 +270,10 @@ test url-parse-ssh-fossil-twice {$CODE == 1 &&
     [string match "*more than one fossil= query parameter*" $RESULT]}
 
 # A very long user name, password, host and path.  The four together stay
-# under the 128 KB that Linux allows for one argument.
+# under the 128 KB that Linux allows for one argument, and under the
+# 32767 characters that Windows allows for a command line.
 #
-set urlLong [string repeat a 30000]
+set urlLong [string repeat a [expr {$is_windows ? 7000 : 30000}]]
 url_parse_test url-parse-long http://$urlLong:$urlLong@$urlLong/$urlLong {} \
     [list user $urlLong passwd $urlLong name $urlLong path /$urlLong]
 
@@ -387,6 +395,7 @@ foreach {urlName urlSql urlExpected} {
   null       {coalesce(url_nouser(NULL),'null')}   null
 } {
   fossil sql "SELECT $urlSql"
+  set urlExpected [string map $urlNoDirMap $urlExpected]
   test_eq url-nouser-sql-$urlName [string trim $RESULT] $urlExpected
 }
 
@@ -1005,7 +1014,7 @@ cd ..
 # stop the exchange.
 #
 file mkdir readonly
-file attributes readonly -permissions 0555
+if {!$is_windows} { file attributes readonly -permissions 0555 }
 if {$is_windows || [file writable readonly]} {
   test_skip_part "cannot make a directory that fossil cannot write in"
 } else {
@@ -1017,7 +1026,7 @@ if {$is_windows || [file writable readonly]} {
       [glob -nocomplain http-re*] eq ""}
   cd ..
 }
-file attributes readonly -permissions 0755
+if {!$is_windows} { file attributes readonly -permissions 0755 }
 
 ###############################################################################
 # The login card of a sync request.  test-httpmsg --xfer sends the
