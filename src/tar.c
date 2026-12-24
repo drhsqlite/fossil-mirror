@@ -527,6 +527,10 @@ void test_tarball_cmd(void){
 ** politely expands into a subdir instead of filling your current dir
 ** with source files. For example, pass an artifact hash or "ProjectName".
 **
+** If setmtimeFlag is true then each SCM-managed file gets the timestamp
+** of the check-in which last modified it, as reported by
+** mtime_of_manifest_file().  Directories, generated manifest files, and,
+** if setmtimeFlag is false, all files get the timestamp of check-in RID.
 */
 void tarball_of_checkin(
   int rid,             /* The RID of the check-in from which to form a tarball*/
@@ -534,7 +538,8 @@ void tarball_of_checkin(
   const char *zDir,    /* Directory prefix for all file added to tarball */
   Glob *pInclude,      /* Only add files matching this pattern */
   Glob *pExclude,      /* Exclude files matching this pattern */
-  int listFlag         /* Show filenames on stdout */
+  int listFlag,        /* Show filenames on stdout */
+  int setmtimeFlag     /* Set each file's mtime to its SCM-side time */
 ){
   Blob mfile, hash, file;
   Manifest *pManifest;
@@ -629,8 +634,18 @@ void tarball_of_checkin(
         zName = blob_str(&filename);
         if( listFlag ) fossil_print("%s\n", zName);
         if( pTar ){
+          unsigned int mFTime = mTime;   /* mtime for this file */
+          if( setmtimeFlag ){
+            i64 iMtime = 0;
+            if( mtime_of_manifest_file(rid, fid, &iMtime)==0 && iMtime>0 ){
+              mFTime = (unsigned int)iMtime;
+            }
+            /* Add any new directories first, so that they get the
+            ** check-in's timestamp instead of this file's. */
+            tar_add_directory_of(zName, blob_size(&filename), mTime);
+          }
           content_get(fid, &file);
-          tar_add_file(zName, &file, manifest_file_mperm(pFile), mTime);
+          tar_add_file(zName, &file, manifest_file_mperm(pFile), mFTime);
           blob_reset(&file);
         }
       }
@@ -680,6 +695,10 @@ void tarball_of_checkin(
 **   -l|--list               Show archive content on stdout
 **   --name DIRECTORYNAME    The name of the top-level directory in the archive
 **   -R REPOSITORY           Specify a Fossil repository
+**   --setmtime              Set timestamps of all files to match their
+**                           SCM-side times (the timestamp of the last
+**                           check-in which modified them) instead of the
+**                           timestamp of VERSION
 */
 void tarball_cmd(void){
   int rid;
@@ -690,6 +709,7 @@ void tarball_cmd(void){
   const char *zInclude;
   const char *zExclude;
   int listFlag = 0;
+  int setmtimeFlag;
   const char *zOut;
   zName = find_option("name", 0, 1);
   zExclude = find_option("exclude", "X", 1);
@@ -698,6 +718,7 @@ void tarball_cmd(void){
   if( zInclude ) pInclude = glob_create(zInclude);
   db_find_and_open_repository(0, 0);
   listFlag = find_option("list","l",0)!=0;
+  setmtimeFlag = find_option("setmtime",0,0)!=0;
 
   /* We should be done with options.. */
   verify_all_options();
@@ -720,7 +741,7 @@ void tarball_cmd(void){
     zName = archive_base_name(rid);
   }
   tarball_of_checkin(rid, zOut ? &tarball : 0,
-                     zName, pInclude, pExclude, listFlag);
+                     zName, pInclude, pExclude, listFlag, setmtimeFlag);
   glob_free(pInclude);
   glob_free(pExclude);
   if( listFlag ) fflush(stdout);
@@ -1038,7 +1059,7 @@ void tarball_page(void){
   cgi_check_for_malice();
   blob_zero(&tarball);
   if( cache_read(&tarball, zKey)==0 ){
-    tarball_of_checkin(rid, &tarball, zName, pInclude, pExclude, 0);
+    tarball_of_checkin(rid, &tarball, zName, pInclude, pExclude, 0, 0);
     cache_write(&tarball, zKey);
   }
   glob_free(pInclude);

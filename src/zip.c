@@ -242,6 +242,16 @@ void zip_set_timedate(double rDate){
 }
 
 /*
+** Set the date and time from a Unix timestamp.
+*/
+static void zip_set_timedate_unix(i64 iTime){
+  char *zDate = db_text(0, "SELECT datetime(%lld,'unixepoch')", iTime);
+  zip_set_timedate_from_str(zDate);
+  fossil_free(zDate);
+  unixTime = (int)iTime;
+}
+
+/*
 ** Append a single file to a growing ZIP archive.
 **
 ** pFile is the file to be appended.  zName is the name
@@ -422,11 +432,11 @@ static void zip_add_file_to_sqlar(
     );
     assert( p->pInsert );
 
-    sqlite3_bind_int64(p->pInsert, 3, unixTime);
     blob_zero(p->pBlob);
   }
 
   if( nName==0 ) return;
+  sqlite3_bind_int64(p->pInsert, 3, unixTime);
   if( pFile==0 ){
     /* Directory. */
     if( zName[nName-1]=='/' ) nName--;
@@ -707,6 +717,10 @@ void filezip_cmd(void){
 ** politely expands into a subdir instead of filling your current dir
 ** with source files. For example, pass a commit hash or "ProjectName".
 **
+** If setmtimeFlag is true then each SCM-managed file gets the timestamp
+** of the check-in which last modified it, as reported by
+** mtime_of_manifest_file().  Directories, generated manifest files, and,
+** if setmtimeFlag is false, all files get the timestamp of check-in RID.
 */
 static void zip_of_checkin(
   int eType,          /* Type of archive (ZIP or SQLAR) */
@@ -715,7 +729,8 @@ static void zip_of_checkin(
   const char *zDir,   /* Top-level directory of the archive */
   Glob *pInclude,     /* Only include files that match this pattern */
   Glob *pExclude,     /* Exclude files that match this pattern */
-  int listFlag        /* Print each file on stdout */
+  int listFlag,       /* Print each file on stdout */
+  int setmtimeFlag    /* Set each file's mtime to its SCM-side time */
 ){
   Blob mfile, hash, file;
   Manifest *pManifest;
@@ -818,7 +833,14 @@ static void zip_of_checkin(
         if( pZip ){
           content_get(fid, &file);
           zip_add_folders(&sArchive, zName);
+          if( setmtimeFlag ){
+            i64 iMtime = 0;
+            if( mtime_of_manifest_file(rid, fid, &iMtime)==0 && iMtime>0 ){
+              zip_set_timedate_unix(iMtime);
+            }
+          }
           zip_add_file(&sArchive, zName, &file, manifest_file_mperm(pFile));
+          if( setmtimeFlag ) zip_set_timedate(pManifest->rDate);
           blob_reset(&file);
         }
       }
@@ -845,6 +867,7 @@ static void archive_cmd(int eType){
   const char *zInclude;
   const char *zExclude;
   int listFlag = 0;
+  int setmtimeFlag;
   const char *zOut;
 
   zName = find_option("name", 0, 1);
@@ -853,6 +876,7 @@ static void archive_cmd(int eType){
   zInclude = find_option("include", 0, 1);
   if( zInclude ) pInclude = glob_create(zInclude);
   listFlag = find_option("list","l",0)!=0;
+  setmtimeFlag = find_option("setmtime",0,0)!=0;
   db_find_and_open_repository(0, 0);
 
   /* We should be done with options.. */
@@ -876,7 +900,7 @@ static void archive_cmd(int eType){
     zName = archive_base_name(rid);
   }
   zip_of_checkin(eType, rid, zOut ? &zip : 0,
-                 zName, pInclude, pExclude, listFlag);
+                 zName, pInclude, pExclude, listFlag, setmtimeFlag);
   glob_free(pInclude);
   glob_free(pExclude);
   if( zOut ){
@@ -912,6 +936,10 @@ static void archive_cmd(int eType){
 **   -l|--list               Show archive content on stdout
 **   --name DIRECTORYNAME    The name of the top-level directory in the archive
 **   -R REPOSITORY           Specify a Fossil repository
+**   --setmtime              Set timestamps of all files to match their
+**                           SCM-side times (the timestamp of the last
+**                           check-in which modified them) instead of the
+**                           timestamp of VERSION
 */
 void zip_cmd(void){
   archive_cmd(ARCHIVE_ZIP);
@@ -944,6 +972,10 @@ void zip_cmd(void){
 **   -l|--list               Show archive content on stdout
 **   --name DIRECTORYNAME    The name of the top-level directory in the archive
 **   -R REPOSITORY           Specify a Fossil repository
+**   --setmtime              Set timestamps of all files to match their
+**                           SCM-side times (the timestamp of the last
+**                           check-in which modified them) instead of the
+**                           timestamp of VERSION
 */
 void sqlar_cmd(void){
   archive_cmd(ARCHIVE_SQLAR);
@@ -1127,7 +1159,7 @@ void baseline_zip_page(void){
   cgi_check_for_malice();
   blob_zero(&zip);
   if( cache_read(&zip, zKey)==0 ){
-    zip_of_checkin(eType, rid, &zip, zName, pInclude, pExclude, 0);
+    zip_of_checkin(eType, rid, &zip, zName, pInclude, pExclude, 0, 0);
     cache_write(&zip, zKey);
   }
   glob_free(pInclude);

@@ -1,5 +1,5 @@
-C Fix\show\sconfigure\slinks\szlib\sand\sOpenSSL\sfrom\soutside\sthe\scompiler's\sdefault\ndirectories,\sfollowing\scomments\sfrom\sTaylor\sR\sCampbell\son\spkgsrc-users.\sUpdated\ndocs.
-D 2026-12-21T11:30:04.154
+C Add\sthe\s--setmtime\sflag\sto\sthe\szip/tar/sqlar\scommands,\sas\ssuggsted\sin\s[forum:1b79b77158|forum\spost\s2026-12-24T08:48:36Z].
+D 2026-12-24T11:02:03.174
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -581,7 +581,7 @@ F src/style.uvlist.css 7b6a497b7e816461e6aa47210fa03c7ab8b618a93d8bc005d029636f1
 F src/style.wikiedit.css 83243f9873a70e0e1b940b57789aad76b84dc222300b1203a9ffb0f88d807587
 F src/sync.c 29975061e4b7ad86d4cc4a706f44a81b694d17307df85bccc78241dea4253cb2
 F src/tag.c f95a37f3a3ebf41b2e3e220c14ac6b09e31e2af2a48a17bdf01a1a07fdfb5b86
-F src/tar.c 1e09f93dff11c0e0bd339504df4c37ba1a209b1523f5f1779e6b5d73b5a2c583
+F src/tar.c 2112ebb63894e07891bd3bd502f3a396156a5067d17a4cc9d1338f9303691604
 F src/terminal.c 1f497ac2f122d3fc856aac9386c064c10e10bf148467986ef73c7562f9379872
 F src/th.c 0e1835070bd53fda86c6f6a27a0c245b5a1d11b07d2c5f6ebc9f7e9611541c9a
 F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
@@ -611,7 +611,7 @@ F src/winhttp.c 093582715f8a7b142b04b651b28473c585fc1e07f4570e33f64b122cf3e9457d
 F src/xfer.c 95f6fb927f9a44e23894fc34987d1f121cf60bb013a7e465f25cbcb0fb9c9151
 F src/xfersetup.c 91456753ed7097ee17b6e4052e091f13893e6c0f26c804bc41c967e864605b6b
 F src/xsystem.c c8c87776fa160083216bd35c69292a6c3b58870e4c9f6ff1859426b99ea1c106
-F src/zip.c fc5b5c2714c937ecaae4fc2e915cd01f0bde284e543e203b921641ca33c9154d
+F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
 F test/README.md f498eb1b2f737bba19895317cc2c97b8aa578c2963b4e2d44fc83dfd096149d2
@@ -858,7 +858,7 @@ F www/caps/index.md b79d2401eb47384d9b553a9e0a36e0870fa0bf77a90aeeee79d8a005f902
 F www/caps/login-groups.md b578bfee7063fe0a3fef310b79d0b9ca23e084b17aa3044d57f5a4b94b180b4d
 F www/caps/ref.html 82732721eff68eee38f791c89574d266c798026a61cb653d6ddd851402c4f0d5
 F www/cgi.wiki b9c5bcae4ac589ed274f8f4b2a64dc854f14c78883f4f0200504ec7e3cdf2b56
-F www/changes.wiki fc7c4d04e11641e2ccfa5abaf68f5281c7aca5b9e2b578349265ce1cf18af58a
+F www/changes.wiki e035d51d532f1f15e392037dcff64ac33d34848d73952b9314f3a4609b2bafc9
 F www/chat.md 9e962760a95d717205757d0839cd70a0f91471a23a5e0198c0b629b99889e078
 F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f6a2
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P b6ae94c44af5e11d160c68ac4a50f42f1399afd1feffac01724ac5d7ef61f7c1
-R 52dc4785368936dbee3d36293e2ecbb8
-U danshearer
-Z a87f14fd4d20d7777182b87b44096017
+P cdcd29b47058e5e8b040cf8b807ba42653f472067ab8a3e2998d0d0ebcf9ca77
+R ffef45db2e7f22471b8602fb7c9b890e
+U stephan
+Z 534780fa79da3bb6c02d6964b921cef1
 # Remove this line to create a well-formed Fossil manifest.

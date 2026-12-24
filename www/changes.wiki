@@ -13,6 +13,9 @@
        "USER@HOST:DIRECTORY" to specify a directory on a remote host in which
        the diff is to be taken.  The diff is run using SSH, the results are
        captured, then displayed locally using the Tcl/Tk diff GUI.
+  <li> Add the --setmtime option to the [/help/tarball|tarball],
+       [/help/zip|zip], and [/help/sqlar|sqlar] commands, to give each file
+       in the archive the timestamp of the check-in which last modified it.
   <li> Reworked the <tt>make container-*</tt> targets so that they work with
        <tt>CENGINE=container</tt> on macOS.  For the Docker default, this
        requires Engine 23, as it drops the old <tt>docker build buildx</tt>
