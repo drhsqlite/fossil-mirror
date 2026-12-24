@@ -23,6 +23,13 @@
   <li> Add the "[/help/attachment-size-limit|attachment-size-limit]" setting
        to limit the size of file attachments to wiki pages, tech notes,
        tickets, and forum posts.
+  <li> Add the "[/help/nobody-loadavg|nobody-loadavg]" and
+       "[/help/user-loadavg|user-loadavg]" settings, so that a busy server can
+       refuse requests from visitors who are not logged in first, and then
+       those from other non-administrators.
+       <b>Potentially incompatible change:</b> The
+       "[/help/max-loadavg|max-loadavg]" setting now also applies to
+       administrators.  Use user-loadavg to get its former behavior.
   <li> Forum enhancements:<ol type="a">
       <li> Forum post editing and replying was overhauled with a new UI. Clients
            with JavaScript disabled will still see the older forms.

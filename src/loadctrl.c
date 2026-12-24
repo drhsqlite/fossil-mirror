@@ -47,18 +47,36 @@ void loadavg_test_cmd(void){
 }
 
 /*
-** WEBPAGE:  test-overload
-**
-** Generate the response that would normally be shown only when
-** service is denied due to an overload condition.  This is for
-** testing of the overload warning page.
+** Generate the "Server Overload" page.  mxLoad is the load average limit
+** that is reported as having been exceeded.  If bInvite is true, then
+** logging in would bypass the limit, so invite the user to do that.
 */
-void overload_page(void){
-  double mxLoad = atof(db_get("max-loadavg", "0.0"));
+static void overload_reply(double mxLoad, int bInvite){
   style_set_current_feature("test");
   style_header("Server Overload");
-  @ <h2>The server load is currently too high.
-  @ Please try again later.</h2>
+  @ <h2>The server load is currently too high.</h2>
+  if( !bInvite ){
+    @ <p>Please try again later.</p>
+  }else{
+    /* After login, return to the page that was originally requested */
+    const char *zPathInfo = PD("PATH_INFO","");
+    const char *zQS = PD("QUERY_STRING","");
+    char *zGoto;
+    int bCanAnon;
+
+    bCanAnon = db_exists("SELECT 1 FROM user WHERE login='anonymous'"
+                         " AND octet_length(pw)>0 AND octet_length(cap)>0");
+    if( zPathInfo[0]=='/' ) zPathInfo++;
+    zGoto = mprintf("%s%s%s", zPathInfo, zQS[0] ? "?" : "", zQS);
+    @ <p><a href="%R/login?g=%T(zGoto)">Log in</a>
+    @ to bypass this restriction.
+    if( bCanAnon ){
+      @ <a href="%R/login?g=%T(zGoto)&anon=1">Anonymous login</a>
+      @ is available if you do not have a user id.
+    }
+    @ Or try again later.</p>
+    fossil_free(zGoto);
+  }
   @ <p>Current load average: %f(load_average())<br>
   @ Load average limit: %f(mxLoad)<br>
   @ URL: %h(g.zBaseURL)%h(P("PATH_INFO"))<br>
@@ -67,23 +85,78 @@ void overload_page(void){
 }
 
 /*
-** Abort the current page request if the load average of the host
-** computer is too high. Admin and Setup users are exempt from this
-** restriction.
+** WEBPAGE:  test-overload
+**
+** Generate the response that would normally be shown only when
+** service is denied due to an overload condition.  This is for
+** testing of the overload warning page.
 */
-void load_control(void){
-  double mxLoad = atof(db_get("max-loadavg", "0.0"));
-#if 1
-  /* Disable this block only to test load restrictions */
-  if( mxLoad<=0.0 || mxLoad>=load_average() ) return;
+void overload_page(void){
+  overload_reply(atof(db_get("max-loadavg", "0.0")), 0);
+}
 
-  login_check_credentials();
-  if(g.perm.Admin || g.perm.Setup){
-    return;
-  }
-#endif
-  overload_page();
+/*
+** Refuse the current request because the load average is greater
+** than mxLoad.  Invite the user to log in if bInvite is true.  This
+** routine does not return.
+*/
+static void overload_refuse(double mxLoad, int bInvite){
+  overload_reply(mxLoad, bInvite);
   cgi_set_status(503,"Server Overload");
   cgi_reply();
   exit(0);
+}
+
+/*
+** Return true if load average rLoad exceeds the limit mxLoad.  A limit
+** of zero or less means "no limit".
+*/
+static int load_exceeds(double rLoad, double mxLoad){
+  return mxLoad>0.0 && rLoad>mxLoad;
+}
+
+/*
+** Abort the current page request if the load average of the host
+** computer is too high for the current user:
+**
+**    max-loadavg       Applies to everyone, including administrators
+**
+**    user-loadavg      Applies to everyone except users with Admin
+**                      or Setup privilege
+**
+**    nobody-loadavg    Applies only to requests that are not logged in.
+**                      The /login page is exempt from this limit (but not
+**                      from the other two) since otherwise nobody would be
+**                      able to log in to get past it.
+**
+** The limits are independent of each other, but the intent is that
+** nobody-loadavg < user-loadavg < max-loadavg so that load is shed
+** progressively.
+*/
+void load_control(void){
+  double rLoad = load_average();
+  double mxAll = atof(db_get("max-loadavg", "0.0"));
+  double mxUser = atof(db_get("user-loadavg", "0.0"));
+  double mxNobody = atof(db_get("nobody-loadavg", "0.0"));
+  int bUser, bNobody;     /* True if over the user or nobody limits */
+
+  /* Check max-loadavg first, as it does not depend on who the user is */
+  if( load_exceeds(rLoad, mxAll) ) overload_refuse(mxAll, 0);
+
+  bUser = load_exceeds(rLoad, mxUser);
+  bNobody = load_exceeds(rLoad, mxNobody)
+              && fossil_strcmp(g.zPath,"login")!=0;
+  if( !bUser && !bNobody ) return;
+
+#ifdef FOSSIL_ENABLE_JSON
+  /* Must precede login_check_credentials(), or else a JSON client that
+  ** identifies itself using an authToken is mistaken for "nobody". */
+  if( g.json.isJsonMode ) json_auth_token();
+#endif
+  login_check_credentials();
+  if( g.perm.Admin || g.perm.Setup ) return;
+  if( bUser ) overload_refuse(mxUser, 0);
+
+  /* Only nobody-loadavg is exceeded, so logging in gets past the limit */
+  if( g.zLogin==0 ) overload_refuse(mxNobody, 1);
 }

@@ -594,19 +594,22 @@ void secaudit0_page(void){
     @ can be obtained from the /proc/loadavg file.
   }else {
     double r = atof(db_get("max-loadavg", "0.0"));
-    if( r<=0.0 ){
+    if( r<=0.0
+     && atof(db_get("user-loadavg", "0.0"))<=0.0
+     && atof(db_get("nobody-loadavg", "0.0"))<=0.0
+    ){
       @ <li><p>
       @ Load average limiting is turned off.  This can cause the server
       @ to bog down if many requests for expensive services (such as
       @ large diffs or tarballs) arrive at about the same time.
-      @ To fix this, set the
-      @ <a href='%R/setup_access#slal'>"Server Load Average Limit"</a> on the
+      @ To fix this, set one or more of the
+      @ <a href='%R/setup_access#slal'>"Server Load Average Limits"</a> on the
       @ <a href='%R/setup_access'>Access Control</a> page to the approximate
       @ the number of available cores on your server, or maybe just a little
       @ less.
     }else if( r>=8.0 ){
       @ <li><p>
-      @ The <a href='%R/setup_access#slal'>"Server Load Average Limit"</a> on
+      @ The <a href='%R/setup_access#slal'>max-loadavg limit</a> on
       @ the <a href="setup_access">Access Control</a> page is set to %g(r),
       @ which seems high.  Is this server really a %d((int)r)-core machine?
     }
@@ -730,11 +733,19 @@ void secaudit0_page(void){
          @ <li> Hyperlinks auto-enabled based on HTTP Header only.
          break;
     }
+    z = db_get("nobody-loadavg",0);
+    if( z && atof(z)>0.0 ){
+      @ <li> Maximum load average for requests that are not logged in: %h(z)
+    }
+    z = db_get("user-loadavg",0);
+    if( z && atof(z)>0.0 ){
+      @ <li> Maximum load average for non-administrators: %h(z)
+    }
     z = db_get("max-loadavg",0);
     if( z && atof(z)>0.0 ){
-      @ <li> Maximum load average for expensive requests: %h(z);
+      @ <li> Maximum load average for all users: %h(z)
     }else{
-      @ <li> No limits on the load average
+      @ <li> No load average limit for administrators
     }
     z = db_get("robot-restrict",robot_restrict_default());
     if( z==0 || strcmp(z,"off")==0 ){

@@ -31,10 +31,7 @@ due to excessive requests to expensive pages:
     received while the host load average is too high.
 
 Both of these load-control mechanisms are turned off by default, but
-they are recommended for high-traffic sites. Users with [admin
-permissions](caps/index.md) are exempt from these restrictions,
-provided they are logged in before the load gets too high (login is
-disabled under high load).
+they are recommended for high-traffic sites.
 
 The webpage cache is activated using the [`fossil cache init`](/help/cache)
 command-line on the server.  Add a `-R` option to
@@ -45,20 +42,41 @@ this is a separate file in the same directory and with the same name as
 the repository but with the “`.fossil`” suffix changed to “`.cache`”.
 
 To activate the server load control feature visit the Admin → Access
-setup page in the administrative web interface; in the “**Server Load
-Average Limit**” box enter the load average threshold above which “503
-Server Overload” replies will be issued for expensive requests.  On the
-self-hosting Fossil server, that value is set to 1.5, but you could
-easily set it higher on a multi-core server.
+setup page in the administrative web interface.  Under “**Server Load
+Average Limits**” enter the load average thresholds above which “503
+Server Overload” replies will be issued.  There are three:
 
-The maximum load average can also be set on the command line using
-commands like this:
+| Setting          | Who is refused when the load exceeds it            |
+|------------------|----------------------------------------------------|
+| `nobody-loadavg` | Visitors who are not logged in                     |
+| `user-loadavg`   | Everyone without [Admin or Setup][caps] capability |
+| `max-loadavg`    | Everyone, including administrators                 |
 
-    fossil setting max-loadavg 1.5
-    fossil all setting max-loadavg 1.5
+A value of 0.0, the default, means that there is no limit.  The limits
+are intended to be set in increasing order, so that the server sheds the
+requests of visitors who are not logged in first and those of its
+administrators last.  Suitable values depend on the number of cores in
+the server.
 
-The second form is especially useful for changing the maximum load
-average simultaneously on a large number of repositories.
+The `/login` page is exempt from `nobody-loadavg`, so visitors can log in
+(even as “anonymous”) to get past that limit, and the 503 page invites
+them to do so when that is the only limit exceeded.  It is not exempt from the
+other two, so administrators need to be logged in before the load exceeds
+`user-loadavg`.  Sync, clone, and chat requests are exempt from all three.
+
+The limits can also be set on the command line using commands like this:
+
+    fossil setting nobody-loadavg 1.5
+    fossil all setting nobody-loadavg 1.5
+
+The second form is especially useful for changing a limit
+simultaneously on a large number of repositories.  The command line is
+also the way to raise `max-loadavg` if it is set so low that
+administrators are locked out of the web interface.
+
+Before version 2.29, `max-loadavg` was the only limit and it did not
+apply to administrators.  To keep that behavior, move its value to
+`user-loadavg`.
 
 Note that this load-average limiting feature is only available on
 operating systems that support the [`getloadavg()`][gla] API.  Most
@@ -89,6 +107,7 @@ system that does not support `getloadavg()` and so the load-average
 limiter will not function.
 
 
+[caps]: ./caps/index.md
 [503]: http://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.5.4
 [hte]: /help/www/test-env
 [gla]: https://linux.die.net/man/3/getloadavg

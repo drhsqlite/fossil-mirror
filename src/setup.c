@@ -460,6 +460,41 @@ static void addAutoHyperlinkSettings(void){
 }
 
 /*
+** Insert code into the current page that allows the user to configure
+** the load average limits.
+*/
+static void addLoadavgSettings(void){
+  @ <p><b>Server Load Average Limits</b>
+  @ <br>Web page requests are refused with a "503 Server Overload" reply
+  @ while the load average on the host computer is above the limits
+  @ below.  A limit of 0.0 means no limit.  To shed load progressively,
+  @ set the limits in increasing order.<p>
+  entry_attribute("Limit for visitors who are not logged in", 11,
+                  "nobody-loadavg", "nbldavg", "0.0", 0);
+  @ <br>Applies only to user "nobody".  The /login page is exempt from this
+  @ limit.  Suggested value is half the user-loadavg.
+  @ (Property: "nobody-loadavg")</p>
+  entry_attribute("Limit for non-administrators", 11,
+                  "user-loadavg", "usrldavg", "0.0", 0);
+  @ <br>Applies to all users, including "anonymous" and "nobody", who do not
+  @ have Admin or Setup privilege.  Suggested value is half the max-loadavg.
+  @ (Property: "user-loadavg")</p>
+  entry_attribute("Upper limit", 11,
+                  "max-loadavg", "mxldavg", "0.0", 0);
+  @ <br>Applies to all users, including administrators.  If this is
+  @ too low, this page becomes inaccessible and the limit must be changed
+  @ using the "fossil setting" command on the server.
+  @ Suggested value is twice the number of cores.
+  @ (Property: "max-loadavg")</p>
+  @ <p>These limits are only enforced on Unix servers.  On Linux systems,
+  @ access to the /proc virtual filesystem is required, which means these
+  @ limits might not work inside a chroot() jail.
+  @ Sync, clone, and chat are not restricted and the login page is
+  @ not restricted for the nobody-limit.
+  @ The current load average is <b>%f(load_average())</b>.</p></p>
+}
+
+/*
 ** WEBPAGE: setup_robot
 **
 ** Settings associated with defense against robots.  Requires setup privilege.
@@ -549,16 +584,7 @@ void setup_robots(void){
   @ (property: anon-cookie-lifespan)
 
   @ <hr>
-  entry_attribute("Server Load Average Limit", 11, "max-loadavg", "mxldavg",
-                  "0.0", 0);
-  @ <p>Some expensive operations (such as computing tarballs, zip archives,
-  @ or annotation/blame pages) are prohibited if the load average on the host
-  @ computer is too large.  Set the threshold for disallowing expensive
-  @ computations here.  Set this to 0.0 to disable the load average limit.
-  @ This limit is only enforced on Unix servers.  On Linux systems,
-  @ access to the /proc virtual filesystem is required, which means this limit
-  @ might not work inside a chroot() jail.
-  @ (Property: "max-loadavg")</p>
+  addLoadavgSettings();
   @
   @ <hr>
   @ <p><input type="submit"  name="submit" value="Apply Changes"></p>
@@ -693,16 +719,7 @@ void setup_access(void){
 
   @ <a id="slal"></a>
   @ <hr>
-  entry_attribute("Server Load Average Limit", 11, "max-loadavg", "mxldavg",
-                  "0.0", 0);
-  @ <p>Some expensive operations (such as computing tarballs, zip archives,
-  @ or annotation/blame pages) are prohibited if the load average on the host
-  @ computer is too large.  Set the threshold for disallowing expensive
-  @ computations here.  Set this to 0.0 to disable the load average limit.
-  @ This limit is only enforced on Unix servers.  On Linux systems,
-  @ access to the /proc virtual filesystem is required, which means this limit
-  @ might not work inside a chroot() jail.
-  @ (Property: "max-loadavg")</p>
+  addLoadavgSettings();
 
   /* Add the auto-hyperlink settings controls.  These same controls
   ** are also accessible from the /setup_robot page.

@@ -5119,12 +5119,15 @@ struct Setting {
 */
 /*
 ** SETTING: max-loadavg      width=25 default=0.0
-** Some CPU-intensive web pages (ex: /zip, /tarball, /blame)
-** are disallowed if the system load average goes above this
-** value.  "0.0" means no limit.  This only works on unix.
-** Only local settings of this value make a difference since
-** when running as a web-server, Fossil does not open the
-** global configuration database.
+** Web pages are disallowed for all users, including administrators,
+** if the system load average goes above this value.  A few pages, such
+** as /xfer (used by sync and clone) and /chat, are exempt.  "0.0" means
+** no limit.  This only works on unix.  Only local settings of this value
+** make a difference since when running as a web-server, Fossil does not
+** open the global configuration database.
+**
+** See also the [[user-loadavg]] and [[nobody-loadavg]] settings, which
+** should normally be less than this one.
 */
 /*
 ** SETTING: max-upload       width=25 default=250000
@@ -5150,6 +5153,13 @@ struct Setting {
 ** the associated files within the check-out -AND- the "rm"
 ** and "delete" commands will also remove the associated
 ** files from within the check-out.
+*/
+/*
+** SETTING: nobody-loadavg   width=25 default=0.0
+** Works like [[max-loadavg]], except that it only restricts requests
+** that are not logged in (user "nobody").  The /login page is exempt
+** from this limit so that visitors can still log in.  "0.0" means no
+** limit.  This should normally be less than [[user-loadavg]].
 */
 /*
 ** SETTING: pgp-command      width=40 sensitive
@@ -5326,6 +5336,14 @@ struct Setting {
 ** The default CSP is recommended.  The main reason to change
 ** this setting would be to add CDNs from which it is safe to
 ** load additional content.
+*/
+/*
+** SETTING: user-loadavg     width=25 default=0.0
+** Works like [[max-loadavg]], except that it does not restrict users
+** with Admin or Setup privilege.  It does restrict all other users,
+** including "anonymous" and "nobody".  "0.0" means no limit.  This
+** should normally be greater than [[nobody-loadavg]] and less than
+** [[max-loadavg]].
 */
 /*
 ** SETTING: uv-sync          boolean default=off
