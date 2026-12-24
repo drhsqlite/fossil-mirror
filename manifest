@@ -1,5 +1,5 @@
-C Add\sthe\s--setmtime\sflag\sto\sthe\szip/tar/sqlar\scommands,\sas\ssuggsted\sin\s[forum:1b79b77158|forum\spost\s2026-12-24T08:48:36Z].
-D 2026-12-24T11:02:03.174
+C In\sthe\stimeline\scommand,\smore\sclearly\smark\srenames\sas\ssuch.
+D 2026-12-24T16:54:26.202
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -588,7 +588,7 @@ F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 3696e3c0fae6ee0296e499ab4ee715c4ddea3dd0234e0dfae9acc493ded65334
 F src/th_tcl.c 7a562869f2a90ecb5ec13be32c82aa5618ec413bc32409cff52d290e28b01afc
-F src/timeline.c 0e756c8ca1a7f6c807cf91fb5e479a09436129ffd6a5f82dc952dbe3953fa243
+F src/timeline.c b4236bfa471923fe314611c271a0b4129be2f52bac19a201ce6fd138b5a4f855
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
 F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
@@ -671,7 +671,7 @@ F test/merge_exe.test 9dacec3d0d09b8ecfcf094a36450be737e722a6d41727f29a9999b8dfd
 F test/merge_renames.test 0da1cdfdde48c537aa3ced158fc08877b43c4694c7edbe05e529a8336da7a0ee
 F test/merge_renames_2.test 40f5f1ce636e0a3326bf31f8686b0670d9436e111aa25384ae90b866a23e8eea
 F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66d0fee7a
-F test/mv-rm.test a6bbc51ae0cab61873a4f6fd3f17d4aa8fe40c65462388f4a2af03cecf50e460
+F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test a4f31b50310575dc80664adc76336017611310815c0a85e54b79f12f40c3b49a
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
@@ -858,7 +858,7 @@ F www/caps/index.md b79d2401eb47384d9b553a9e0a36e0870fa0bf77a90aeeee79d8a005f902
 F www/caps/login-groups.md b578bfee7063fe0a3fef310b79d0b9ca23e084b17aa3044d57f5a4b94b180b4d
 F www/caps/ref.html 82732721eff68eee38f791c89574d266c798026a61cb653d6ddd851402c4f0d5
 F www/cgi.wiki b9c5bcae4ac589ed274f8f4b2a64dc854f14c78883f4f0200504ec7e3cdf2b56
-F www/changes.wiki e035d51d532f1f15e392037dcff64ac33d34848d73952b9314f3a4609b2bafc9
+F www/changes.wiki 391054173b6723874417d818050a5f09e785a5dcdc0527b937b5bca5d74e0e46
 F www/chat.md 9e962760a95d717205757d0839cd70a0f91471a23a5e0198c0b629b99889e078
 F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f6a2
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P cdcd29b47058e5e8b040cf8b807ba42653f472067ab8a3e2998d0d0ebcf9ca77
-R ffef45db2e7f22471b8602fb7c9b890e
+P 49bf89bc0d8e17411d14f2ba969c97913a3fa8f7576cc9f65e51758586158d86
+R db7a89ae5a8da045c10b137c991ac2cf
 U stephan
-Z 534780fa79da3bb6c02d6964b921cef1
+Z f80f774974342c999a532f97d18b71d7
 # Remove this line to create a well-formed Fossil manifest.

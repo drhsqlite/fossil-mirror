@@ -443,5 +443,43 @@ file delete -force [file join $rootDir subdirE/a_renamed]
 cd $rootDir
 
 ###############################################################################
+# Test 20: Renames in the Output of "timeline -v"                             #
+###############################################################################
+
+# The file-change lines of the most recent check-in.
+#
+proc timeline_changes {} {
+  fossil timeline -n 1 -t ci -v
+  return [join [regexp -all -inline -line \
+      {^   (?:ADDED|DELETED|EDITED|RENAMED) .*$} $::RESULT] "\n"]
+}
+
+fossil mv --hard f1 f1n
+fossil mv --hard f2 f2n
+write_file f2n "f2 edited"
+fossil mv --hard f3 f3tmp
+fossil mv --hard f4 f3
+fossil mv --hard f3tmp f4
+fossil rm --hard f5
+write_file f6 "f6 edited"
+write_file f13 "f13"
+fossil add f13
+fossil commit -m "renames"
+test_eq timeline-verbose-renames [timeline_changes] [join {
+  {   ADDED f13}
+  {   RENAMED f1  ->  f1n}
+  {   RENAMED f2  ->  f2n}
+  {   EDITED f2n}
+  {   RENAMED f4  ->  f3}
+  {   RENAMED f3  ->  f4}
+  {   DELETED f5}
+  {   EDITED f6}
+} "\n"]
+
+write_file f1n "f1 edited"
+fossil commit -m "after"
+test_eq timeline-verbose-after-rename [timeline_changes] "   EDITED f1n"
+
+###############################################################################
 
 test_cleanup

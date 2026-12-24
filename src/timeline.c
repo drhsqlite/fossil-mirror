@@ -3828,10 +3828,16 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
            "SELECT (pid<=0) AS isnew,"
            "       (fid==0) AS isdel,"
            "       (SELECT name FROM filename WHERE fnid=mlink.fnid) AS name,"
-           "       (SELECT uuid FROM blob WHERE rid=fid),"
-           "       (SELECT uuid FROM blob WHERE rid=pid)"
+           "       (SELECT name FROM filename"
+           "         WHERE fnid=mlink.pfnid AND fnid!=mlink.fnid) AS oldnm,"
+           "       pid!=fid AS isedit"
            "  FROM mlink"
-           " WHERE mid=:mid AND pid!=fid AND NOT mlink.isaux"
+           " WHERE mid=:mid AND NOT mlink.isaux"
+           "   AND (pid!=fid OR (pfnid>0 AND pfnid!=fnid))"
+           /* Omit the deletion of the old name of a renamed file */
+           "   AND (fid>0 OR fnid NOT IN"
+           "         (SELECT pfnid FROM mlink"
+           "           WHERE mid=:mid AND pfnid>0 AND NOT isaux))"
            " ORDER BY 3 /*sort*/"
         );
         fchngQueryInit = 1;
@@ -3841,7 +3847,15 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
         const char *zFilename = db_column_text(&fchngQuery, 2);
         int isNew = db_column_int(&fchngQuery, 0);
         int isDel = db_column_int(&fchngQuery, 1);
-        if( isNew ){
+        const char *zOldName = db_column_text(&fchngQuery, 3);
+        if( zOldName && !isNew && !isDel ){
+          fossil_print("   RENAMED %s  ->  %s\n", zOldName, zFilename);
+          if( db_column_int(&fchngQuery, 4) ){
+            /* Content changed, too */
+            fossil_print("   EDITED %s\n", zFilename);
+            nLine++;
+          }
+        }else if( isNew ){
           fossil_print("   ADDED %s\n",zFilename);
         }else if( isDel ){
           fossil_print("   DELETED %s\n",zFilename);

@@ -103,6 +103,8 @@
       <li> "fossil whatis" understands ticket IDs, and there is a new
            whatis() SQL function.
       <li> "fossil tag add/cancel/ls" has a new --root option.
+      <li> "fossil timeline -v" reports renamed files as RENAMED, instead of
+           listing only the deletion of the old name.
       <li> Several fixes to stash, undo after a multi-version merge,
            "diff --branch", "purge", "import", and "git export".
       </ol>
