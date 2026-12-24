@@ -1295,8 +1295,19 @@ static void svn_finish_revision(){
   db_static_prepare(&getChanges, "SELECT tid, tname, ttype, tparent"
                                  " FROM xrevisions, xbranches ON (tbranch=tid)"
                                  " WHERE trid ISNULL");
-  db_static_prepare(&getFiles, "SELECT tpath, tuuid, tperm FROM xfiles"
-                               " WHERE tbranch=:branch ORDER BY tpath");
+  /* Column 3 is the former name of a file that was copied in this revision
+  ** from a name that no longer exists on the branch, i.e. a rename.  If
+  ** several copies share a former name, only the first is a rename. */
+  db_static_prepare(&getFiles,
+    "SELECT tpath, tuuid, nullif(tperm,'w'),"
+    "       CASE WHEN tprior IS NOT NULL"
+    "        AND NOT EXISTS(SELECT 1 FROM xfiles AS y"
+                          " WHERE y.tbranch=x.tbranch AND y.tpath=x.tprior)"
+    "        AND NOT EXISTS(SELECT 1 FROM xfiles AS y"
+                          " WHERE y.tbranch=x.tbranch AND y.tprior=x.tprior"
+                          "   AND y.tpath<x.tpath)"
+    "       THEN tprior END"
+    " FROM xfiles AS x WHERE tbranch=:branch ORDER BY tpath");
   db_prepare(&setRid, "UPDATE xrevisions SET trid=:rid"
                              " WHERE trev=%d AND tbranch=:branch", gsvn.rev);
   while( db_step(&getChanges)==SQLITE_ROW ){
@@ -1337,7 +1348,16 @@ static void svn_finish_revision(){
         const char *zFile = db_column_text(&getFiles, 0);
         const char *zUuid = db_column_text(&getFiles, 1);
         const char *zPerm = db_column_text(&getFiles, 2);
-        if( zPerm ){
+        const char *zPrior = db_column_text(&getFiles, 3);
+        if( zPrior
+         && pParentManifest
+         && manifest_file_seek(pParentManifest, zPrior, 0)!=0
+         && manifest_file_seek(pParentManifest, zFile, 0)==0
+        ){
+          blob_appendf(&manifest, "F %F %s %s %F\n", zFile, zUuid,
+                       zPerm && zPerm[0] ? zPerm : "w", zPrior);
+          sameAsParent = 0;
+        }else if( zPerm ){
           blob_appendf(&manifest, "F %F %s %s\n", zFile, zUuid, zPerm);
         }else{
           blob_appendf(&manifest, "F %F %s\n", zFile, zUuid);
@@ -1346,7 +1366,9 @@ static void svn_finish_revision(){
           if( !pParentFile
            || fossil_strcmp(pParentFile->zName,zFile)!=0
            || fossil_strcmp(pParentFile->zUuid,zUuid)!=0
-           || fossil_strcmp(pParentFile->zPerm,zPerm)!=0
+           || (fossil_strcmp(pParentFile->zPerm,zPerm)!=0
+               && ((zPerm && zPerm[0])
+                   || fossil_strcmp(pParentFile->zPerm,"w")!=0))
           ){
             sameAsParent = 0;
           }else{
@@ -1451,6 +1473,7 @@ static void svn_finish_revision(){
   }
   db_reset(&getChanges);
   db_finalize(&setRid);
+  db_multi_exec("UPDATE xfiles SET tprior=NULL WHERE tprior IS NOT NULL");
 }
 
 static u64 svn_get_varint(const char **pz, const char *zEnd){
@@ -1680,8 +1703,9 @@ static void svn_dump_import(FILE *pIn){
 
   /* content */
   db_prepare(&addFile,
-    "INSERT INTO xfiles (tpath, tbranch, tuuid, tperm)"
-    " VALUES(:path, :branch, (SELECT uuid FROM blob WHERE rid=:rid), :perm)"
+    "INSERT INTO xfiles (tpath, tbranch, tuuid, tperm, tprior)"
+    " VALUES(:path, :branch, (SELECT uuid FROM blob WHERE rid=:rid), :perm,"
+    "        :prior)"
   );
   db_prepare(&delPath,
     "DELETE FROM xfiles"
@@ -1692,9 +1716,10 @@ static void svn_dump_import(FILE *pIn){
     "INSERT OR IGNORE INTO xrevisions (trev, tbranch) VALUES(:rev, :branch)"
   );
   db_prepare(&cpyPath,
-    "INSERT INTO xfiles (tpath, tbranch, tuuid, tperm)"
+    "INSERT INTO xfiles (tpath, tbranch, tuuid, tperm, tprior)"
     " SELECT :path||:sep||substr(filename,"
-          "  length(:srcpath)+2), :branch, uuid, perm"
+          "  length(:srcpath)+2), :branch, uuid, perm,"
+    "        CASE WHEN :path<>'' THEN filename END"
     " FROM xfoci"
     " WHERE checkinID=:rid"
     "   AND filename>:srcpath||'/'"
@@ -1899,6 +1924,7 @@ static void svn_dump_import(FILE *pIn){
           db_bind_int(&addFile, ":branch", branchId);
           db_bind_int(&addFile, ":rid", rid);
           db_bind_text(&addFile, ":perm", zPerm);
+          db_bind_text(&addFile, ":prior", zSrcPath ? zSrcFile : 0);
           db_step(&addFile);
           db_reset(&addFile);
           db_bind_int(&addRev, ":branch", branchId);
@@ -1912,6 +1938,7 @@ static void svn_dump_import(FILE *pIn){
           fossil_fatal("Missing Node-kind");
         }
         if( rec.contentFlag && strncmp(zKind, "dir", 3)!=0 ){
+          char *zPrior;
           if ( zPerm==0 ){
             zPerm = db_text(0, "SELECT tperm FROM xfiles"
                                " WHERE tpath=%Q AND tbranch=%d"
@@ -1937,7 +1964,14 @@ static void svn_dump_import(FILE *pIn){
           db_bind_int(&addFile, ":branch", branchId);
           db_bind_int(&addFile, ":rid", rid);
           db_bind_text(&addFile, ":perm", zPerm);
+          /* Keep the former name if a parent directory was just renamed */
+          zPrior = db_text(0, "SELECT tprior FROM xfiles"
+                              " WHERE tpath=%Q AND tbranch=%d"
+                              "   AND tprior IS NOT NULL",
+                           zFile, branchId);
+          db_bind_text(&addFile, ":prior", zPrior);
           db_step(&addFile);
+          fossil_free(zPrior);
           db_reset(&addFile);
           db_bind_int(&addRev, ":branch", branchId);
           db_step(&addRev);
@@ -2184,8 +2218,11 @@ void import_cmd(void){
        "CREATE INDEX temp.i_xrevisions ON xrevisions(trid);"
        "CREATE TEMP TABLE xfiles("
        " tpath TEXT, tbranch INT, tuuid TEXT, tperm TEXT,"
+       " tprior TEXT," /* Copied from this name in the current revision */
        " UNIQUE (tbranch, tpath) ON CONFLICT REPLACE"
        ");"
+       "CREATE INDEX temp.i_xfiles ON xfiles(tbranch,tprior,tpath)"
+       " WHERE tprior IS NOT NULL;"
        "CREATE TEMP TABLE xbranches("
        " tid INTEGER PRIMARY KEY, tname TEXT, ttype INT,"
        " UNIQUE(tname, ttype)"
