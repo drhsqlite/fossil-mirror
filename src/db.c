@@ -5119,12 +5119,16 @@ struct Setting {
 */
 /*
 ** SETTING: max-loadavg      width=25 default=0.0
-** Some CPU-intensive web pages (ex: /zip, /tarball, /blame)
-** are disallowed if the system load average goes above this
-** value.  "0.0" means no limit.  This only works on unix.
-** Only local settings of this value make a difference since
-** when running as a web-server, Fossil does not open the
-** global configuration database.
+** Web pages are disallowed for all users other than those with Admin
+** or Setup privilege if the system load average goes above this value.
+** A few pages, such as /login, /xfer (used by sync and clone), and
+** /chat, are exempt.  "0.0" means
+** no limit.  This only works on unix.  Only local settings of this value
+** make a difference since when running as a web-server, Fossil does not
+** open the global configuration database.
+**
+** See also the [[nobody-loadavg]] setting, which should normally be less
+** than this one.
 */
 /*
 ** SETTING: max-upload       width=25 default=250000
@@ -5150,6 +5154,12 @@ struct Setting {
 ** the associated files within the check-out -AND- the "rm"
 ** and "delete" commands will also remove the associated
 ** files from within the check-out.
+*/
+/*
+** SETTING: nobody-loadavg   width=25 default=0.0
+** Works like [[max-loadavg]], except that it only restricts requests
+** that are not logged in (user "nobody").  "0.0" means no limit.
+** This should normally be less than [[max-loadavg]].
 */
 /*
 ** SETTING: pgp-command      width=40 sensitive

@@ -596,8 +596,8 @@ int login_self_register_available(const char *zNeeded){
 ** line on the title bar.  The "my" page was never completed so it is now
 ** removed.  Use this page as a placeholder in older installations.
 **
-** WEBPAGE: login
-** WEBPAGE: logout
+** WEBPAGE: login              loadavg-exempt
+** WEBPAGE: logout             loadavg-exempt
 ** WEBPAGE: my
 **
 ** The login/logout page.  Parameters:

@@ -445,18 +445,52 @@ static void addAutoHyperlinkSettings(void){
   @ elements.  In either case, &lt;a&gt; tags are not generated unless the
   @ UserAgent string and/or the fossil-client-ok cookie indicate that the
   @ client is likely human.
-  @ (Property: "auto-hyperlink")</p>
+  @ (Property: <a href="%R/help/auto-hyperlink">auto-hyperlink</a>)</p>
   @
   @ <p>For maximum robot defense, "Delay" should be at least 50 milliseconds
   @ and "require a mouse event" should be turned on.  These values only come
-  @ into play when the main auto-hyperlink settings is 1 ("UserAgent and
+  @ into play when the main
+  @ <a href="%R/help/auto-hyperlink">auto-hyperlink</a> settings is 1 ("UserAgent and
   @ Javascript").
-  @ (Properties: "auto-hyperlink-delay" and "auto-hyperlink-mouseover")</p>
+  @ (Properties: <a href="%R/help/auto-hyperlink-delay">auto-hyperlink-delay</a> and
+  @ <a href="%R/help/auto-hyperlink-mouseover">auto-hyperlink-mouseover</a>)</p>
   @
   @ <p>To see if Javascript-base hyperlink enabling mechanism is working,
   @ visit the <a href="%R/test-env">/test-env</a> page from a separate
   @ web browser that is not logged in, even as "anonymous" and verify
   @ that the "g.jsHref" value is "1".</p>
+}
+
+/*
+** Insert code into the current page that allows the user to configure
+** the load average limits.
+*/
+static void addLoadavgSettings(void){
+  int nCore = processor_count();
+  @ <p><b>Server Load Average Limits</b>
+  @ <br>Web page requests are refused with "503 Server Overload"
+  @ while the load average is above the limits
+  @ below.  A limit of 0.0 means no limit.</p>
+  entry_attribute("Limit for visitors who are not logged in", 11,
+                  "nobody-loadavg", "nbldavg", "0.0", 0);
+  @ <br>Applies only to user "nobody".
+  @ Suggested value is 0.5 to 0.25 times max-loadavg.
+  @ (Property: <a href="%R/help/nobody-loadavg">nobody-loadavg</a>)</p>
+  entry_attribute("Limit for ordinary users", 11,
+                  "max-loadavg", "mxldavg", "0.0", 0);
+  @ <br>Applies to all users except those with Admin or Setup privilege.
+  if( nCore ){
+    @ Suggested value for this machine is %d(nCore*2).
+  }else{
+    @ Suggested value is twice the number of cores.
+  }
+  @ (Property: <a href="%R/help/max-loadavg">max-loadavg</a>)</p>
+  @ <p>These limits are only enforced on Unix servers.  On Linux systems,
+  @ access to the /proc virtual filesystem is required, which means these
+  @ limits might not work inside a chroot() jail.
+  @ Users with Admin or Setup privilege are never restricted, and neither
+  @ are sync, clone, chat, and the login page.
+  @ The current load average is <b>%f(load_average())</b>.</p></p>
 }
 
 /*
@@ -515,17 +549,21 @@ void setup_robots(void){
       "robot-restrict", "rbrestrict", robot_restrict_default(), 0);
 
   @ <p><b>Exception #1</b><br>
-  @ If "zipX" appears in the robot-restrict list above, then tarballs,
+  @ If "zipX" appears in the
+  @ <a href="%R/help/robot-restrict">robot-restrict</a> list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if
-  @ the check-in is a leaf (robot-zip-leaf):<br>
+  @ the check-in is a leaf
+  @ (<a href="%R/help/robot-zip-leaf">robot-zip-leaf</a>):<br>
   onoff_attribute("Allow tarballs for leaf check-ins",
         "robot-zip-leaf", "rzleaf", 0, 0);
 
   @ <p><b>Exception #2</b><br>
-  @ If "zipX" appears in the robot-restrict list above, then tarballs,
+  @ If "zipX" appears in the
+  @ <a href="%R/help/robot-restrict">robot-restrict</a> list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if
   @ the check-in has one or more tags that match the following
-  @ list of GLOB patterns:  (robot-zip-tag)<br>
+  @ list of GLOB patterns:
+  @ (<a href="%R/help/robot-zip-tag">robot-zip-tag</a>)<br>
   textarea_attribute("", 2, 80,
       "robot-zip-tag", "rztag", "", 0);
 
@@ -535,7 +573,8 @@ void setup_robots(void){
   @ request is exempt from anti-robot defenses.
   @ The regular expression is matched against the REQUEST_URI with the
   @ SCRIPT_NAME prefix removed, and with QUERY_STRING appended following
-  @ a "?" if QUERY_STRING exists.  (Property: robot-exception)<br>
+  @ a "?" if QUERY_STRING exists.
+  @ (Property: <a href="%R/help/robot-exception">robot-exception</a>)<br>
   textarea_attribute("", 3, 80,
       "robot-exception", "rbexcept", "", 0);
   @ <hr>
@@ -546,19 +585,10 @@ void setup_robots(void){
                   "anoncookls", "840", 0);
   @ <p>The number of minutes for which an anonymous login cookie is valid.
   @ Set to zero to disable anonymous login.
-  @ (property: anon-cookie-lifespan)
+  @ (Property: <a href="%R/help/anon-cookie-lifespan">anon-cookie-lifespan</a>)
 
   @ <hr>
-  entry_attribute("Server Load Average Limit", 11, "max-loadavg", "mxldavg",
-                  "0.0", 0);
-  @ <p>Some expensive operations (such as computing tarballs, zip archives,
-  @ or annotation/blame pages) are prohibited if the load average on the host
-  @ computer is too large.  Set the threshold for disallowing expensive
-  @ computations here.  Set this to 0.0 to disable the load average limit.
-  @ This limit is only enforced on Unix servers.  On Linux systems,
-  @ access to the /proc virtual filesystem is required, which means this limit
-  @ might not work inside a chroot() jail.
-  @ (Property: "max-loadavg")</p>
+  addLoadavgSettings();
   @
   @ <hr>
   @ <p><input type="submit"  name="submit" value="Apply Changes"></p>
@@ -693,16 +723,7 @@ void setup_access(void){
 
   @ <a id="slal"></a>
   @ <hr>
-  entry_attribute("Server Load Average Limit", 11, "max-loadavg", "mxldavg",
-                  "0.0", 0);
-  @ <p>Some expensive operations (such as computing tarballs, zip archives,
-  @ or annotation/blame pages) are prohibited if the load average on the host
-  @ computer is too large.  Set the threshold for disallowing expensive
-  @ computations here.  Set this to 0.0 to disable the load average limit.
-  @ This limit is only enforced on Unix servers.  On Linux systems,
-  @ access to the /proc virtual filesystem is required, which means this limit
-  @ might not work inside a chroot() jail.
-  @ (Property: "max-loadavg")</p>
+  addLoadavgSettings();
 
   /* Add the auto-hyperlink settings controls.  These same controls
   ** are also accessible from the /setup_robot page.
