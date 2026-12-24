@@ -27,7 +27,8 @@
        server can refuse requests from visitors who are not logged in before it
        starts to refuse other users because of
        "[/help/max-loadavg|max-loadavg]".  The /login page is now exempt from
-       load average limits.
+       load average limits, and "503 Server Overload" replies now include a
+       Retry-After header.
   <li> Forum enhancements:<ol type="a">
       <li> Forum post editing and replying was overhauled with a new UI. Clients
            with JavaScript disabled will still see the older forms.

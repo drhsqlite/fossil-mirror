@@ -594,6 +594,7 @@ void secaudit0_page(void){
     @ can be obtained from the /proc/loadavg file.
   }else {
     double r = atof(db_get("max-loadavg", "0.0"));
+    int nCore = processor_count();    /* 0 if unknown */
     if( r<=0.0
      && atof(db_get("nobody-loadavg", "0.0"))<=0.0
     ){
@@ -603,14 +604,19 @@ void secaudit0_page(void){
       @ large diffs or tarballs) arrive at about the same time.
       @ To fix this, set one or more of the
       @ <a href='%R/setup_access#slal'>"Server Load Average Limits"</a> on the
-      @ <a href='%R/setup_access'>Access Control</a> page to the approximate
-      @ the number of available cores on your server, or maybe just a little
-      @ less.
-    }else if( r>=8.0 ){
+      @ <a href='%R/setup_access'>Access Control</a> page.
+      @ The suggested value for max-loadavg is twice the number of cores
+      if( nCore>0 ){
+        @ on the server, which is %d(2*nCore) for this machine.
+      }else{
+        @ on the server.
+      }
+    }else if( nCore>0 && r>2.0*nCore ){
       @ <li><p>
       @ The <a href='%R/setup_access#slal'>max-loadavg limit</a> on
       @ the <a href="setup_access">Access Control</a> page is set to %g(r),
-      @ which seems high.  Is this server really a %d((int)r)-core machine?
+      @ which seems high.  The suggested value is twice the number of cores,
+      @ which is %d(2*nCore) for this machine.
     }
   }
 #endif

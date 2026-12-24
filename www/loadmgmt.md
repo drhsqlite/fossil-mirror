@@ -63,6 +63,11 @@ no matter how high the load is.  Other visitors can log in (even as
 do so when that is the only limit exceeded.  Sync, clone, and chat requests
 are also exempt from both limits.
 
+The 503 reply includes a `Retry-After` header that asks automated clients to
+wait before trying again.  The delay is about two minutes multiplied by the
+ratio of the load average to its limit, plus a random amount of up to 50%,
+but never more than one hour.  Not all clients honor this header.
+
 The limits can also be set on the command line using commands like this:
 
     fossil setting nobody-loadavg 1.5

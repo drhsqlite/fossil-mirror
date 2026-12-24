@@ -21,6 +21,9 @@
 #include "config.h"
 #include "loadctrl.h"
 #include <assert.h>
+#ifndef _WIN32
+# include <unistd.h>
+#endif
 
 /*
 ** Return the load average for the host processor
@@ -33,6 +36,18 @@ double load_average(void){
   }
 #endif
   return 0.0;
+}
+
+/*
+** Return the number of processor cores that are online, or 0 if that
+** cannot be determined.
+*/
+int processor_count(void){
+#if !defined(_WIN32) && defined(_SC_NPROCESSORS_ONLN)
+  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  if( n>0 ) return (int)n;
+#endif
+  return 0;
 }
 
 /*
@@ -64,7 +79,8 @@ static void overload_reply(double mxLoad, int bInvite){
     char *zGoto;
     int bCanAnon;
 
-    bCanAnon = db_exists("SELECT 1 FROM user WHERE login='anonymous'"
+    bCanAnon = anon_cookie_lifespan()>0
+            && db_exists("SELECT 1 FROM user WHERE login='anonymous'"
                          " AND octet_length(pw)>0 AND octet_length(cap)>0");
     if( zPathInfo[0]=='/' ) zPathInfo++;
     zGoto = mprintf("%s%s%s", zPathInfo, zQS[0] ? "?" : "", zQS);
@@ -96,13 +112,32 @@ void overload_page(void){
 }
 
 /*
+** Return the number of seconds that a client should wait before retrying
+** a request that was refused because the load average is greater than mxLoad,
+** for use in the Retry-After header.
+**
+** The delay is proportional to the ratio of the load average to its limit.
+** Up to 50% is added at random, so that clients which are refused at the
+** same time do not all come back at the same time.  The delay is never more
+** than one hour.
+*/
+static int overload_retry_after(double mxLoad){
+  double rDelay = 120.0*load_average()/mxLoad;
+  unsigned int x;
+  sqlite3_randomness(sizeof(x), &x);
+  rDelay *= 1.0 + (x%500)/1000.0;
+  return rDelay<3600.0 ? (int)rDelay : 3600;
+}
+
+/*
 ** Refuse the current request because the load average is greater
-** than mxLoad.  Invite the user to log in if bInvite is true.  This
-** routine does not return.
+** than mxLoad, which must be positive.  Invite the user to log in if
+** bInvite is true.  This routine does not return.
 */
 static void overload_refuse(double mxLoad, int bInvite){
   overload_reply(mxLoad, bInvite);
   cgi_set_status(503,"Server Overload");
+  cgi_printf_header("Retry-After: %d\r\n", overload_retry_after(mxLoad));
   cgi_reply();
   exit(0);
 }

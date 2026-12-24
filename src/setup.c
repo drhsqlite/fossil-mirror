@@ -466,19 +466,24 @@ static void addAutoHyperlinkSettings(void){
 ** the load average limits.
 */
 static void addLoadavgSettings(void){
+  int nCore = processor_count();
   @ <p><b>Server Load Average Limits</b>
   @ <br>Web page requests are refused with "503 Server Overload"
   @ while the load average is above the limits
   @ below.  A limit of 0.0 means no limit.</p>
   entry_attribute("Limit for visitors who are not logged in", 11,
                   "nobody-loadavg", "nbldavg", "0.0", 0);
-  @ <br>Applies only to user "nobody".  Suggested value is 0.5 to 0.25 times
-  @ max-loadavg.
+  @ <br>Applies only to user "nobody".
+  @ Suggested value is 0.5 to 0.25 times max-loadavg.
   @ (Property: <a href="%R/help/nobody-loadavg">nobody-loadavg</a>)</p>
   entry_attribute("Limit for ordinary users", 11,
                   "max-loadavg", "mxldavg", "0.0", 0);
   @ <br>Applies to all users except those with Admin or Setup privilege.
-  @ Suggested value is twice the number of cores.
+  if( nCore ){
+    @ Suggested value for this machine is %d(nCore*2).
+  }else{
+    @ Suggested value is twice the number of cores.
+  }
   @ (Property: <a href="%R/help/max-loadavg">max-loadavg</a>)</p>
   @ <p>These limits are only enforced on Unix servers.  On Linux systems,
   @ access to the /proc virtual filesystem is required, which means these
