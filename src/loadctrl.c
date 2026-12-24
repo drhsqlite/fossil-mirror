@@ -119,34 +119,25 @@ static int load_exceeds(double rLoad, double mxLoad){
 ** Abort the current page request if the load average of the host
 ** computer is too high for the current user:
 **
-**    max-loadavg       Applies to everyone, including administrators
-**
-**    user-loadavg      Applies to everyone except users with Admin
+**    max-loadavg       Applies to everyone except users with Admin
 **                      or Setup privilege
 **
 **    nobody-loadavg    Applies only to requests that are not logged in.
-**                      The /login page is exempt from this limit (but not
-**                      from the other two) since otherwise nobody would be
-**                      able to log in to get past it.
+**                      Normally less than max-loadavg, so that these
+**                      requests are the first to be refused.
 **
-** The limits are independent of each other, but the intent is that
-** nobody-loadavg < user-loadavg < max-loadavg so that load is shed
-** progressively.
+** Users with Admin or Setup privilege are never restricted.  So that they
+** cannot be locked out, the /login page is marked "loadavg-exempt" and
+** hence this routine is not called for it.
 */
 void load_control(void){
   double rLoad = load_average();
   double mxAll = atof(db_get("max-loadavg", "0.0"));
-  double mxUser = atof(db_get("user-loadavg", "0.0"));
   double mxNobody = atof(db_get("nobody-loadavg", "0.0"));
-  int bUser, bNobody;     /* True if over the user or nobody limits */
+  int bAll = load_exceeds(rLoad, mxAll);
+  int bNobody = load_exceeds(rLoad, mxNobody);
 
-  /* Check max-loadavg first, as it does not depend on who the user is */
-  if( load_exceeds(rLoad, mxAll) ) overload_refuse(mxAll, 0);
-
-  bUser = load_exceeds(rLoad, mxUser);
-  bNobody = load_exceeds(rLoad, mxNobody)
-              && fossil_strcmp(g.zPath,"login")!=0;
-  if( !bUser && !bNobody ) return;
+  if( !bAll && !bNobody ) return;
 
 #ifdef FOSSIL_ENABLE_JSON
   /* Must precede login_check_credentials(), or else a JSON client that
@@ -155,7 +146,7 @@ void load_control(void){
 #endif
   login_check_credentials();
   if( g.perm.Admin || g.perm.Setup ) return;
-  if( bUser ) overload_refuse(mxUser, 0);
+  if( bAll ) overload_refuse(mxAll, 0);
 
   /* Only nobody-loadavg is exceeded, so logging in gets past the limit */
   if( g.zLogin==0 ) overload_refuse(mxNobody, 1);

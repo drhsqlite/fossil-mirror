@@ -445,13 +445,15 @@ static void addAutoHyperlinkSettings(void){
   @ elements.  In either case, &lt;a&gt; tags are not generated unless the
   @ UserAgent string and/or the fossil-client-ok cookie indicate that the
   @ client is likely human.
-  @ (Property: "auto-hyperlink")</p>
+  @ (Property: <a href="%R/help/auto-hyperlink">auto-hyperlink</a>)</p>
   @
   @ <p>For maximum robot defense, "Delay" should be at least 50 milliseconds
   @ and "require a mouse event" should be turned on.  These values only come
-  @ into play when the main auto-hyperlink settings is 1 ("UserAgent and
+  @ into play when the main
+  @ <a href="%R/help/auto-hyperlink">auto-hyperlink</a> settings is 1 ("UserAgent and
   @ Javascript").
-  @ (Properties: "auto-hyperlink-delay" and "auto-hyperlink-mouseover")</p>
+  @ (Properties: <a href="%R/help/auto-hyperlink-delay">auto-hyperlink-delay</a> and
+  @ <a href="%R/help/auto-hyperlink-mouseover">auto-hyperlink-mouseover</a>)</p>
   @
   @ <p>To see if Javascript-base hyperlink enabling mechanism is working,
   @ visit the <a href="%R/test-env">/test-env</a> page from a separate
@@ -465,32 +467,24 @@ static void addAutoHyperlinkSettings(void){
 */
 static void addLoadavgSettings(void){
   @ <p><b>Server Load Average Limits</b>
-  @ <br>Web page requests are refused with a "503 Server Overload" reply
-  @ while the load average on the host computer is above the limits
-  @ below.  A limit of 0.0 means no limit.  To shed load progressively,
-  @ set the limits in increasing order.<p>
+  @ <br>Web page requests are refused with "503 Server Overload"
+  @ while the load average is above the limits
+  @ below.  A limit of 0.0 means no limit.</p>
   entry_attribute("Limit for visitors who are not logged in", 11,
                   "nobody-loadavg", "nbldavg", "0.0", 0);
-  @ <br>Applies only to user "nobody".  The /login page is exempt from this
-  @ limit.  Suggested value is half the user-loadavg.
-  @ (Property: "nobody-loadavg")</p>
-  entry_attribute("Limit for non-administrators", 11,
-                  "user-loadavg", "usrldavg", "0.0", 0);
-  @ <br>Applies to all users, including "anonymous" and "nobody", who do not
-  @ have Admin or Setup privilege.  Suggested value is half the max-loadavg.
-  @ (Property: "user-loadavg")</p>
-  entry_attribute("Upper limit", 11,
+  @ <br>Applies only to user "nobody".  Suggested value is 0.5 to 0.25 times
+  @ max-loadavg.
+  @ (Property: <a href="%R/help/nobody-loadavg">nobody-loadavg</a>)</p>
+  entry_attribute("Limit for ordinary users", 11,
                   "max-loadavg", "mxldavg", "0.0", 0);
-  @ <br>Applies to all users, including administrators.  If this is
-  @ too low, this page becomes inaccessible and the limit must be changed
-  @ using the "fossil setting" command on the server.
+  @ <br>Applies to all users except those with Admin or Setup privilege.
   @ Suggested value is twice the number of cores.
-  @ (Property: "max-loadavg")</p>
+  @ (Property: <a href="%R/help/max-loadavg">max-loadavg</a>)</p>
   @ <p>These limits are only enforced on Unix servers.  On Linux systems,
   @ access to the /proc virtual filesystem is required, which means these
   @ limits might not work inside a chroot() jail.
-  @ Sync, clone, and chat are not restricted and the login page is
-  @ not restricted for the nobody-limit.
+  @ Users with Admin or Setup privilege are never restricted, and neither
+  @ are sync, clone, chat, and the login page.
   @ The current load average is <b>%f(load_average())</b>.</p></p>
 }
 
@@ -550,17 +544,21 @@ void setup_robots(void){
       "robot-restrict", "rbrestrict", robot_restrict_default(), 0);
 
   @ <p><b>Exception #1</b><br>
-  @ If "zipX" appears in the robot-restrict list above, then tarballs,
+  @ If "zipX" appears in the
+  @ <a href="%R/help/robot-restrict">robot-restrict</a> list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if
-  @ the check-in is a leaf (robot-zip-leaf):<br>
+  @ the check-in is a leaf
+  @ (<a href="%R/help/robot-zip-leaf">robot-zip-leaf</a>):<br>
   onoff_attribute("Allow tarballs for leaf check-ins",
         "robot-zip-leaf", "rzleaf", 0, 0);
 
   @ <p><b>Exception #2</b><br>
-  @ If "zipX" appears in the robot-restrict list above, then tarballs,
+  @ If "zipX" appears in the
+  @ <a href="%R/help/robot-restrict">robot-restrict</a> list above, then tarballs,
   @ ZIP-archives, and SQL-archives may be downloaded by robots if
   @ the check-in has one or more tags that match the following
-  @ list of GLOB patterns:  (robot-zip-tag)<br>
+  @ list of GLOB patterns:
+  @ (<a href="%R/help/robot-zip-tag">robot-zip-tag</a>)<br>
   textarea_attribute("", 2, 80,
       "robot-zip-tag", "rztag", "", 0);
 
@@ -570,7 +568,8 @@ void setup_robots(void){
   @ request is exempt from anti-robot defenses.
   @ The regular expression is matched against the REQUEST_URI with the
   @ SCRIPT_NAME prefix removed, and with QUERY_STRING appended following
-  @ a "?" if QUERY_STRING exists.  (Property: robot-exception)<br>
+  @ a "?" if QUERY_STRING exists.
+  @ (Property: <a href="%R/help/robot-exception">robot-exception</a>)<br>
   textarea_attribute("", 3, 80,
       "robot-exception", "rbexcept", "", 0);
   @ <hr>
@@ -581,7 +580,7 @@ void setup_robots(void){
                   "anoncookls", "840", 0);
   @ <p>The number of minutes for which an anonymous login cookie is valid.
   @ Set to zero to disable anonymous login.
-  @ (property: anon-cookie-lifespan)
+  @ (Property: <a href="%R/help/anon-cookie-lifespan">anon-cookie-lifespan</a>)
 
   @ <hr>
   addLoadavgSettings();

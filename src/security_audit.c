@@ -595,7 +595,6 @@ void secaudit0_page(void){
   }else {
     double r = atof(db_get("max-loadavg", "0.0"));
     if( r<=0.0
-     && atof(db_get("user-loadavg", "0.0"))<=0.0
      && atof(db_get("nobody-loadavg", "0.0"))<=0.0
     ){
       @ <li><p>
@@ -737,16 +736,11 @@ void secaudit0_page(void){
     if( z && atof(z)>0.0 ){
       @ <li> Maximum load average for requests that are not logged in: %h(z)
     }
-    z = db_get("user-loadavg",0);
+    z = db_get("max-loadavg",0);
     if( z && atof(z)>0.0 ){
       @ <li> Maximum load average for non-administrators: %h(z)
     }
-    z = db_get("max-loadavg",0);
-    if( z && atof(z)>0.0 ){
-      @ <li> Maximum load average for all users: %h(z)
-    }else{
-      @ <li> No load average limit for administrators
-    }
+    @ <li> Administrators are exempt from load average limits
     z = db_get("robot-restrict",robot_restrict_default());
     if( z==0 || strcmp(z,"off")==0 ){
       @ <li> Robots are not excluded from any page.

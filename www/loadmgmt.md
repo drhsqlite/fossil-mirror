@@ -44,25 +44,24 @@ the repository but with the “`.fossil`” suffix changed to “`.cache`”.
 To activate the server load control feature visit the Admin → Access
 setup page in the administrative web interface.  Under “**Server Load
 Average Limits**” enter the load average thresholds above which “503
-Server Overload” replies will be issued.  There are three:
+Server Overload” replies will be issued.  There are two:
 
 | Setting          | Who is refused when the load exceeds it            |
 |------------------|----------------------------------------------------|
 | `nobody-loadavg` | Visitors who are not logged in                     |
-| `user-loadavg`   | Everyone without [Admin or Setup][caps] capability |
-| `max-loadavg`    | Everyone, including administrators                 |
+| `max-loadavg`    | Everyone without [Admin or Setup][caps] capability |
 
-A value of 0.0, the default, means that there is no limit.  The limits
-are intended to be set in increasing order, so that the server sheds the
-requests of visitors who are not logged in first and those of its
-administrators last.  Suitable values depend on the number of cores in
-the server.
+A value of 0.0, the default, means that there is no limit.  Normally
+`nobody-loadavg` should be less than `max-loadavg`, so that the server
+refuses visitors who are not logged in first.  Suitable values depend on
+the number of cores in the server.
 
-The `/login` page is exempt from `nobody-loadavg`, so visitors can log in
-(even as “anonymous”) to get past that limit, and the 503 page invites
-them to do so when that is the only limit exceeded.  It is not exempt from the
-other two, so administrators need to be logged in before the load exceeds
-`user-loadavg`.  Sync, clone, and chat requests are exempt from all three.
+Users with Admin or Setup capability are never restricted.  The `/login`
+page is exempt from both limits, so administrators can always log in,
+no matter how high the load is.  Other visitors can log in (even as
+“anonymous”) to get past `nobody-loadavg`, and the 503 page invites them to
+do so when that is the only limit exceeded.  Sync, clone, and chat requests
+are also exempt from both limits.
 
 The limits can also be set on the command line using commands like this:
 
@@ -70,13 +69,7 @@ The limits can also be set on the command line using commands like this:
     fossil all setting nobody-loadavg 1.5
 
 The second form is especially useful for changing a limit
-simultaneously on a large number of repositories.  The command line is
-also the way to raise `max-loadavg` if it is set so low that
-administrators are locked out of the web interface.
-
-Before version 2.29, `max-loadavg` was the only limit and it did not
-apply to administrators.  To keep that behavior, move its value to
-`user-loadavg`.
+simultaneously on a large number of repositories.
 
 Note that this load-average limiting feature is only available on
 operating systems that support the [`getloadavg()`][gla] API.  Most
