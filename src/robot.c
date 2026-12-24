@@ -530,7 +530,7 @@ static void ask_for_proof_that_client_is_not_robot(void){
   @ var r=robotPow(c,d,n,20000);
   @ if(r<0){
   @ n+=20000;
-  @ if(++k>=25){k=0;document.getElementById("x2").textContent+=".";}
+  @ if(++k>=25){k=0;document.getElementById("x2").textContent+="⏳";}
   @ setTimeout(step,0);
   @ }else{
   @ document.getElementById("x4").value=c+"."+r;
