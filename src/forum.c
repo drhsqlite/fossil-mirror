@@ -1547,6 +1547,18 @@ static void forum_display_post(
           }
           attach_render_attachadd_button(pHead->zUuid);
         }
+        if( !bPrivate && !p->pIrt && g.perm.Setup ){
+          const int isPinned = forum_rid_is_tagged(pHead->fpid, "pinned", 0);
+          @ <form method="post" \
+          @  action='%R/forumpost_%s(isPinned ? "unpin" : "pin")'>
+          login_insert_csrf_secret();
+          @ <input type="hidden" name="fpid" value="%s(p->zUuid)" />
+          @ <input type="button" value='%s(isPinned ? "Unpin" : "Pin")' \
+          @ class='submit hidden \
+          @ %s(isPinned ? "action-unpin" : "action-pin")'/>
+          /* ^^^ activated by fossil.page.forumpost.js */
+          @ </form>
+        }
       }
       @ </div>
     }
@@ -2109,6 +2121,34 @@ void forum_page_close(void){
   }else{
     const int bIsAdd = sqlite3_strglob("*_close*", g.zPath)==0;
     forumpost_action_helper("closed", 0, bIsAdd, 0);
+  }
+}
+
+/*
+** WEBPAGE: forumpost_pin hidden
+** WEBPAGE: forumpost_unpin hidden
+**
+**   fpid=X        Hash of the root post of the thread.  REQUIRED
+**
+** Pins or unpins a forum thread by adding or cancelling the "pinned"
+** tag on the first version of its root post, then redirects to that
+** post's thread view.  Pinned threads sort first on the /forum page.
+** Requires setup privileges.
+*/
+void forum_page_pin(void){
+  int fpid;
+  login_check_credentials();
+  if( !g.perm.Setup ){
+    login_needed(0);
+    return;
+  }
+  fpid = forum_validate_fpid_param();
+  if( !db_exists("SELECT 1 FROM forumpost WHERE fpid=%d AND firt IS NULL",
+                 fpid) ){
+    webpage_error("Only the first post of a thread may be pinned.");
+  }else{
+    const int bIsAdd = sqlite3_strglob("*_pin*", g.zPath)==0;
+    forumpost_action_helper("pinned", 0, bIsAdd, fpid);
   }
 }
 
@@ -2811,7 +2851,8 @@ int forum_status_match_setup(const char *zStatus){
 **
 ** The main page for the forum feature.  Show a list of recent forum
 ** threads.  Also show a search box at the top if search is enabled,
-** and a button for creating a new thread, if enabled.
+** and a button for creating a new thread, if enabled.  Threads whose
+** root post has the "pinned" tag are listed before all others.
 **
 ** Query parameters:
 **
@@ -2827,6 +2868,7 @@ void forum_main_page(void){
   const char *zStatusFilter;
   char const *zLimit = 0;    /* Value of the n= query parameter */
   int eStatusTag = 0;        /* tagid for the "status" property */
+  int ePinnedTag = 0;        /* tagid for the "pinned" tag, or 0 if none */
   int bHasStatus = 0;        /* True if forum-statuses setting exists */
   int bFilter = 0;           /* True if status=NAME query parameter */
   int bHasForum = 0;         /* True if forumpost table exists */
@@ -2843,6 +2885,7 @@ void forum_main_page(void){
   bHasForum = db_table_exists("repository","forumpost");
   if( bHasForum ){
     eStatusTag = db_int(0, "SELECT tagid FROM tag WHERE tagname='status'");
+    ePinnedTag = db_int(0, "SELECT tagid FROM tag WHERE tagname='pinned'");
     bHasStatus = pFstat->n>1;
   }
   style_set_current_feature("forum");
@@ -2932,17 +2975,22 @@ void forum_main_page(void){
                               forum_status_match, 0, 0);
     }
 
+    /* Performance: The set of pinned posts is computed only once, via
+    ** the tagxref_i1 index, and is normally tiny.  Do not change this
+    ** into a correlated subquery, as that would run once per thread. */
     db_prepare(&q,
-      "WITH thread(root,endtime,lastrid) AS (\n"
+      "WITH thread(root,endtime,lastrid,pinned) AS (\n"
       "  SELECT\n"
       "    froot,\n"
       "    max(fmtime),\n"
-      "    fpid\n"
+      "    fpid,\n"
+      "    froot IN (SELECT rid FROM tagxref"
+                   " WHERE tagid=%d AND tagtype>0)\n"
       "  FROM forumpost\n"
       "  WHERE %s/*ModForum*/\n"
       "  GROUP BY froot\n"
       "  HAVING status_match(froot)\n"
-      "  ORDER BY 2 DESC\n"
+      "  ORDER BY 4 DESC, 2 DESC\n"
       "  LIMIT %d OFFSET %d\n"
       ")\n"
       "SELECT\n"
@@ -2954,11 +3002,13 @@ void forum_main_page(void){
       "  blob.uuid,\n"                                          /* 3 */
       "  substr(event.comment,instr(event.comment,':')+1),\n"   /* 4 */
       "  thread.lastrid,\n"                                     /* 5 */
-      "  thread.root\n"                                         /* 6 */
+      "  thread.root,\n"                                        /* 6 */
+      "  thread.pinned\n"                                       /* 7 */
       " FROM thread, blob, event\n"
       " WHERE blob.rid=thread.lastrid\n"
       "   AND event.objid=thread.lastrid\n"
-      " ORDER BY 1;",
+      " ORDER BY thread.pinned DESC, 1;",
+      ePinnedTag,
       g.perm.ModForum ? "true" : "fpid NOT IN private" /*safe-for-%s*/,
       iLimit+1, iOfst
     );
@@ -3029,6 +3079,9 @@ void forum_main_page(void){
         break;
       }
       @ <tr \
+      if( db_column_int(&q,7) ){
+        @ class='pinned' \
+      }
       if( bHasStatus ){
         @ data-status="%h(zStatus)"\
       }

@@ -42,6 +42,8 @@
            optionally a background color for each.  Statuses can be set
            from the thread view or the post editor, and are shown and
            filterable (status=) on /forum and on /timeline.
+      <li> Forum threads may be [./forum.wiki#pinned|pinned] by Setup users,
+           so that they sort first in the /forum thread list.
       <li> New "fossil forum new" command for creating a thread from the
            command line.
       <li> New "forum-max-title" setting limits the length of thread titles.
