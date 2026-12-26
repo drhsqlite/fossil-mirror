@@ -2868,7 +2868,7 @@ void forum_main_page(void){
   const char *zStatusFilter;
   char const *zLimit = 0;    /* Value of the n= query parameter */
   int eStatusTag = 0;        /* tagid for the "status" property */
-  int ePinnedTag = 0;        /* tagid for the "pinned" tag, or 0 if none */
+  int bHasPinned = 0;        /* True if any post has a "pinned" tag */
   int bHasStatus = 0;        /* True if forum-statuses setting exists */
   int bFilter = 0;           /* True if status=NAME query parameter */
   int bHasForum = 0;         /* True if forumpost table exists */
@@ -2885,7 +2885,11 @@ void forum_main_page(void){
   bHasForum = db_table_exists("repository","forumpost");
   if( bHasForum ){
     eStatusTag = db_int(0, "SELECT tagid FROM tag WHERE tagname='status'");
-    ePinnedTag = db_int(0, "SELECT tagid FROM tag WHERE tagname='pinned'");
+    bHasPinned = db_exists(
+      "SELECT 1 FROM tagxref"
+      " WHERE tagid=(SELECT tagid FROM tag WHERE tagname='pinned')"
+      "   AND tagtype>0"
+    );
     bHasStatus = pFstat->n>1;
   }
   style_set_current_feature("forum");
@@ -2977,15 +2981,16 @@ void forum_main_page(void){
 
     /* Performance: The set of pinned posts is computed only once, via
     ** the tagxref_i1 index, and is normally tiny.  Do not change this
-    ** into a correlated subquery, as that would run once per thread. */
+    ** into a correlated subquery, as that would run once per thread.
+    ** Even the lookup into that set has a measurable cost in large
+    ** forums, so it is omitted if nothing is pinned. */
     db_prepare(&q,
       "WITH thread(root,endtime,lastrid,pinned) AS (\n"
       "  SELECT\n"
       "    froot,\n"
       "    max(fmtime),\n"
       "    fpid,\n"
-      "    froot IN (SELECT rid FROM tagxref"
-                   " WHERE tagid=%d AND tagtype>0)\n"
+      "    %s/*pinned*/\n"
       "  FROM forumpost\n"
       "  WHERE %s/*ModForum*/\n"
       "  GROUP BY froot\n"
@@ -3008,7 +3013,10 @@ void forum_main_page(void){
       " WHERE blob.rid=thread.lastrid\n"
       "   AND event.objid=thread.lastrid\n"
       " ORDER BY thread.pinned DESC, 1;",
-      ePinnedTag,
+      bHasPinned
+        ? "froot IN (SELECT rid FROM tagxref WHERE tagtype>0 AND tagid="
+          "(SELECT tagid FROM tag WHERE tagname='pinned'))"
+        : "0" /*safe-for-%s*/,
       g.perm.ModForum ? "true" : "fpid NOT IN private" /*safe-for-%s*/,
       iLimit+1, iOfst
     );
