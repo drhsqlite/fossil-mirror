@@ -212,6 +212,48 @@ if {[catch {exec svnadmin --version --quiet}] || [catch \
         [lindex $importVersions $importI]
     incr importI
   }
+
+  # Renames.  A copy whose source is gone from the branch at the end of the
+  # revision is a rename.  A copy whose source remains is an added file.
+  #
+  set importRepo [file join [pwd] svnrepo-rename]
+  exec svnadmin create $importRepo
+  exec svn checkout -q file://$importRepo svnwc-rename
+  file mkdir svnwc-rename/trunk/dir
+  foreach importName {a b c dir/x dir/y} {
+    write_file svnwc-rename/trunk/$importName "file $importName\n"
+  }
+  exec svn add -q svnwc-rename/trunk
+  exec svn commit -q -m base svnwc-rename
+  exec svn update -q svnwc-rename
+  exec svn move -q svnwc-rename/trunk/a svnwc-rename/trunk/a2
+  write_file svnwc-rename/trunk/a2 "file a\nedited\n"
+  exec svn copy -q svnwc-rename/trunk/b svnwc-rename/trunk/b2
+  exec svn copy -q svnwc-rename/trunk/c svnwc-rename/trunk/c2
+  exec svn move -q svnwc-rename/trunk/c svnwc-rename/trunk/c3
+  exec svn move -q svnwc-rename/trunk/dir svnwc-rename/trunk/new
+  write_file svnwc-rename/trunk/new/x "file dir/x\nedited\n"
+  exec svn commit -q -m moved svnwc-rename
+  write_file svnwc-rename/trunk/a2 "file a\nedited again\n"
+  exec svn commit -q -m after svnwc-rename
+  foreach importOpt {{} --deltas} {
+    set importName rename$importOpt
+    exec svnadmin dump -q {*}$importOpt $importRepo > $importName.dump
+    fossil import --svn $importName.fossil $importName.dump
+    test import-svn-$importName {$CODE == 0}
+    foreach {importComment importWant} {
+      moved "a2<a c2<c new/x<dir/x new/y<dir/y"
+      after ""
+    } {
+      fossil sql -R $importName.fossil \
+          "SELECT group_concat(f.filename||'<'||f.previousName, ' ')
+          FROM event e, blob b, files_of_checkin(b.uuid) f
+          WHERE e.comment='$importComment' AND b.rid=e.objid
+            AND f.previousName<>''"
+      test_eq import-svn-$importName-$importComment \
+          [string trim $RESULT "'\n "] $importWant
+    }
+  }
 }
 
 ###############################################################################
