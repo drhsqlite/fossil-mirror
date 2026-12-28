@@ -1541,8 +1541,9 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      info, status, timeline.  Dates in their output are UTC.  Use -v with
 **      "timeline" to list the changed files.
 **
-**   *  VERSION may be a hash prefix, a branch or tag name, a date, or one of
-**      "current", "prev", "tip", or "trunk".
+**   *  VERSION may be a hash prefix, a branch or tag name, a date, or
+**      one of several different forms, as described in "fossil help names".
+**      The most common main branch name is "trunk".
 **
 **   *  "fossil cat FILE -r VERSION" shows an old version of a file.
 **      "fossil finfo FILE" shows its history, and "fossil annotate FILE"
@@ -1556,7 +1557,7 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      "fossil status -b" outputs one word: clean, dirty, or none.
 **
 ** SQL queries can answer almost anything else.  Always use --readonly.  Add
-** -json for JSON output.  For example:
+** --json for JSON output.  For example:
 **
 **      fossil sql --readonly "SELECT ..."
 **
@@ -1593,7 +1594,7 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      deconstruct, reconstruct, "configuration reset", "clean --verily",
 **      and "sql" without --readonly.
 **
-**   *  "fossil ui" and "fossil server" run until they are stopped via a SIGINT.
+**   *  "fossil ui" and "fossil server" run until they are stopped.
 **
 ** See also: [[options]], [[sql]], [[forum]], [[status]], [[timeline]]
 */
