@@ -298,7 +298,8 @@ static void ask_for_proof_that_client_is_not_robot(void){
 ** only applies if query parameters are such that the page is particularly
 ** difficult to compute.  Useful "X" tags include "timelineX" and "zipX".
 ** The "ext" tag matches all extension, but a tag of the form "ext/PATH"
-** only matches the extension at PATH.
+** only matches the extension at PATH.  The "json" tag covers the whole
+** JSON API, except for logging in.  The reply is an error, not a captcha.
 **
 ** See the [[robot-zip-leaf]] and [[robot-zip-tag]] settings
 ** for additional controls associated with the "zipX" restriction.

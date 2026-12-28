@@ -2658,6 +2658,19 @@ static const JsonPageDef JsonPageDefs[] = {
 };
 
 /*
+** True if the tag "json" of the robot-restrict setting keeps the client
+** from using the page pDef. The pages for logging in are exempt, just as
+** /login is, because they are the way to show that it is no robot.
+*/
+static int json_is_robot_restricted(const JsonPageDef *pDef){
+  return g.isHTTP
+      && g.zLogin==0
+      && fossil_strcmp(pDef->name, "login")!=0
+      && fossil_strcmp(pDef->name, "anonymousPassword")!=0
+      && robot_would_be_restricted("json");
+}
+
+/*
 ** Internal helper for json_cmd_top() and json_page_top().
 **
 ** Searches JsonPageDefs for a command with the given name. If found,
@@ -2682,6 +2695,9 @@ static int json_dispatch_root_command( char const * zCommand ){
             (!g.isHTTP && (pageDef->runMode > 0 /*HTTP only*/))
             ){
     rc = FSL_JSON_E_WRONG_MODE;
+  }else if( json_is_robot_restricted(pageDef) ){
+    rc = FSL_JSON_E_DENIED;
+    json_set_err( rc, "This server requires a login for the JSON API." );
   }
   else{
     rc = 0;

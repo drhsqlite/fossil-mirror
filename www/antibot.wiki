@@ -204,6 +204,14 @@ Some path elements have special meanings:
   *  <b>annotate &rarr;</b>
      This also matches /blame/ and /praise/.
 
+  *  <b>json &rarr;</b>
+     This matches the whole [./json-api/index.md|JSON API], except for the
+     requests to log in.  A client that is not logged in gets a JSON error
+     instead of a captcha, which it could not solve.  This tag is not in the
+     default robot-restrict setting.  Without it, a robot can use the JSON API
+     as far as the capabilities of user "nobody" permit.  A setting of "*"
+     includes this tag.
+
 Other special keywords may be added in the future.
 
 The default [/help/robot-restrict|robot-restrict]

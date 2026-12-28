@@ -1582,8 +1582,12 @@ void login_check_credentials(void){
 
   login_set_uid(uid, zCap);
 
-  /* Maybe restrict access by robots */
-  if( g.zLogin==0 && robot_restrict(g.zPath) ){
+  /* Maybe restrict access by robots. A client of the JSON API can't do
+  ** anything with a captcha, so json_dispatch_root_command() does that. */
+  if( g.zLogin==0
+   && fossil_strcmp(g.zPath,"json")!=0
+   && robot_restrict(g.zPath)
+  ){
     cgi_reply();
     fossil_exit(0);
   }

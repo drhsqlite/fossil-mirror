@@ -413,6 +413,43 @@ fossil_raw json version --jsonp callback
 test json-hostile-jsonp-cli {[regexp {^callback\((\{.*\})\)\n$} \
     $RESULT -> json] && ![catch {json_decode $json}]}
 
+# With the tag "json" in the setting robot-restrict, a client without a
+# login gets a JSON error, except when it logs in.  No other tag matters.
+fossil user capabilities nobody hoj
+fossil user capabilities anonymous hoj
+foreach {restrict path want} {
+  timelineX,diff,finfo,file /json/timeline/checkin  -
+  json                      /json/timeline/checkin  FOSSIL-2002
+  json                      /json/version           FOSSIL-2002
+  json                      /json/anonymousPassword -
+  json                      /json/login?name=x&password=y FOSSIL-2104
+  json                      /json/nosuch            FOSSIL-1102
+  *                         /json/timeline/checkin  FOSSIL-2002
+  *                         /json/anonymousPassword -
+  off                       /json/timeline/checkin  -
+} {
+  fossil settings robot-restrict $restrict
+  set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
+  test_eq json-hostile-robot-$restrict-$path \
+      [json_hostile_code $reply] $want
+}
+fossil settings robot-restrict json
+set reply [json_hostile_http /json/version]
+test_eq json-hostile-robot-local [json_hostile_code $reply] -
+set reply [fossil_http .rep.fossil [request_get /json/anonymousPassword] \
+               --ipaddr 9.9.9.9]
+set login [dict get [json::values [json_decode [reply_body $reply]]] payload]
+set path /json/login?name=anonymous
+append path &anonymousSeed=[dict get $login seed]
+append path &password=[dict get $login password]
+set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
+set token [dict get [json::values [json_decode [reply_body $reply]]] \
+               payload authToken]
+set path /json/version?authToken=[string map {/ %2F} $token]
+set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
+test_eq json-hostile-robot-login [json_hostile_code $reply] -
+fossil unset robot-restrict
+
 # Without indentation a reply is on one line.  It is indented by default on
 # the command line, and not in HTTP.
 test json-hostile-indent-http {![string match "*\n*" \

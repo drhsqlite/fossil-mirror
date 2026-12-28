@@ -540,6 +540,8 @@ void setup_robots(void){
   @       the page is expensive and/or unusual.
   @ <li>  The "ext" tag covers all extensions, but a tag like
   @       "ext/PATH" only covers the specific extension at PATH.
+  @ <li>  The "json" tag covers the whole JSON API, except for logging in.
+  @       The client gets an error instead of a captcha.
   @ </ul>
   @ Make this setting "off" to disable all robot restrictions, or "*"
   @ to exclude robots from all pages other than "/login" and "/xfer".
