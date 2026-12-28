@@ -119,6 +119,9 @@
        commands are allowed in ad-units.
   <li> HTML comments embedded in Markdown content are now handled consistently
        across all HTML views.
+  <li> Add the FOSSIL_CSRF environment variable to
+       [./serverext.wiki#csrf|CGI server extensions], so that they can use
+       Fossil's anti-CSRF token in their own forms.
   <li> New test-suite framework with many new tests.
   <li> Countless bug fixes and minor feature additions.
 </ol>

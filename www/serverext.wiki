@@ -198,6 +198,7 @@ In addition to the standard CGI environment variables listed above,
 Fossil adds the following:
 
   *  FOSSIL_CAPABILITIES
+  *  FOSSIL_CSRF
   *  FOSSIL_NONCE
   *  FOSSIL_REPOSITORY
   *  FOSSIL_URI
@@ -238,7 +239,50 @@ So, in other words, to get javascript to work, it must be enclosed in:
 Except, of course, the $FOSSIL_NONCE is replaced by the value of the
 FOSSIL_NONCE environment variable.
 
-<h3>3.1 Input Content</h3>
+<h3 id="csrf">3.1 Defending Against Cross-Site Request Forgery</h3>
+
+Fossil does <em>not</em> perform any Cross-Site Request Forgery (CSRF)
+checks on requests to /ext pages.  An extension that changes state on
+behalf of a logged-in user needs to do so itself.  The FOSSIL_CSRF
+variable, available in Fossil 2.29 and later, contains the same anti-CSRF
+token which Fossil uses for its own forms.  To use it, include the token
+in each form:
+
+<verbatim>
+<form method="POST" action="...">
+<input type="hidden" name="csrf" value="$FOSSIL_CSRF">
+...
+</form>
+</verbatim>
+
+Then, before acting on a submitted form, verify that:
+
+  1.  REQUEST_METHOD is "POST".
+
+  2.  FOSSIL_CSRF is set and is not empty.  If it is missing, reject the
+      request.  Do not treat a missing token as matching a missing or
+      empty form field.
+
+  3.  The submitted "csrf" value exactly matches FOSSIL_CSRF.
+
+As an additional layer of defense, Fossil's own pages also require that
+HTTP_REFERER refer to the same site, and extensions may do the same.
+
+Some caveats:
+
+  *  The token normally remains the same for as long as the user's login
+     cookie does, which may be many months.  Do not put it in URLs, write
+     it to logs, or include it in forms which are submitted to other
+     sites.
+
+  *  For visitors without a login cookie who are not otherwise
+     authenticated, the token is a well-known constant, so it
+     offers no protection to forms which are usable without logging in.
+
+  *  The token is not a substitute for access control.  Extensions must
+     still check FOSSIL_USER and/or FOSSIL_CAPABILITIES.
+
+<h3>3.2 Input Content</h3>
 
 If the HTTP request includes content (for example if this is a POST request)
 then the CONTENT_LENGTH value will be positive and the data for the content

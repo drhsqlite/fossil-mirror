@@ -1555,6 +1555,20 @@ void login_check_credentials(void){
     }
   }
 
+  /* Users authenticated by means other than a login cookie or localauth
+  ** do not yet have an anti-CSRF token. Without one, an empty "csrf"
+  ** parameter would pass validation. Seed it with values which are not
+  ** known to outsiders and which are stable across requests.
+  */
+  if( uid>0 && g.zCsrfToken[0]==0 ){
+    char *zSeed = db_text("??",
+        "SELECT uid||quote(login)||quote(pw)||quote("
+        "  (SELECT value FROM config WHERE name='captcha-secret'))"
+        "  FROM user WHERE uid=%d", uid);
+    login_create_csrf_secret(zSeed);
+    fossil_free(zSeed);
+  }
+
   /* If no user found yet, try to log in as "nobody" */
   if( uid==0 ){
     uid = db_int(0, "SELECT uid FROM user WHERE login='nobody'");

@@ -43,6 +43,7 @@ static const char *azCgiEnv[] = {
    "CONTENT_TYPE",
    "DOCUMENT_ROOT",
    "FOSSIL_CAPABILITIES",
+   "FOSSIL_CSRF",
    "FOSSIL_NONCE",
    "FOSSIL_REPOSITORY",
    "FOSSIL_URI",
@@ -264,6 +265,9 @@ void ext_page(void){
     cgi_set_parameter_nocopy("FOSSIL_USER", g.zLogin, 0);
   }
   cgi_set_parameter_nocopy("FOSSIL_NONCE", style_nonce(), 0);
+  if( g.zCsrfToken[0] ){
+    cgi_set_parameter_nocopy("FOSSIL_CSRF", g.zCsrfToken, 0);
+  }
   cgi_set_parameter_nocopy("FOSSIL_REPOSITORY", g.zRepositoryName, 0);
   cgi_set_parameter_nocopy("FOSSIL_URI", g.zTop, 0);
   cgi_set_parameter_nocopy("FOSSIL_CAPABILITIES",
