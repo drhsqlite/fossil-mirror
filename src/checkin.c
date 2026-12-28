@@ -2527,7 +2527,8 @@ int verify_comment(Blob *pComment, int mFlags){
 **    -v|--verbose               Show a diff in the commit message prompt
 **    --no-prompt                This option disables prompting the user for
 **                               input and assumes an answer of 'No' for every
-**                               question.
+**                               question, except that a change to the branch
+**                               of the parent check-in is only a warning.
 **    --no-warnings              Omit all warnings about file contents
 **    --no-verify                Do not run before-commit hooks
 **    --no-verify-comment        Do not validate the check-in comment
@@ -2717,7 +2718,6 @@ void commit_cmd(void){
   );
   if( zCurBranch!=0 && zCurBranch[0]!=0
    && forceFlag==0
-   && noPrompt==0
   ){
     zNewBranch = branch_of_rid(vid);
     fossil_warning(
@@ -2725,8 +2725,8 @@ void commit_cmd(void){
       "         '%s' over to branch '%s'.",
       rid_to_uuid(vid), zCurBranch, zNewBranch
    );
-    if( dryRunFlag ){
-      cReply = 'y';
+    if( dryRunFlag || noPrompt ){
+      cReply = 'y';  /* Only a warning, so do not break scripts */
     }else{
       prompt_user("Commit anyway? (y/N) ", &ans);
       cReply = blob_str(&ans)[0];
@@ -2969,12 +2969,11 @@ void commit_cmd(void){
     if( fossil_strcmp(zCurBranch, zNewBranch)!=0
      && fossil_strcmp(sCiInfo.zBranch, zNewBranch)!=0
      && forceFlag==0
-     && noPrompt==0
     ){
       fossil_warning("parent check-in [%.10s] branch changed from '%s' to '%s'",
                      rid_to_uuid(vid), zCurBranch, zNewBranch);
-      if( dryRunFlag ){
-        cReply = 'y';
+      if( dryRunFlag || noPrompt ){
+        cReply = 'y';  /* Only a warning, so do not break scripts */
       }else{
         prompt_user("continue (y/N)? ", &ans);
         cReply = blob_str(&ans)[0];
