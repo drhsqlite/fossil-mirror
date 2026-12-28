@@ -108,6 +108,8 @@
            does elsewhere in Fossil.
       <li> Replies have the Content-Type "application/json" without a stray
            semicolon, which also kept them from being compressed.
+      <li> The name given in the "jsonp" parameter must be a JavaScript name
+           such as "app.callback[1]".
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only

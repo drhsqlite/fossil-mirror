@@ -367,18 +367,48 @@ fossil_raw json stat
 test_eq json-hostile-project-code [dict get [json::values \
     [json_decode $RESULT]] payload projectCode] 100%n%s
 
-# A project code with conversion specifiers of printf().
-fossil_raw sql "UPDATE config SET value='100%n%s' WHERE name='project-code'"
-fossil_raw json stat
-test_eq json-hostile-project-code [dict get [json::values \
-    [json_decode $RESULT]] payload projectCode] 100%n%s
-
 # JSONP, in HTTP and on the command line.
 set reply [json_hostile_http /json/version?jsonp=callback]
 test_match json-hostile-jsonp-type [reply_header $reply Content-Type] \
     ^text/javascript
 test json-hostile-jsonp {[regexp {^callback\((\{.*\})\)$} \
     [reply_body $reply] -> json] && ![catch {json_decode $json}]}
+
+# The result code of the HTTP reply REPLY, or "-".
+#
+proc json_hostile_code {reply} {
+  set values [json::values [json_decode [reply_body $reply]]]
+  return [expr {[dict exists $values resultCode]
+                ? [dict get $values resultCode] : "-"}]
+}
+
+# The name of the callback must be a name, as it is part of a script.
+foreach {name jsonp} {
+  dot a.b  index a\[1\].c  dollar $_9  digits 12
+} {
+  set reply [reply_body [json_hostile_http /json/version?jsonp=$jsonp]]
+  test_eq json-hostile-jsonp-good-$name \
+      [string range $reply 0 [string length $jsonp]+1] "$jsonp\(\{"
+}
+foreach {name jsonp} {
+  code alert(1)// space a%20b  tag <script>  quote a\[%22b%22\]
+  utf-8 %C3%A9  semicolon a%3Bb  slash /**/a
+} {
+  set reply [json_hostile_http /json/version?jsonp=$jsonp]
+  test_eq json-hostile-jsonp-bad-$name [list \
+      [reply_header $reply Content-Type] [json_hostile_code $reply]] \
+      {application/json FOSSIL-3001}
+}
+foreach {name jsonp} {code alert(1)// newline {a\nb}} {
+  set reply [json_hostile_http /json/version "{\"jsonp\":\"$jsonp\"}"]
+  test_eq json-hostile-jsonp-bad-post-$name [json_hostile_code $reply] \
+      FOSSIL-3001
+}
+fossil_raw json version --jsonp "alert(1)//" -expectError
+test json-hostile-jsonp-bad-cli {$CODE != 0
+    && [string match "*FOSSIL-3001*" $RESULT]
+    && ![string match "*alert*" $RESULT]}
+
 fossil_raw json version --jsonp callback
 test json-hostile-jsonp-cli {[regexp {^callback\((\{.*\})\)\n$} \
     $RESULT -> json] && ![catch {json_decode $json}]}

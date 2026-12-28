@@ -1670,6 +1670,19 @@ static void json_append_command(char *zPart){
 }
 
 /*
+** True if zName may be the name of a JSONP callback. It goes into a
+** script, so it must be nothing but a name such as "a", "a.b" or "a[1]".
+** NULL counts as valid.
+*/
+static int json_is_jsonp_name(const char *zName){
+  int i;
+  for(i=0; zName && zName[i]; i++){
+    if( !fossil_isalnum(zName[i]) && strchr("_$.[]", zName[i])==0 ) return 0;
+  }
+  return 1;
+}
+
+/*
 ** Performs some common initialization of JSON-related state.  Must be
 ** called by the json_page_top() and json_cmd_top() dispatching
 ** functions to set up the JSON stat used by the dispatched functions.
@@ -1697,11 +1710,10 @@ void json_bootstrap_late(){
          && "g.json.isJsonMode should have been set up by now.");
   g.json.resultCode = 0;
   g.json.iCmdOffset = -1;
-  g.json.jsonp = PD("jsonp",NULL)
-    /* FIXME: do some sanity checking on g.json.jsonp and ignore it
-       if it is not halfway reasonable.
-    */
-    ;
+  g.json.jsonp = PD("jsonp",NULL);
+  if( !json_is_jsonp_name(g.json.jsonp) ){
+    g.json.jsonp = 0;  /* found again below, for the error message */
+  }
   if( !g.isHTTP && g.fullHttpReply ){
     /* workaround for server mode, so we see it as CGI mode. */
     g.isHTTP = 1;
@@ -1805,7 +1817,15 @@ void json_bootstrap_late(){
 
 
   if(!g.json.jsonp){
-    g.json.jsonp = json_find_option_cstr("jsonp",NULL,NULL);
+    const char *zJsonp = json_find_option_cstr("jsonp",NULL,NULL);
+    if( !json_is_jsonp_name(zJsonp) ){
+      json_err(FSL_JSON_E_INVALID_ARGS,
+               "The name in 'jsonp' may have only letters, digits and"
+               " the characters _ $ . [ ]", 1);
+      if( g.isHTTP ) cgi_reply();
+      fossil_exit(g.isHTTP ? 0 : 1);
+    }
+    g.json.jsonp = zJsonp;
   }
   if(!g.isHTTP){
     g.json.errorDetailParanoia = 0;/*disable error code dumb-down for CLI mode*/

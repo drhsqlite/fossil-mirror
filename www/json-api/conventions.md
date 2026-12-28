@@ -94,7 +94,7 @@ in a common request envelope with the following properties:
   unindented output by default.
 - `jsonp`: Optional String (client function name). Requests which
   include this will be returned with `Content-Type
-  application/javascript` and will be wrapped up in a function call
+  text/javascript` and will be wrapped up in a function call
   using the given name. e.g. if `jsonp=foo` then the result would look like:\  
 `foo( {...the response envelope...} )`
 
@@ -441,10 +441,11 @@ look like:
 myCallback({...response...})
 ```
 
-Note that fossil does not evaluate the callback name itself, other than
-to verify that it is-a string, so "garbage in, garbage out," and all
-that. (Remember that CLI and GET parameters are *always* strings, even
-if they *look* like numbers.)
+The name may contain only ASCII letters, digits, and the characters `_`,
+`$`, `.`, `[` and `]`. That allows names such as `app.callbacks[2]`. Any
+other name is refused with the error `FOSSIL-3001`, which is sent as plain
+JSON. Before Fossil 2.29 the name was not checked. (Remember that CLI and
+GET parameters are *always* strings, even if they *look* like numbers.)
 
 
 <a id="result-codes"></a>

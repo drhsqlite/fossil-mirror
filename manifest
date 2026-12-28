@@ -1,5 +1,5 @@
-C JSON\sAPI:\sSend\sthe\sContent-Type\s"application/json"\srather\sthan\s"application/json;".\sThe\scharset\safter\sthe\ssemicolon\swas\slost\sbefore\sthe\sheader\swas\ssent,\sand\sbecause\sof\sthe\ssemicolon\sthe\sreplies\swere\snot\scompressed.\sThe\stest\sfor\sthe\sAccept-Charset\sheader\salso\shad\sits\sarguments\sreversed.\sIt\sis\sgone,\ssince\sreplies\sare\salways\sUTF-8.
-D 2026-12-28T23:09:29.815
+C JSON\sAPI:\sCheck\sthe\sname\sof\sthe\sJSONP\scallback,\swhich\sgoes\sinto\sa\sscript.\sOnly\sletters,\sdigits,\sunderscores,\sdollar\ssigns,\speriods\sand\ssquare\sbrackets\sare\sallowed.\sOther\snames\sare\san\serror,\ssent\sas\splain\sJSON.
+D 2026-12-28T23:15:52.715
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -484,7 +484,7 @@ F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880
 F src/import.c 55fee0145b5aba802c083d751dd2568673ea78343ee87aae0c65203ae39c0e4a
 F src/info.c 8a5637ae78f8589162facc03075b8faf52838991ef5559ecb58fd4692cbb546e
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
-F src/json.c 42b8c5bf6ea90978d686783b617c5f8f6180e50dee34dcf63352b1b48dc4ff9c
+F src/json.c 2c7961b86124375dcaf1f6484810199938a9c2c1a45cc925323b83ea14d98718
 F src/json_artifact.c 45a59fb211bb51922af8dc8a8aff02d02cc7f6170654a0469874220e9b934bb0
 F src/json_branch.c 0970ed655b2ab5cf5665329f8f9868895cb0dcefcc06da0d98d8af120b1fb508
 F src/json_config.c b5aac7dc44a561f74c0a7059c2864524d7f62003c5169094c8c950b7b93d4156
@@ -653,7 +653,7 @@ F test/http.test defccaea164b677f410c2f51ced792c3f5de371481de2e7bd154d9b9b1fdd22
 F test/import.test 62ceb37411825f9db7e857a2e0a1033b085fda3ff312d7966ef078fa52fef545
 F test/integrity.test ab4b6f2d7cdcc0a510c122eb6c3549d8300f408ba22bd4cff1bcffdbc26e4182
 F test/json-core.test 6b4bcac372774a1a239a43d364e01f6fb5301b046baaecf814292028398f5f3a
-F test/json-hostile.test 841641d340d213148365a1283385867e021450c9166e0c71a6601544bad79e4c
+F test/json-hostile.test 1fbbb4d516dd9bdb389bc019f72f73f39180a90eb6e5d2af476419ca5b4c0e43
 F test/json-shape.test b153bb7d2f5f7af31a768d096479d6685685d61fa52399e328cb214359eb2b21
 F test/json-shape.txt 21c0a4696b7c40e1950e84c823055c8dae9a755eccdbaf380f4281c75f5eef30
 F test/json-values.test 75ac56e0588cf5cfe3ef068e56c4773f5f8643715d0a7e1bb859d125546714de
@@ -866,7 +866,7 @@ F www/caps/index.md b79d2401eb47384d9b553a9e0a36e0870fa0bf77a90aeeee79d8a005f902
 F www/caps/login-groups.md b578bfee7063fe0a3fef310b79d0b9ca23e084b17aa3044d57f5a4b94b180b4d
 F www/caps/ref.html 82732721eff68eee38f791c89574d266c798026a61cb653d6ddd851402c4f0d5
 F www/cgi.wiki b9c5bcae4ac589ed274f8f4b2a64dc854f14c78883f4f0200504ec7e3cdf2b56
-F www/changes.wiki dd2119c7d453a072ecde1282172f126da41b4b4113a6e77e9aff79f1cb5e4c06
+F www/changes.wiki 473d74a30acee590aeebc9df0965eab2b7530fd48503cdc012253d117ce9959d
 F www/chat.md 9e962760a95d717205757d0839cd70a0f91471a23a5e0198c0b629b99889e078
 F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f6a2
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
@@ -967,7 +967,7 @@ F www/json-api/api-timeline.md 2b3190e7acaa6107db34e212dc248a641f08c91b5e00f19d3
 F www/json-api/api-user.md 73bb8d8fc50a5214ef8c19c7277d71f5538705d9337fef05314b126f71003ff1
 F www/json-api/api-version.md 25fd79470bbab485de7ffddfa658d923be0aa514f86e0b4d3570c5bf2f06f6d6
 F www/json-api/api-wiki.md b96ed708d50b3c54d0e223291e6ea3d788613e1393d5306beeba77e84b3e3172
-F www/json-api/conventions.md 18b73badfb8e86cb95f1f7a049fb8408aad54446ce4360bb57f46766aab9c8eb
+F www/json-api/conventions.md 34b841c6e45f2079eae1b7599c586058a21d175711148997ec8e4bce1d0260ca
 F www/json-api/hacking.md 169f33efda63f71829d1356b059de995dc184e6f90c9cfc0a749e09bcfb614b1
 F www/json-api/index.md 1f06115e752536000e1a6aaca37f4e44671f4b9c89b4ce6b7024522224f142bc
 F www/json-api/intro.md c31b4c6c3c50e66e94d07073f0a538794d09532debd4c5e752ac84b459e1e503
@@ -1051,8 +1051,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P a5def90ed8201262b5488bf1566511a100ca814e9949f1f58556350cc8f361f5
-R bfca84611634cfb59c4a3fa2f6deda03
+P 1fcd19eeeb7f9f935a4b4f48e34422ad00033568b7ec4a37a8e5a860b087a96b
+R 80a792ccb79ee59e3d7cc9617710fc3f
 U wyoung
-Z 59d086f5ef5adb8a242d7ac4f2efd61e
+Z 440b41d97a57cefa131c15750061eb1b
 # Remove this line to create a well-formed Fossil manifest.
