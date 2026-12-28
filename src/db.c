@@ -111,7 +111,6 @@ static void db_err(const char *zFormat, ...){
   va_start(ap, zFormat);
   z = vmprintf(zFormat, ap);
   va_end(ap);
-#ifdef FOSSIL_ENABLE_JSON
   if( g.json.isJsonMode!=0 ){
     /*
     ** Avoid calling into the JSON support subsystem if it
@@ -122,7 +121,6 @@ static void db_err(const char *zFormat, ...){
     json_err( 0, z, 1 );
   }
   else
-#endif /* FOSSIL_ENABLE_JSON */
   if( g.xferPanic && g.cgiOutput==1 ){
     /* Report the error to the sync client here, before the additions
     ** below which may reveal server filesystem paths.  Mark the output
@@ -2830,20 +2828,14 @@ void db_open_repository(const char *zDbName){
   }
   if( !bIsRepo ){
     if( file_access(zDbName, F_OK) ){
-#ifdef FOSSIL_ENABLE_JSON
       g.json.resultCode = FSL_JSON_E_DB_NOT_FOUND;
-#endif
       fossil_fatal("repository does not exist or"
                    " is in an unreadable directory: %s", zDbName);
     }else if( file_access(zDbName, R_OK) ){
-#ifdef FOSSIL_ENABLE_JSON
       g.json.resultCode = FSL_JSON_E_DENIED;
-#endif
       fossil_fatal("read permission denied for repository %s", zDbName);
     }else{
-#ifdef FOSSIL_ENABLE_JSON
       g.json.resultCode = FSL_JSON_E_DB_NOT_VALID;
-#endif
       fossil_fatal("not a valid repository: %s", zDbName);
     }
   }
@@ -2999,9 +2991,7 @@ rep_not_found:
       db_create_repository(0);
     }
   }else{
-#ifdef FOSSIL_ENABLE_JSON
     g.json.resultCode = FSL_JSON_E_DB_NOT_FOUND;
-#endif
     if( nArgUsed==0 ){
       fossil_fatal("use --repository or -R to specify the repository database");
     }else{
@@ -3031,9 +3021,7 @@ int db_is_writeable(const char *zName){
 */
 void db_verify_schema(void){
   if( db_schema_is_outofdate() ){
-#ifdef FOSSIL_ENABLE_JSON
     g.json.resultCode = FSL_JSON_E_DB_NEEDS_REBUILD;
-#endif
     fossil_warning("incorrect repository schema version: "
           "current repository schema version is \"%s\" "
           "but need versions between \"%s\" and \"%s\".",

@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -442,5 +441,3 @@ handle_entry:
 end:
   blob_reset(&uuid);
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

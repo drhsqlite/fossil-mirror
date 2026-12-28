@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -212,5 +211,3 @@ void json_page_dir(Json *pPay){
   free( zUuid );
   free( zD );
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

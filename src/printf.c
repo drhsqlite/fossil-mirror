@@ -1137,7 +1137,6 @@ static int mainInFatalError = 0;
 ** Write error message output
 */
 static int fossil_print_error(int rc, const char *z){
-#ifdef FOSSIL_ENABLE_JSON
   if( g.json.isJsonMode!=0 ){
     /*
     ** Avoid calling into the JSON support subsystem if it
@@ -1155,7 +1154,6 @@ static int fossil_print_error(int rc, const char *z){
     }
   }
   else
-#endif
   if( g.xferPanic && g.cgiOutput==1 ){
     /* An error while serving /xfer.  Report it as a sync-protocol
     ** "error" card rather than an HTML page so that the client can
@@ -1292,7 +1290,6 @@ void fossil_warning(const char *zFormat, ...){
   z = vmprintf(zFormat, ap);
   va_end(ap);
   fossil_errorlog("warning: %s", z);
-#ifdef FOSSIL_ENABLE_JSON
   if( g.json.isJsonMode!=0 ){
     /*
     ** Avoid calling into the JSON support subsystem if it
@@ -1302,7 +1299,6 @@ void fossil_warning(const char *zFormat, ...){
     if( !json_is_bootstrapped_early() ) json_bootstrap_early();
     json_warn( FSL_JSON_W_UNKNOWN, "%s", z );
   }else
-#endif
   {
     if( g.cgiOutput==1 ){
       etag_cancel();

@@ -126,8 +126,8 @@ one build machine to the next. We suggest deciding each of these explicitly:
 | `--with-th1-hooks`         | off           | Leave off unless users ask for it                    |
 | `--static`                 | off           | Leave off, except for a separate static package      |
 
-The JSON API is built by default. `--json`, which used to enable it, is still
-accepted.
+The JSON API is always built. `--json`, which used to enable it, is still
+accepted and does nothing.
 
 ### Compiler flags
 
@@ -230,7 +230,6 @@ records, the source tree also includes:
 *   SQLite, in `extsrc/` (public domain)
 *   Pikchr, in `extsrc/` (Zero-Clause BSD)
 *   linenoise, in `extsrc/` (2-clause BSD)
-*   cson, in `extsrc/`, under its own permissive license
 *   Marc Stevens' SHA-1 collision detection, in `src/sha1hard.c` (MIT)
 *   zlib, in `compat/zlib/`, not used on Unix unless requested
 *   Tcl headers, in `compat/tcl-*/`, used only for private stubs

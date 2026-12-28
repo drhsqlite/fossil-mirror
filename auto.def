@@ -30,7 +30,7 @@ options {
     fusefs=1             => {Disable the Fuse Filesystem}
     fossil-debug=0       => {Build with fossil debugging enabled}
     no-opt=0             => {Build without optimization}
-    json=1               => {Build without the JSON API}
+    json=1               => {Ignored. The JSON API is always built}
     with-emsdk:path      => {Directory containing the Emscripten SDK}
     compile-commands=0 =>
       "Check for compile_commands.json support."
@@ -302,14 +302,8 @@ if {[opt-bool with-see]} {
   msg-result "Enabling encryption support"
 }
 
-if {[opt-bool json]} {
-  # Reminder/FIXME (stephan): FOSSIL_ENABLE_JSON
-  # is required in the CFLAGS because json*.c
-  # have #ifdef guards around the whole file without
-  # reading config.h first.
-  define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_JSON
-  define FOSSIL_ENABLE_JSON
-  msg-result "JSON support enabled"
+if {![opt-bool json]} {
+  msg-result "Ignoring --disable-json: the JSON API is always built"
 }
 
 if {[opt-bool with-exec-rel-paths]} {

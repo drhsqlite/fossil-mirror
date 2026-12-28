@@ -56,10 +56,7 @@ typedef pid_t PID_T;
 #ifdef FOSSIL_ENABLE_TCL
 #  include "tcl.h"
 #endif
-#ifdef FOSSIL_ENABLE_JSON
-#  include "cson_amalgamation.h" /* JSON API. */
 #  include "json_detail.h"
-#endif
 #ifdef HAVE_BACKTRACE
 # include <execinfo.h>
 #endif
@@ -321,7 +318,6 @@ struct Global {
     int remoteVersion;      /* Remote fossil version. Used for negotiating
                             ** how to handle the login card. */
   } syncInfo;
-#ifdef FOSSIL_ENABLE_JSON
   struct FossilJsonBits {
     int isJsonMode;            /* True if running in JSON mode, else
                                   false. This changes how errors are
@@ -365,7 +361,6 @@ struct Global {
     Blob warnings;             /* Response warnings, with commas between */
     int timerId;               /* fetched from fossil_timer_start() */
   } json;
-#endif /* FOSSIL_ENABLE_JSON */
   int ftntsIssues[4];     /* Counts for misref, strayed, joined, overnested */
   int diffCnt[3];         /* Counts for DIFF_NUMSTAT: files, ins, del */
 };
@@ -412,9 +407,7 @@ static void fossil_atexit(void) {
   */
   unloadTcl(g.interp, &g.tcl);
 #endif
-#ifdef FOSSIL_ENABLE_JSON
   json_free_request();
-#endif
 #if !defined(_WIN32)
   if( g.zSockName && file_issocket(g.zSockName) ){
     unlink(g.zSockName);
@@ -773,7 +766,6 @@ int fossil_main(int argc, char **argv){
   memset(&g, 0, sizeof(g));
   g.now = time(0);
   g.httpHeader = empty_blob;
-#ifdef FOSSIL_ENABLE_JSON
 #if defined(NDEBUG)
   g.json.errorDetailParanoia = 2 /* FIXME: make configurable
                                     One problem we have here is that this
@@ -783,7 +775,6 @@ int fossil_main(int argc, char **argv){
   g.json.errorDetailParanoia = 0;
 #endif
   g.json.nIndent = 1 /* in CGI/server mode this can be configured */;
-#endif /* FOSSIL_ENABLE_JSON */
   expand_args_option(argc, argv);
 #ifdef FOSSIL_ENABLE_TCL
   memset(&g.tcl, 0, sizeof(TclContext));
@@ -852,9 +843,7 @@ int fossil_main(int argc, char **argv){
     g.fSshClient = 0;
     g.zSshCmd = 0;
     if( g.fSqlTrace ) g.fSqlStats = 1;
-#ifdef FOSSIL_ENABLE_JSON
     g.json.preserveRc = find_option("json-preserve-rc", 0, 0)!=0;
-#endif
     g.fHttpTrace = find_option("httptrace", 0, 0)!=0;
 #ifdef FOSSIL_ENABLE_TH1_HOOKS
     g.fNoThHook = find_option("no-th-hook", 0, 0)!=0;
@@ -985,13 +974,11 @@ int fossil_main(int argc, char **argv){
                  g.argv[0], zCmdName, g.argv[0], blob_str(&couldbe), g.argv[0]);
     fossil_exit(1);
   }
-#ifdef FOSSIL_ENABLE_JSON
   else if( rc==0 && strcmp("json",pCmd->zName)==0 ){
     g.json.isJsonMode = 1;
   }else{
     assert(!g.json.isJsonMode && "JSON-mode misconfiguration.");
   }
-#endif
   atexit( fossil_atexit );
 #ifdef FOSSIL_ENABLE_TH1_HOOKS
   /*
@@ -1301,9 +1288,7 @@ void fossil_version_blob(
 #if defined(FOSSIL_ENABLE_TCL_PRIVATE_STUBS)
   blob_append(pOut, "FOSSIL_ENABLE_TCL_PRIVATE_STUBS\n", -1);
 #endif
-#if defined(FOSSIL_ENABLE_JSON)
   blob_appendf(pOut, "JSON (API %s)\n", FOSSIL_JSON_API_VERSION);
-#endif
   blob_append(pOut, "MARKDOWN\n", -1);
 #if defined(BROKEN_MINGW_CMDLINE)
   blob_append(pOut, "MBCS_COMMAND_LINE\n", -1);
@@ -1715,12 +1700,10 @@ int fossil_redirect_to_https_if_needed(int iLevel){
 ** Send a 404 Not Found reply
 */
 void fossil_not_found_page(void){
-#ifdef FOSSIL_ENABLE_JSON
   if(g.json.isJsonMode){
     json_err(FSL_JSON_E_RESOURCE_NOT_FOUND,NULL,1);
     return;
   }
-#endif
   @ <html><head>
   @ <meta name="viewport" \
   @ content="width=device-width, initial-scale=1.0">
@@ -1783,7 +1766,6 @@ static void process_one_web_page(
   }else if( PB("localtime") ){
     g.fTimeFormat = 2;
   }
-#ifdef FOSSIL_ENABLE_JSON
   /*
   ** Ensure that JSON mode is set up if we're visiting /json, to allow
   ** us to customize some following behaviour (error handling and only
@@ -1796,7 +1778,6 @@ static void process_one_web_page(
     g.json.isJsonMode = 1;
     json_bootstrap_early();
   }
-#endif
   /* If the repository has not been opened already, then find the
   ** repository based on the first element of PATH_INFO and open it.
   */
@@ -2098,12 +2079,10 @@ static void process_one_web_page(
     **        in the repository CONFIG table
     **    (3) to "/index" if there no "index-page" setting in CONFIG
     */
-#ifdef FOSSIL_ENABLE_JSON
     if(g.json.isJsonMode){
       json_err(FSL_JSON_E_RESOURCE_NOT_FOUND,NULL,1);
       fossil_exit(0);
     }
-#endif
     if( g.useLocalauth && g.localOpen ){
       cgi_redirectf("%R/ckout");
     }else{
@@ -2136,14 +2115,10 @@ static void process_one_web_page(
     ** handling below, and by disabling it in JSON mode I can remove
     ** lots of special-case handling in several JSON handlers.
     */
-#ifdef FOSSIL_ENABLE_JSON
     if(g.json.isJsonMode==0){
-#endif
       dehttpize(g.zExtra);
       cgi_set_parameter_nocopy("name", g.zExtra, 1);
-#ifdef FOSSIL_ENABLE_JSON
     }
-#endif
   }
 
   /* Locate the method specified by the path and execute the function
@@ -2152,11 +2127,9 @@ static void process_one_web_page(
   if( dispatch_name_search(g.zPath-1, CMDFLAG_WEBPAGE, &pCmd)
    && dispatch_alias(g.zPath-1, &pCmd)
   ){
-#ifdef FOSSIL_ENABLE_JSON
     if(g.json.isJsonMode!=0){
       json_err(FSL_JSON_E_RESOURCE_NOT_FOUND,NULL,0);
     }else
-#endif
     {
 #ifdef FOSSIL_ENABLE_TH1_HOOKS
       int rc;
@@ -2180,11 +2153,9 @@ static void process_one_web_page(
 #endif
     }
   }else if( pCmd->xFunc!=page_xfer && db_schema_is_outofdate() ){
-#ifdef FOSSIL_ENABLE_JSON
     if(g.json.isJsonMode!=0){
       json_err(FSL_JSON_E_DB_NEEDS_REBUILD,NULL,0);
     }else
-#endif
     {
       @ <h1>Server Configuration Error</h1>
       @ <p>The database schema on the server is out-of-date.  Please ask
@@ -2194,7 +2165,6 @@ static void process_one_web_page(
     if(0==(CMDFLAG_LDAVG_EXEMPT & pCmd->eCmdFlags)){
       load_control();
     }
-#ifdef FOSSIL_ENABLE_JSON
     {
       static int jsonOnce = 0;
       if( jsonOnce==0 && g.json.isJsonMode!=0 ){
@@ -2203,7 +2173,6 @@ static void process_one_web_page(
         jsonOnce = 1;
       }
     }
-#endif
     if( (pCmd->eCmdFlags & CMDFLAG_RAWCONTENT)==0 ){
       cgi_decode_post_parameters();
       if( !cgi_same_origin(0) ){

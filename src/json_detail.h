@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 #if !defined(FOSSIL_JSON_DETAIL_H_INCLUDED)
 #define FOSSIL_JSON_DETAIL_H_INCLUDED
 /*
@@ -246,4 +245,3 @@ enum json_get_changed_files_flags {
 
 #endif /* !defined(_RC_COMPILE_) */
 #endif/*FOSSIL_JSON_DETAIL_H_INCLUDED*/
-#endif /* FOSSIL_ENABLE_JSON */

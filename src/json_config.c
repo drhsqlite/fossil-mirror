@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -405,5 +404,3 @@ static void json_settings_set(Json *pPay){
   db_protect_pop();
   return;
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

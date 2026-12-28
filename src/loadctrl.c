@@ -174,11 +174,9 @@ void load_control(void){
 
   if( !bAll && !bNobody ) return;
 
-#ifdef FOSSIL_ENABLE_JSON
   /* Must precede login_check_credentials(), or else a JSON client that
   ** identifies itself using an authToken is mistaken for "nobody". */
   if( g.json.isJsonMode ) json_auth_token();
-#endif
   login_check_credentials();
   if( g.perm.Admin || g.perm.Setup ) return;
   if( bAll ) overload_refuse(mxAll, 0);

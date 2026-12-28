@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -227,4 +226,3 @@ void json_page_whoami(Json *pPay){
   }
   db_finalize(&q);
 }
-#endif /* FOSSIL_ENABLE_JSON */

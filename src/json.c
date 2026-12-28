@@ -947,7 +947,6 @@ void test_json_cmd(void){
   blob_reset(&in);
 }
 
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** The JSON API.
 */
@@ -2709,8 +2708,6 @@ static int json_dispatch_root_command( char const * zCommand ){
   return rc;
 }
 
-#ifdef FOSSIL_ENABLE_JSON
-/* dupe ifdef needed for mkindex */
 /*
 ** WEBPAGE: json
 **
@@ -2731,10 +2728,7 @@ void json_page_top(void){
   }
   json_dispatch_root_command( zCommand );
 }
-#endif /* FOSSIL_ENABLE_JSON for mkindex */
 
-#ifdef FOSSIL_ENABLE_JSON
-/* dupe ifdef needed for mkindex */
 /*
 ** This function dispatches json commands and is the CLI equivalent of
 ** json_page_top().
@@ -2825,6 +2819,3 @@ void json_cmd_top(void){
     fossil_exit(1);
   }
 }
-#endif /* FOSSIL_ENABLE_JSON for mkindex */
-
-#endif /* FOSSIL_ENABLE_JSON */

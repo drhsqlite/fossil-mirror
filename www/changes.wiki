@@ -88,11 +88,11 @@
            "auto-hyperlink" setting also honors the "fossil-client-ok"
            cookie.
       </ol>
-  <li> The [./json-api/index.md|JSON API] is now built by default, so
-       "configure --json" is no longer needed.  This gives every server the
+  <li> The [./json-api/index.md|JSON API] is now part of every build, and
+       "configure --json" does nothing.  This gives every server the
        /json pages, which obey the same user capabilities as other pages.
-       Its replies are now checked by SQLite, so that they are valid JSON in
-       valid UTF-8 no matter what text is in the repository.  Numbers from SQL
+       It uses the JSON functions of SQLite instead of the cson library, and
+       checks its replies, so that they are valid JSON in valid UTF-8 no matter what text is in the repository.  Numbers from SQL
        queries in them are no longer rounded to six decimal places.
        Also:<ol type="a">
       <li> /json/report/get gives the time of every report.  It was null for

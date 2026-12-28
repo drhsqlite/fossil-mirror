@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -247,4 +246,3 @@ end:
 
 static void json_report_save(Json *pPay){
 }
-#endif /* FOSSIL_ENABLE_JSON */

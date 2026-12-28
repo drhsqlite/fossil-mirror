@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -120,5 +119,3 @@ void json_page_diff(Json *pPay){
   json_close(pPay);
   fossil_free(zDiff);
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

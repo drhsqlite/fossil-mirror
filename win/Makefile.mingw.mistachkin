@@ -56,10 +56,6 @@ BCC = $(BCCEXE)
 #
 # FOSSIL_ENABLE_SYMBOLS = 1
 
-#### Enable JSON (https://www.json.org) support using "cson"
-#
-FOSSIL_ENABLE_JSON = 1
-
 #### Enable HTTPS support via OpenSSL (links to libssl and libcrypto)
 #
 FOSSIL_ENABLE_SSL = 1
@@ -298,12 +294,6 @@ else
 TCC += -DSTATIC_BUILD
 RCC += -DSTATIC_BUILD
 endif
-endif
-
-# With JSON support
-ifdef FOSSIL_ENABLE_JSON
-TCC += -DFOSSIL_ENABLE_JSON=1
-RCC += -DFOSSIL_ENABLE_JSON=1
 endif
 
 # With "sys/mman.h" support
@@ -1098,8 +1088,7 @@ EXTRAOBJ = \
  $(OBJDIR)/shell.o \
  $(OBJDIR)/th.o \
  $(OBJDIR)/th_lang.o \
- $(OBJDIR)/th_tcl.o \
- $(OBJDIR)/cson_amalgamation.o
+ $(OBJDIR)/th_tcl.o
 
 
 zlib:	$(ZLIBTARGETS)
@@ -2565,9 +2554,6 @@ PIKCHR_OPTIONS = -DPIKCHR_TOKEN_LIMIT=10000
 $(SQLITE3_OBJ):	$(SQLITE3_SRC) $(SRCDIR)/../win/Makefile.mingw.mistachkin
 	$(XTCC) $(SQLITE_OPTIONS) $(SQLITE_CFLAGS) $(SEE_FLAGS) \
 		-c $(SQLITE3_SRC) -o $@
-
-$(OBJDIR)/cson_amalgamation.o:	$(SRCDIR_extsrc)/cson_amalgamation.c
-	$(XTCC) -c $(SRCDIR_extsrc)/cson_amalgamation.c -o $@
 
 $(OBJDIR)/json.o $(OBJDIR)/json_artifact.o $(OBJDIR)/json_branch.o $(OBJDIR)/json_config.o $(OBJDIR)/json_diff.o $(OBJDIR)/json_dir.o $(OBJDIR)/jsos_finfo.o $(OBJDIR)/json_login.o $(OBJDIR)/json_query.o $(OBJDIR)/json_report.o $(OBJDIR)/json_status.o $(OBJDIR)/json_tag.o $(OBJDIR)/json_timeline.o $(OBJDIR)/json_user.o $(OBJDIR)/json_wiki.o : $(SRCDIR)/json_detail.h
 

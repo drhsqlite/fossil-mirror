@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -424,4 +423,3 @@ static void json_tag_list(Json *pPay){
   }
   json_close(pPay);
 }
-#endif /* FOSSIL_ENABLE_JSON */

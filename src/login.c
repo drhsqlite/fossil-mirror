@@ -1937,14 +1937,12 @@ const char *login_name(void){
 ** a redirect to the "login" page.
 */
 void login_needed(int anonOk){
-#ifdef FOSSIL_ENABLE_JSON
   if(g.json.isJsonMode){
     json_err( FSL_JSON_E_DENIED, NULL, 1 );
     fossil_exit(0);
     /* NOTREACHED */
     assert(0);
   }else
-#endif /* FOSSIL_ENABLE_JSON */
   {
     const char *zQS = P("QUERY_STRING");
     const char *zPathInfo = PD("PATH_INFO","");

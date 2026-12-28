@@ -613,9 +613,7 @@ void event_cmd_commit(
   user_select();
   if (event_commit_common(rid, zId, blob_str(pContent), zETime,
       zMimeType, zComment, zTags, zClr)==0 ){
-#ifdef FOSSIL_ENABLE_JSON
     g.json.resultCode = FSL_JSON_E_ASSERT;
-#endif
     fossil_panic("Internal error: Fossil tried to make an "
                  "invalid artifact for the technote.");
   }

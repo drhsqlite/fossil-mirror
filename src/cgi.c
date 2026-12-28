@@ -1051,9 +1051,7 @@ static void add_param_list(char *z, int terminator, int bPermitCtrl){
         cgi_set_parameter_nocopy_tolower(zName, zValue, isQP);
       }
     }
-#ifdef FOSSIL_ENABLE_JSON
     if( g.json.isInit ) json_setenv(zName, JSON_TYPE_STRING, zValue);
-#endif /* FOSSIL_ENABLE_JSON */
   }
 }
 
@@ -1386,9 +1384,7 @@ void cgi_init(void){
   const char *zServerSoftware = cgi_parameter("SERVER_SOFTWARE",0);
 #endif
 
-#ifdef FOSSIL_ENABLE_JSON
   const int noJson = P("no_json")!=0;
-#endif
   g.isHTTP = 1;
   cgi_destination(CGI_BODY);
 
@@ -1448,7 +1444,6 @@ void cgi_init(void){
       cgi_replace_parameter("SCRIPT_NAME", zNew);
     }
   }
-#ifdef FOSSIL_ENABLE_JSON
   if(noJson==0 && json_request_is_json_api(zPathInfo)){
     /* We need to change some following behaviour depending on whether
     ** we are operating in JSON mode or not. We cannot, however, be
@@ -1461,7 +1456,6 @@ void cgi_init(void){
     assert(!g.json.isJsonMode &&
            "Internal misconfiguration of g.json.isJsonMode");
   }
-#endif
   z = (char*)P("HTTP_COOKIE");
   if( z ){
     z = fossil_strdup(z);
@@ -1506,13 +1500,11 @@ void cgi_init(void){
     if( fossil_strcmp(zType, "application/x-fossil")==0 ){
       blob_uncompress(&g.cgiIn, &g.cgiIn);
     }
-#ifdef FOSSIL_ENABLE_JSON
     if( noJson==0 && g.json.isJsonMode!=0
         && json_can_consume_content_type(zType)!=0 ){
       json_read_request(&g.cgiIn);
       cgi_set_content_type(json_guess_content_type());
     }
-#endif /* FOSSIL_ENABLE_JSON */
   }
 }
 
@@ -2048,7 +2040,6 @@ static NORETURN void malformed_request(const char *zMsg, ...){
 NORETURN void cgi_panic(const char *zFormat, ...){
   va_list ap;
   cgi_reset_content();
-#ifdef FOSSIL_ENABLE_JSON
   if( g.json.isJsonMode ){
     char * zMsg;
     va_start(ap, zFormat);
@@ -2058,7 +2049,6 @@ NORETURN void cgi_panic(const char *zFormat, ...){
     free(zMsg);
     fossil_exit( g.isHTTP ? 0 : 1 );
   }else
-#endif /* FOSSIL_ENABLE_JSON */
   {
     cgi_set_status(500, "Internal Server Error");
     cgi_printf(
@@ -2289,9 +2279,7 @@ void cgi_handle_ssh_http_request(const char *zIpAddr){
   char zLine[2000];     /* A single line of input. */
 
   assert( !g.httpUseSSL );
-#ifdef FOSSIL_ENABLE_JSON
   if( nCycles==0 ){ json_bootstrap_early(); }
-#endif
   if( zIpAddr ){
     if( nCycles==0 ){
       cgi_setenv("REMOTE_ADDR", zIpAddr);

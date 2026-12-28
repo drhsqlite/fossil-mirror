@@ -503,8 +503,7 @@ EXTRAOBJ = <<<NEXT_LINE>>>
  $(OBJDIR)/shell.o <<<NEXT_LINE>>>
  $(OBJDIR)/th.o <<<NEXT_LINE>>>
  $(OBJDIR)/th_lang.o <<<NEXT_LINE>>>
- $(OBJDIR)/th_tcl.o <<<NEXT_LINE>>>
- $(OBJDIR)/cson_amalgamation.o
+ $(OBJDIR)/th_tcl.o
 }]
 
 writeln {
@@ -534,7 +533,6 @@ foreach s [lsort $src_ext] {
 }
 append mhargs "\$(SRCDIR_extsrc)/sqlite3.h <<<NEXT_LINE>>>"
 append mhargs "\$(SRCDIR)/th.h <<<NEXT_LINE>>>"
-#append mhargs "\$(SRCDIR_extsrc)/cson_amalgamation.h <<<NEXT_LINE>>>"
 append mhargs "\$(OBJDIR)/VERSION.h "
 set mhargs [string map [list <<<NEXT_LINE>>> \\\n\t] $mhargs]
 writeln "\$(OBJDIR)/page_index.h: \$(TRANS_SRC) \$(OBJDIR)/mkindex"
@@ -589,9 +587,6 @@ writeln "\t\$(XTCC) -c \$(SRCDIR)/th_tcl.c -o \$@\n"
 writeln [string map [list <<<NEXT_LINE>>> \\] {
 $(OBJDIR)/pikchr.o:	$(SRCDIR_extsrc)/pikchr.c $(OBJDIR)/mkversion
 	$(XTCC) $(PIKCHR_OPTIONS) -c $(SRCDIR_extsrc)/pikchr.c -o $@
-
-$(OBJDIR)/cson_amalgamation.o: $(SRCDIR_extsrc)/cson_amalgamation.c $(OBJDIR)/mkversion
-	$(XTCC) -c $(SRCDIR_extsrc)/cson_amalgamation.c -o $@
 
 $(SRCDIR_extsrc)/pikchr.js: $(SRCDIR_extsrc)/pikchr.c $(MAKEFILE_LIST)
 	$(EMCC_WRAPPER) -o $@ $(EMCC_OPT) --no-entry <<<NEXT_LINE>>>
@@ -725,10 +720,6 @@ BCC = $(BCCEXE)
 #### Enable compiling with debug symbols (much larger binary)
 #
 # FOSSIL_ENABLE_SYMBOLS = 1
-
-#### Enable JSON (https://www.json.org) support using "cson"
-#
-FOSSIL_ENABLE_JSON = 1
 
 #### Enable HTTPS support via OpenSSL (links to libssl and libcrypto)
 #
@@ -968,12 +959,6 @@ else
 TCC += -DSTATIC_BUILD
 RCC += -DSTATIC_BUILD
 endif
-endif
-
-# With JSON support
-ifdef FOSSIL_ENABLE_JSON
-TCC += -DFOSSIL_ENABLE_JSON=1
-RCC += -DFOSSIL_ENABLE_JSON=1
 endif
 
 # With "sys/mman.h" support
@@ -1233,8 +1218,7 @@ EXTRAOBJ = <<<NEXT_LINE>>>
  $(OBJDIR)/shell.o <<<NEXT_LINE>>>
  $(OBJDIR)/th.o <<<NEXT_LINE>>>
  $(OBJDIR)/th_lang.o <<<NEXT_LINE>>>
- $(OBJDIR)/th_tcl.o <<<NEXT_LINE>>>
- $(OBJDIR)/cson_amalgamation.o
+ $(OBJDIR)/th_tcl.o
 }]
 
 writeln {
@@ -1352,8 +1336,6 @@ writeln "\$(SQLITE3_OBJ):\t\$(SQLITE3_SRC) \$(SRCDIR)/../win/Makefile.mingw"
 writeln "\t\$(XTCC) \$(SQLITE_OPTIONS) \$(SQLITE_CFLAGS) \$(SEE_FLAGS) \\"
 writeln "\t\t-c \$(SQLITE3_SRC) -o \$@\n"
 
-writeln "\$(OBJDIR)/cson_amalgamation.o:\t\$(SRCDIR_extsrc)/cson_amalgamation.c"
-writeln "\t\$(XTCC) -c \$(SRCDIR_extsrc)/cson_amalgamation.c -o \$@\n"
 writeln "\$(OBJDIR)/json.o \$(OBJDIR)/json_artifact.o \$(OBJDIR)/json_branch.o \$(OBJDIR)/json_config.o \$(OBJDIR)/json_diff.o \$(OBJDIR)/json_dir.o \$(OBJDIR)/jsos_finfo.o \$(OBJDIR)/json_login.o \$(OBJDIR)/json_query.o \$(OBJDIR)/json_report.o \$(OBJDIR)/json_status.o \$(OBJDIR)/json_tag.o \$(OBJDIR)/json_timeline.o \$(OBJDIR)/json_user.o \$(OBJDIR)/json_wiki.o : \$(SRCDIR)/json_detail.h\n"
 
 writeln "\$(OBJDIR)/shell.o:\t\$(SQLITE3_SHELL_SRC) \$(SRCDIR_extsrc)/sqlite3.h \$(SRCDIR)/../win/Makefile.mingw"
@@ -1486,9 +1468,6 @@ $(OBJDIR)\th$O : $(SRCDIR)\th.c
 $(OBJDIR)\th_lang$O : $(SRCDIR)\th_lang.c
 	$(TCC) -o$@ -c $**
 
-$(OBJDIR)\cson_amalgamation.h : $(SRCDIR_extsrc)\cson_amalgamation.h
-	cp $@ $@
-
 VERSION.h : mkversion$E $B\manifest.uuid $B\manifest $B\VERSION
 	+$** > $@
 
@@ -1536,7 +1515,7 @@ foreach s [lsort $src] {
 foreach s [lsort $src_ext] {
   writeln -nonewline "\$(SRCDIR_extsrc)\\${s}.c:$s.h "
 }
-writeln "\$(SRCDIR_extsrc)\\sqlite3.h \$(SRCDIR)\\th.h VERSION.h \$(SRCDIR_extsrc)\\cson_amalgamation.h"
+writeln "\$(SRCDIR_extsrc)\\sqlite3.h \$(SRCDIR)\\th.h VERSION.h"
 writeln "\t@copy /Y nul: headers"
 
 close $output_file
@@ -1626,11 +1605,6 @@ FOSSIL_DYNAMIC_BUILD = 0
 # Enable relative paths in external diff/gdiff?
 !ifndef FOSSIL_ENABLE_EXEC_REL_PATHS
 FOSSIL_ENABLE_EXEC_REL_PATHS = 0
-!endif
-
-# Enable the JSON API?
-!ifndef FOSSIL_ENABLE_JSON
-FOSSIL_ENABLE_JSON = 1
 !endif
 
 # Enable OpenSSL support?
@@ -1809,11 +1783,6 @@ RCC       = $(RCC) /DFOSSIL_DYNAMIC_BUILD=1
 LIBS      = $(LIBS) $(ZLIB)
 LIBDIR    = $(LIBDIR) /LIBPATH:"$(ZLIBDIR)"
 
-!if $(FOSSIL_ENABLE_JSON)!=0
-TCC       = $(TCC) /DFOSSIL_ENABLE_JSON=1
-RCC       = $(RCC) /DFOSSIL_ENABLE_JSON=1
-!endif
-
 !if $(FOSSIL_ENABLE_SSL)!=0
 TCC       = $(TCC) /DFOSSIL_ENABLE_SSL=1
 RCC       = $(RCC) /DFOSSIL_ENABLE_SSL=1
@@ -1890,7 +1859,7 @@ foreach s [lsort $extra_files] {
   writeln -nonewline "\"\$(SRCDIR)\\${s}\""; incr i
 }
 writeln "\n"
-set AdditionalObj [list shell sqlite3 th th_lang th_tcl cson_amalgamation pikchr]
+set AdditionalObj [list shell sqlite3 th th_lang th_tcl pikchr]
 writeln -nonewline "OBJ   = "
 set i 0
 foreach s [lsort [concat $src $AdditionalObj]] {
@@ -2057,9 +2026,6 @@ SQLITE3_SRC = $(SRCDIR_extsrc)\sqlite3.c
 "$(B)\phony.h" :
 	rem Force rebuild of VERSION.h whenever nmake is run
 
-"$(OX)\cson_amalgamation$O" : "$(SRCDIR_extsrc)\cson_amalgamation.c"
-	$(TCC) /Fo$@ /Fd$(@D)\ -c $**
-
 "$(OX)\page_index.h": "$(OBJDIR)\mkindex$E" $(SRC)
 	$** > $@
 
@@ -2157,8 +2123,7 @@ foreach s [lsort $src_ext] {
 }
 writeln " \\\n\t\t\t\"\$(SRCDIR_extsrc)\\sqlite3.h\" \\"
 writeln "\t\t\t\"\$(SRCDIR)\\th.h\" \\"
-writeln "\t\t\t\"\$(OX)\\VERSION.h\" \\"
-writeln "\t\t\t\"\$(SRCDIR_extsrc)\\cson_amalgamation.h\""
+writeln "\t\t\t\"\$(OX)\\VERSION.h\""
 writeln "\t@copy /Y nul: $@"
 
 

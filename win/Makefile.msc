@@ -75,11 +75,6 @@ FOSSIL_DYNAMIC_BUILD = 0
 FOSSIL_ENABLE_EXEC_REL_PATHS = 0
 !endif
 
-# Enable the JSON API?
-!ifndef FOSSIL_ENABLE_JSON
-FOSSIL_ENABLE_JSON = 1
-!endif
-
 # Enable OpenSSL support?
 !ifndef FOSSIL_ENABLE_SSL
 FOSSIL_ENABLE_SSL = 0
@@ -255,11 +250,6 @@ RCC       = $(RCC) /DFOSSIL_DYNAMIC_BUILD=1
 
 LIBS      = $(LIBS) $(ZLIB)
 LIBDIR    = $(LIBDIR) /LIBPATH:"$(ZLIBDIR)"
-
-!if $(FOSSIL_ENABLE_JSON)!=0
-TCC       = $(TCC) /DFOSSIL_ENABLE_JSON=1
-RCC       = $(RCC) /DFOSSIL_ENABLE_JSON=1
-!endif
 
 !if $(FOSSIL_ENABLE_SSL)!=0
 TCC       = $(TCC) /DFOSSIL_ENABLE_SSL=1
@@ -674,7 +664,6 @@ OBJ   = "$(OX)\add$O" \
         "$(OX)\configure$O" \
         "$(OX)\content$O" \
         "$(OX)\cookies$O" \
-        "$(OX)\cson_amalgamation$O" \
         "$(OX)\db$O" \
         "$(OX)\delta$O" \
         "$(OX)\deltacmd$O" \
@@ -926,7 +915,6 @@ APPTARGETS = $(APPTARGETS) openssl
 	echo "$(OX)\configure.obj" >> $@
 	echo "$(OX)\content.obj" >> $@
 	echo "$(OX)\cookies.obj" >> $@
-	echo "$(OX)\cson_amalgamation.obj" >> $@
 	echo "$(OX)\db.obj" >> $@
 	echo "$(OX)\delta.obj" >> $@
 	echo "$(OX)\deltacmd.obj" >> $@
@@ -1108,9 +1096,6 @@ SQLITE3_SRC = $(SRCDIR_extsrc)\sqlite3.c
 
 "$(B)\phony.h" :
 	rem Force rebuild of VERSION.h whenever nmake is run
-
-"$(OX)\cson_amalgamation$O" : "$(SRCDIR_extsrc)\cson_amalgamation.c"
-	$(TCC) /Fo$@ /Fd$(@D)\ -c $**
 
 "$(OX)\page_index.h": "$(OBJDIR)\mkindex$E" $(SRC)
 	$** > $@
@@ -2352,6 +2337,5 @@ realclean: clean
 			"$(SRCDIR_extsrc)\pikchr.c":"$(OX)\pikchr.h" \
 			"$(SRCDIR_extsrc)\sqlite3.h" \
 			"$(SRCDIR)\th.h" \
-			"$(OX)\VERSION.h" \
-			"$(SRCDIR_extsrc)\cson_amalgamation.h"
+			"$(OX)\VERSION.h"
 	@copy /Y nul: $@

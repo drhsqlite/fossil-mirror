@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -350,5 +349,3 @@ static void json_branch_create(Json *pPay){
   json_add_str(pPay, "bgColor", opt.zColor);
   json_close(pPay);
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

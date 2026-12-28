@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011-12 D. Richard Hipp
 **
@@ -553,5 +552,3 @@ invalid:
   json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,
                "UUID [%s] not found.", zErrTag);
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

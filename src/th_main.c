@@ -937,7 +937,7 @@ static int searchableCmd(
 ** "useTclStubs"     = USE_TCL_STUBS
 ** "tclStubs"        = FOSSIL_ENABLE_TCL_STUBS
 ** "tclPrivateStubs" = FOSSIL_ENABLE_TCL_PRIVATE_STUBS
-** "json"            = FOSSIL_ENABLE_JSON
+** "json"            = (always true)
 ** "markdown"        = FOSSIL_ENABLE_MARKDOWN
 ** "unicodeCmdLine"  = !BROKEN_MINGW_CMDLINE
 ** "dynamicBuild"    = FOSSIL_DYNAMIC_BUILD
@@ -1006,11 +1006,9 @@ static int hasfeatureCmd(
     rc = 1;
   }
 #endif
-#if defined(FOSSIL_ENABLE_JSON)
   else if( 0 == fossil_strnicmp( zArg, "json\0", 5 ) ){
     rc = 1;
   }
-#endif
 #if !defined(BROKEN_MINGW_CMDLINE)
   else if( 0 == fossil_strnicmp( zArg, "unicodeCmdLine\0", 15 ) ){
     rc = 1;

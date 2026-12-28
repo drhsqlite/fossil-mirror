@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -574,5 +573,3 @@ static void json_timeline_ticket(Json *pPay){
   json_close(pPay);
   json_close(pPay);
 }
-
-#endif /* FOSSIL_ENABLE_JSON */

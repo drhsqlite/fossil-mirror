@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011 D. Richard Hipp
 **
@@ -400,4 +399,3 @@ static void json_user_save(Json *pPay){
   }
   json_free_members(pUser);
 }
-#endif /* FOSSIL_ENABLE_JSON */
