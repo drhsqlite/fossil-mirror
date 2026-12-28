@@ -3983,22 +3983,29 @@ void timeline_entry_json(Blob *pOut, int rid, int bFiles){
 }
 
 /*
-** Print the results of a query based on timeline_query_for_tty() as a JSON
-** array of timeline_entry_json() objects, one per line.  Show at most
-** nLimit entries, or all of them if nLimit is zero.
+** Print the results of a query based on timeline_query_for_tty() as the
+** "entries" member of a JSON object: an array of timeline_entry_json()
+** objects, one per line.  Show at most nLimit entries, or all of them if
+** nLimit is zero.  The caller must output the rest of the outer object.
+**
+** Return true if the query has more than nLimit rows.
 */
-static void print_timeline_json(Stmt *q, int nLimit, int bFiles){
+static int print_timeline_json(Stmt *q, int nLimit, int bFiles){
+  int bMore;
   int nEntry = 0;
   Blob entry;
   blob_init(&entry, 0, 0);
-  fossil_print("[");
+  fossil_print("{\"entries\":[");
   while( (nLimit==0 || nEntry<nLimit) && db_step(q)==SQLITE_ROW ){
     blob_reset(&entry);
     timeline_entry_json(&entry, db_column_int(q, 0), bFiles);
     fossil_print("%s\n%b", nEntry++ ? "," : "", &entry);
   }
-  fossil_print("%s]\n", nEntry ? "\n" : "");
+  fossil_print("%s]", nEntry ? "\n" : "");
   blob_reset(&entry);
+  bMore = nLimit>0 && nEntry>=nLimit && db_step(q)==SQLITE_ROW;
+  db_reset(q);
+  return bMore;
 }
 
 /*
@@ -4144,9 +4151,11 @@ static int fossil_is_julianday(const char *zDate){
 **                            %t  tags
 **                            %p  phase: zero or more of *CURRENT*, *MERGE*,
 **                                      *FORK*, *UNPUBLISHED*, *LEAF*, *BRANCH*
-**   --json               Output a JSON array with one object per entry.
-**                        The -n option always counts entries, dates are UTC,
-**                        and comments are unformatted.  Use -v to include the
+**   --json               Output a JSON object.  "entries" is an array with
+**                        one object per entry and "more" is true if the -n
+**                        limit was reached before running out of entries.
+**                        The limit always counts entries, dates are UTC, and
+**                        comments are unformatted.  Use -v to include the
 **                        changed files.
 **   --oneline            Show only short hash and comment for each entry
 **   --medium             Medium-verbose entry formatting
@@ -4201,6 +4210,7 @@ void timeline_cmd(void){
   Blob treeName;
   int showSql = 0;
   int bJson = 0;
+  char *zMoreSql = 0;      /* For --json: are there rows beyond the limit? */
   int bCommentGitStyle = 0;
   int oldComFmtFlags = get_comment_format();
 
@@ -4413,6 +4423,11 @@ void timeline_cmd(void){
     }else if( n < 0 ){
       lim = -n;
     }
+    if( lim>0 ){
+      const char *zInner = strstr(blob_str(&sql), "FROM (") + 6;
+      zMoreSql = mprintf("SELECT count(*)>%d FROM (%s\nLIMIT %d)",
+                         lim, zInner, lim+1);
+    }
     /* Complete the above outer select. */
     blob_append_sql(&sql,
         "\nORDER BY event.mtime LIMIT %d) t ORDER BY t.mDateTime %s",
@@ -4432,11 +4447,28 @@ void timeline_cmd(void){
   db_prepare_blob(&q, &sql);
   blob_reset(&sql);
   if( bJson ){
-    print_timeline_json(&q, n<0 ? -n : n, verboseFlag);
+    int nAbs = n<0 ? -n : n;
+    int bMore = print_timeline_json(&q, nAbs, verboseFlag);
+    if( !bMore && zMoreSql ){
+      bMore = db_int(0, "%s", zMoreSql/*safe-for-%s*/);
+    }else if( !bMore && nAbs>0 && zFilePattern==0
+           && (mode==TIMELINE_MODE_CHILDREN || mode==TIMELINE_MODE_PARENTS)
+    ){
+      /* The limit was applied while computing the "ok" table */
+      db_multi_exec("DELETE FROM ok");
+      if( mode==TIMELINE_MODE_CHILDREN ){
+        compute_descendants(objid, nAbs+1);
+      }else{
+        compute_ancestors(objid, nAbs+1, 0, 0);
+      }
+      bMore = db_int(0, "SELECT count(*)>%d FROM ok", nAbs);
+    }
+    fossil_print(",\n\"more\":%s}\n", bMore ? "true" : "false");
   }else{
     print_timeline(&q, n, width, zFormat, verboseFlag);
   }
   db_finalize(&q);
+  fossil_free(zMoreSql);
   g.comFmtFlags = oldComFmtFlags;
 }
 

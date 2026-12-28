@@ -3598,6 +3598,7 @@ static void forum_list_cmd(void){
   int nLimit = zLimit ? atoi(zLimit) : 20;
   int nSkip = zOffset ? atoi(zOffset) : 0;
   int nRow = 0;
+  int bMore = 0;            /* True if there are more than nLimit threads */
   double rSince;
   Stmt q;
 
@@ -3609,7 +3610,7 @@ static void forum_list_cmd(void){
     fossil_fatal("no such forum status: \"%s\"", zStatus);
   }
   if( !db_table_exists("repository","forumpost") ){
-    if( bJson ) fossil_print("[]\n");
+    if( bJson ) fossil_print("{\"threads\":[],\n\"more\":false}\n");
     return;
   }
   db_prepare(&q,
@@ -3631,7 +3632,7 @@ static void forum_list_cmd(void){
     " ORDER BY etime DESC, root DESC",
     rSince
   );
-  if( bJson ) fossil_print("[");
+  if( bJson ) fossil_print("{\"threads\":[");
   while( db_step(&q)==SQLITE_ROW ){
     int froot = db_column_int(&q, 0);
     const char *zHash = db_column_text(&q, 1);
@@ -3646,6 +3647,7 @@ static void forum_list_cmd(void){
       continue;
     }
     if( nLimit>0 && nRow>=nLimit ){
+      bMore = 1;
       if( !bJson ) fossil_print("--- entry limit (%d) reached ---\n", nLimit);
       break;
     }
@@ -3684,7 +3686,10 @@ static void forum_list_cmd(void){
     nRow++;
   }
   db_finalize(&q);
-  if( bJson ) fossil_print("%s]\n", nRow ? "\n" : "");
+  if( bJson ){
+    fossil_print("%s],\n\"more\":%s}\n", nRow ? "\n" : "",
+                 bMore ? "true" : "false");
+  }
 }
 
 /*
@@ -3752,6 +3757,7 @@ static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
     " ORDER BY filename", pHead->zUuid
   );
   if( bJson ){
+    Blob body;
     fossil_print("%s\n{\"n\":%d,\"hash\":%!j,\"author\":%!j,\"date\":%!j,",
                  nPrior ? "," : "", pHead->sid, pHead->zUuid,
                  zAuthor ? zAuthor : "", zDate);
@@ -3774,7 +3780,13 @@ static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
       fossil_print("%s{\"name\":%!j,\"hash\":%!j}", nAttach++ ? "," : "",
                    db_column_text(&q, 0), db_column_text(&q, 1));
     }
-    fossil_print("],\"mimetype\":%!j,\"content\":%!j}", zMime, zBody);
+    /* Posts made using a web browser have CRLF line endings, which are a
+    ** nuisance for anyone who wants to use, say, a script from a post. */
+    blob_init(&body, zBody, -1);
+    blob_to_lf_only(&body);
+    fossil_print("],\"mimetype\":%!j,\"content\":%!j}", zMime,
+                 blob_str(&body));
+    blob_reset(&body);
   }else{
     Blob out;
     blob_init(&out, 0, 0);
@@ -3906,7 +3918,9 @@ static void forum_show_cmd(void){
 **     is identified by the hash of its first post.
 **
 **     Options:
-**       --json                 Output a JSON array
+**       --json                 Output a JSON object.  "threads" is an array
+**                              and "more" is true if there are more threads
+**                              than the limit allows.
 **       -n|--limit N           Show at most N threads.  Default 20.  0 means
 **                              no limit.
 **       --offset N             Skip the first N threads
@@ -3941,7 +3955,9 @@ static void forum_show_cmd(void){
 **     shown with their most recent content.
 **
 **     Options:
-**       --json                 Output a JSON object
+**       --json                 Output a JSON object.  Content always has LF
+**                              line endings.  Use the "artifact" command to
+**                              see the exact content.
 **       --since DATE           Only posts made or edited since DATE (UTC)
 **       --single               Show only the post identified by HASH
 **
