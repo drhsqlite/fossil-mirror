@@ -1,5 +1,5 @@
-C Avoid\sa\ssigned\soverflow\swhen\sprinting\sthe\ssmallest\s64-bit\sinteger,\swhich\sUBSan\sreported\sfor\sa\sreply\sof\s/json/query.\sThe\soutput\sis\sthe\ssame.
-D 2026-12-28T23:41:25.764
+C Lower\sthe\slimit\son\snested\sJSON\sin\sthe\sASan\sbuild,\swhere\sthe\sdefault\sof\sSQLite\soverflows\sthe\sstack.
+D 2026-12-28T23:41:26.953
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -822,7 +822,7 @@ F tools/powerloss/powerloss.sh 4ce465cfa60f5c299ba6f83dcba038532831a2cfc8625d966
 F tools/randomize-js-names.tcl f298b424ec278c1df2cd5333011b9cab77525ec21813e6160577810997f028b9
 F tools/skintxt2config.c b542d5e56db4aa69100e85061db820f6b1c9734cf292bda2d67445d364a5e154
 F tools/sqlcompattest.c 72ca7c2fc53138d7de605d4119352da92869ab27e42ab5b5c5d66cb8bd84abe6
-F tools/testbuild.sh 6b04359aed24987051a03a2448f797576b15f8370211615583472d3c209c59af x
+F tools/testbuild.sh 4584fc1cc924cd028e1753cefe3e20a1f113031eb3dfb19e5653a803f1730a26 x
 F tools/translate.c 44fadac84aa6f18f7df4ff6bbb2f60704cd3eec25fdef59b5964abefdddee156
 F win/Makefile.dmc 02394056ade7bd0a8c4d76cbab0c43f65687c9fcac72b493719c2eaed4af70af
 F win/Makefile.mingw a8259d5115aae9b143d37d4140c2f673cca30279258d0cbeb5503ffe17d319f5
@@ -1049,8 +1049,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P aec0353bed759779d3ae743bda1d1d45e1d098080898f3bde798366ac98a4585
-R 88ffc04242524152afc812d817b27f4f
+P 218fb83971724c5af58a9c1d515f2ea3d09598cffebbfcea8a1023c4f54762b2
+R 46538eda0118fe1fd47718d809593854
 U wyoung
-Z 0c048dabb58509f787720071ea5ea85b
+Z 2dd2440d6bf5c5a3d7c3b4604bacee2d
 # Remove this line to create a well-formed Fossil manifest.

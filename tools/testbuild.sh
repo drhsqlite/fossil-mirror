@@ -73,6 +73,9 @@ full)
 asan)
   mkdir -p "$dir" && cd "$dir" || exit 1
   "$top/configure" --fossil-debug --with-sanitizer=address,undefined || exit 1
+  # SQLite reads nested JSON by recursion.  Here each level takes about 10 kB
+  # of stack, so the 1000 levels that it allows by default are too many.
+  echo "SQLITE_CFLAGS = -DSQLITE_JSON_MAX_DEPTH=200" >> Makefile
   make "$@"
   ;;
 cov)
