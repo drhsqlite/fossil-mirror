@@ -3524,11 +3524,354 @@ ajax_save_end:
 }
 
 /*
+** Append text from a forum post to pOut for display by the "forum"
+** command.  Forum content comes from arbitrary people, so make sure that
+** it cannot be mistaken for, or interfere with, the text around it:
+**
+**    *  If nIndent is zero then the result is always a single line.
+**       Otherwise each non-empty line is indented by nIndent spaces.
+**
+**    *  Control characters, which might be terminal escape sequences,
+**       are changed into "?".
+*/
+static void forum_cli_text(Blob *pOut, const char *z, int nIndent){
+  int n = z ? (int)strlen(z) : 0;
+  int i;
+  int bStart = 1;           /* True at the start of a line */
+  while( n>0 && fossil_isspace(z[n-1]) ) n--;
+  for(i=0; i<n; i++){
+    char c = z[i];
+    if( c=='\r' && z[i+1]=='\n' ) continue;
+    if( c=='\r' ) c = '\n';
+    if( c=='\n' ){
+      blob_append_char(pOut, nIndent ? '\n' : ' ');
+      bStart = 1;
+      continue;
+    }
+    if( bStart && nIndent ) blob_appendf(pOut, "%*s", nIndent, "");
+    bStart = 0;
+    if( (c>=0 && c<' ' && c!='\t') || c==0x7f ){
+      c = '?';
+    }else if( (c&0xff)==0xc2 && (z[i+1]&0xe0)==0x80 ){
+      c = '?';   /* U+0080 through U+009f */
+      i++;
+    }
+    blob_append_char(pOut, c);
+  }
+  if( nIndent ) blob_append_char(pOut, '\n');
+}
+
+/*
+** Convert the argument to a --since option into a julian day number.
+** Return 0.0 if zSince is NULL.  Raise a fatal error if it is not a
+** valid date.
+*/
+static double forum_cli_since(const char *zSince){
+  if( zSince==0 ) return 0.0;
+  if( !db_exists("SELECT 1 WHERE julianday(%Q) IS NOT NULL", zSince) ){
+    fossil_fatal("not a valid date: \"%s\". Use YYYY-MM-DD or"
+                 " \"YYYY-MM-DD HH:MM:SS\"", zSince);
+  }
+  return db_double(0.0, "SELECT julianday(%Q)", zSince);
+}
+
+/*
+** Return a date for use in the output of the "forum" command, in memory
+** obtained from fossil_malloc().  JSON output always uses ISO8601 UTC.
+*/
+static char *forum_cli_date(double rDate, int bJson){
+  if( bJson ){
+    return db_text(0, "SELECT strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',%.17g)",
+                   rDate);
+  }
+  return db_text(0, "SELECT datetime(%.17g,toLocal())", rDate);
+}
+
+/*
+** Implementation of the "fossil forum list" command.
+*/
+static void forum_list_cmd(void){
+  const char *zLimit = find_option("limit", "n", 1);
+  const char *zOffset = find_option("offset", 0, 1);
+  const char *zSince = find_option("since", 0, 1);
+  const char *zStatus = find_option("status", 0, 1);
+  const int bJson = find_option("json", 0, 0)!=0;
+  int nLimit = zLimit ? atoi(zLimit) : 20;
+  int nSkip = zOffset ? atoi(zOffset) : 0;
+  int nRow = 0;
+  double rSince;
+  Stmt q;
+
+  db_find_and_open_repository(0, 0);
+  verify_all_options();
+  if( g.argc!=3 ) usage("list ?OPTIONS?");
+  rSince = forum_cli_since(zSince);
+  if( zStatus && forum_status_by_value(zStatus, 0)==0 ){
+    fossil_fatal("no such forum status: \"%s\"", zStatus);
+  }
+  if( !db_table_exists("repository","forumpost") ){
+    if( bJson ) fossil_print("[]\n");
+    return;
+  }
+  db_prepare(&q,
+    "WITH thread(root,etime,lastrid,cnt) AS ("
+    "  SELECT froot, max(fmtime), fpid, sum(fprev IS NULL)"
+    "    FROM forumpost GROUP BY froot HAVING max(fmtime)>=%.17g"
+    ")"
+    "SELECT root,"                                               /* 0 */
+    "  (SELECT uuid FROM blob WHERE rid=root),"                  /* 1 */
+    "  substr(A.comment,instr(A.comment,':')+2),"                /* 2 */
+    "  coalesce(A.euser,A.user),"                                /* 3 */
+    "  A.mtime,"                                                 /* 4 */
+    "  cnt,"                                                     /* 5 */
+    "  etime,"                                                   /* 6 */
+    "  coalesce(B.euser,B.user),"                                /* 7 */
+    "  (SELECT uuid FROM blob WHERE rid=lastrid)"                /* 8 */
+    " FROM thread LEFT JOIN event AS A ON A.objid=root"
+    "             LEFT JOIN event AS B ON B.objid=lastrid"
+    " ORDER BY etime DESC, root DESC",
+    rSince
+  );
+  if( bJson ) fossil_print("[");
+  while( db_step(&q)==SQLITE_ROW ){
+    int froot = db_column_int(&q, 0);
+    const char *zHash = db_column_text(&q, 1);
+    const char *zTitle = db_column_text(&q, 2);
+    const ForumStatus *pStatus = forum_thread_status(froot);
+    int bClosed;
+    char *zLast;
+
+    if( zStatus && fossil_strcmp(pStatus->zValue, zStatus)!=0 ) continue;
+    if( nSkip>0 ){
+      nSkip--;
+      continue;
+    }
+    if( nLimit>0 && nRow>=nLimit ){
+      if( !bJson ) fossil_print("--- entry limit (%d) reached ---\n", nLimit);
+      break;
+    }
+    bClosed = rid_has_active_tag_name(froot, "closed")!=0;
+    zLast = forum_cli_date(db_column_double(&q, 6), bJson);
+    if( bJson ){
+      char *zDate = forum_cli_date(db_column_double(&q, 4), 1);
+      fossil_print("%s\n{\"thread\":%!j,\"title\":%!j,\"author\":%!j,"
+                   "\"date\":%!j,\"posts\":%d,\"lastDate\":%!j,"
+                   "\"lastAuthor\":%!j,\"lastPost\":%!j,\"closed\":%s",
+                   nRow ? "," : "", zHash, zTitle ? zTitle : "",
+                   db_column_text(&q, 3), zDate, db_column_int(&q, 5),
+                   zLast, db_column_text(&q, 7), db_column_text(&q, 8),
+                   bClosed ? "true" : "false");
+      if( pStatus ) fossil_print(",\"status\":%!j", pStatus->zValue);
+      fossil_print("}");
+      fossil_free(zDate);
+    }else{
+      Blob line;
+      blob_init(&line, 0, 0);
+      blob_appendf(&line, "%s [%S] ", zLast, zHash);
+      forum_cli_text(&line, zTitle, 0);
+      blob_append(&line, " (user: ", -1);
+      forum_cli_text(&line, db_column_text(&q, 3), 0);
+      blob_appendf(&line, " posts: %d", db_column_int(&q, 5));
+      if( db_column_int(&q, 5)>1 ){
+        blob_append(&line, " last: ", -1);
+        forum_cli_text(&line, db_column_text(&q, 7), 0);
+      }
+      if( pStatus ) blob_appendf(&line, " status: %s", pStatus->zValue);
+      if( bClosed ) blob_append(&line, " closed", -1);
+      fossil_print("%b)\n", &line);
+      blob_reset(&line);
+    }
+    fossil_free(zLast);
+    nRow++;
+  }
+  db_finalize(&q);
+  if( bJson ) fossil_print("%s]\n", nRow ? "\n" : "");
+}
+
+/*
+** Show a single forum post for the "fossil forum show" command.  pHead is
+** the original version of the post.  The content shown is always that of
+** the most recent edit.
+*/
+static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
+  ForumPost *p = pHead->pEditTail ? pHead->pEditTail : pHead;
+  ForumPost *pIrt = pHead->pIrt;
+  Manifest *pOrig = manifest_get(pHead->fpid, CFTYPE_FORUM, 0);
+  Manifest *pPost = p==pHead ? pOrig : manifest_get(p->fpid, CFTYPE_FORUM, 0);
+  const char *zAuthor = pOrig ? pOrig->zUser : 0;
+  const char *zEditor = pPost ? pPost->zUser : 0;
+  const char *zMime = pPost ? pPost->zMimetype : 0;
+  const char *zBody = pPost && pPost->zWiki ? pPost->zWiki : "";
+  int bPending = moderation_pending(p->fpid) || moderation_pending(pHead->fpid);
+  char *zDate = forum_cli_date(pHead->rDate, bJson);
+  char *zEdited = p==pHead ? 0 : forum_cli_date(p->rDate, bJson);
+  int nAttach = 0;
+  Stmt q;
+
+  if( zMime==0 ) zMime = "text/x-fossil-wiki";
+  if( pIrt && pIrt->pEditHead ) pIrt = pIrt->pEditHead;
+  db_prepare(&q,
+    "SELECT filename, src FROM attachment"
+    " WHERE target=%Q AND isLatest AND src IS NOT NULL AND src!=''"
+    " ORDER BY filename", pHead->zUuid
+  );
+  if( bJson ){
+    fossil_print("%s\n{\"n\":%d,\"hash\":%!j,\"author\":%!j,\"date\":%!j,",
+                 nPrior ? "," : "", pHead->sid, pHead->zUuid,
+                 zAuthor ? zAuthor : "", zDate);
+    if( pIrt ){
+      fossil_print("\"replyTo\":%!j,", pIrt->zUuid);
+    }else{
+      fossil_print("\"replyTo\":null,");
+    }
+    if( zEdited ){
+      fossil_print("\"edit\":{\"hash\":%!j,\"author\":%!j,\"date\":%!j},",
+                   p->zUuid, zEditor ? zEditor : "", zEdited);
+    }else{
+      fossil_print("\"edit\":null,");
+    }
+    fossil_print("\"closed\":%s,\"pending\":%s,\"missing\":%s,"
+                 "\"attachments\":[",
+                 pHead->iClosed ? "true" : "false",
+                 bPending ? "true" : "false", pPost ? "false" : "true");
+    while( db_step(&q)==SQLITE_ROW ){
+      fossil_print("%s{\"name\":%!j,\"hash\":%!j}", nAttach++ ? "," : "",
+                   db_column_text(&q, 0), db_column_text(&q, 1));
+    }
+    fossil_print("],\"mimetype\":%!j,\"content\":%!j}", zMime, zBody);
+  }else{
+    Blob out;
+    blob_init(&out, 0, 0);
+    blob_appendf(&out, "\n=== (%d) [%S] %s by ", pHead->sid, pHead->zUuid,
+                 zDate);
+    forum_cli_text(&out, zAuthor ? zAuthor : "(unknown)", 0);
+    if( pIrt ) blob_appendf(&out, ", reply to (%d)", pIrt->sid);
+    if( zEdited ){
+      blob_appendf(&out, ", edited %s", zEdited);
+      if( fossil_strcmp(zAuthor, zEditor)!=0 ){
+        blob_append(&out, " by ", -1);
+        forum_cli_text(&out, zEditor ? zEditor : "(unknown)", 0);
+      }
+    }
+    if( pHead->iClosed ) blob_append(&out, ", closed", -1);
+    if( bPending ) blob_append(&out, ", awaiting moderation", -1);
+    blob_append(&out, " ===\n", -1);
+    while( db_step(&q)==SQLITE_ROW ){
+      blob_appendf(&out, "Attachment: [%S] ", db_column_text(&q, 1));
+      forum_cli_text(&out, db_column_text(&q, 0), 0);
+      blob_append_char(&out, '\n');
+    }
+    if( pPost==0 ){
+      blob_append(&out, "(content not available)\n", -1);
+    }else if( fossil_all_whitespace(zBody) ){
+      blob_append(&out, "(deleted)\n", -1);
+    }else{
+      forum_cli_text(&out, zBody, 4);
+    }
+    fossil_print("%b", &out);
+    blob_reset(&out);
+  }
+  db_finalize(&q);
+  if( pPost!=pOrig ) manifest_destroy(pPost);
+  manifest_destroy(pOrig);
+  fossil_free(zDate);
+  fossil_free(zEdited);
+}
+
+/*
+** Implementation of the "fossil forum show" command.
+*/
+static void forum_show_cmd(void){
+  const char *zSince = find_option("since", 0, 1);
+  const int bSingle = find_option("single", 0, 0)!=0;
+  const int bJson = find_option("json", 0, 0)!=0;
+  const ForumStatus *pStatus;
+  ForumThread *pThread;
+  ForumPost *p;
+  char *zName;
+  char *zTitle;
+  char *zRoot;
+  double rSince;
+  int fpid, froot;
+  int nPost = 0;
+  int nShown = 0;
+  int i;
+
+  db_find_and_open_repository(0, 0);
+  verify_all_options();
+  if( g.argc!=4 ) usage("show HASH ?OPTIONS?");
+  rSince = forum_cli_since(zSince);
+
+  /* Accept links to posts, such as "forum:HASH", "/forumpost/HASH", and
+  ** complete URLs, in addition to plain hashes. */
+  zName = fossil_strdup(g.argv[3]);
+  for(i=0; zName[i] && zName[i]!='?' && zName[i]!='#'; i++){}
+  zName[i] = 0;
+  while( i>0 && zName[i-1]!='/' && zName[i-1]!=':' ) i--;
+  if( !db_table_exists("repository","forumpost") ){
+    fossil_fatal("this repository has no forum");
+  }
+  fpid = name_to_typed_rid(&zName[i], "f");
+  froot = db_int(0, "SELECT froot FROM forumpost WHERE fpid=%d", fpid);
+  if( froot==0 ){
+    fossil_fatal("not a forum post: \"%s\"", g.argv[3]);
+  }
+  fossil_free(zName);
+  fpid = forumpost_head_rid(fpid);
+
+  pThread = forumthread_create(froot, 0);
+  for(p=pThread->pFirst; p; p=p->pNext){
+    if( p->pEditPrev==0 ) nPost++;
+  }
+  zRoot = rid_to_uuid(froot);
+  zTitle = db_text("", "SELECT substr(comment,instr(comment,':')+2)"
+                       "  FROM event WHERE objid=%d", froot);
+  pStatus = forum_thread_status(froot);
+  if( bJson ){
+    fossil_print("{\"thread\":%!j,\"title\":%!j,\"posts\":%d,",
+                 zRoot, zTitle, nPost);
+    if( pStatus ) fossil_print("\"status\":%!j,", pStatus->zValue);
+    fossil_print("\"entries\":[");
+  }else{
+    Blob title;
+    blob_init(&title, 0, 0);
+    forum_cli_text(&title, zTitle, 0);
+    fossil_print("title:  %b\nthread: %s\nposts:  %d\n", &title, zRoot, nPost);
+    if( pStatus ) fossil_print("status: %s\n", pStatus->zValue);
+    blob_reset(&title);
+  }
+  for(p=pThread->pFirst; p; p=p->pNext){
+    if( p->pEditPrev ) continue;
+    if( bSingle && p->fpid!=fpid ) continue;
+    if( (p->pEditTail ? p->pEditTail->rDate : p->rDate)<rSince ) continue;
+    forum_show_post(p, bJson, nShown++);
+  }
+  if( bJson ) fossil_print("%s]}\n", nShown ? "\n" : "");
+  forumthread_delete(pThread);
+  fossil_free(zRoot);
+  fossil_free(zTitle);
+}
+
+/*
 ** COMMAND: forum
 **
 ** Usage: %fossil forum SUBCOMMAND ...
 **
 ** Command-line access to the forum.  Subcommands:
+**
+** > fossil forum list ?OPTIONS?
+**
+**     List forum threads, those with the most recent activity first.  Each
+**     is identified by the hash of its first post.
+**
+**     Options:
+**       --json                 Output a JSON array
+**       -n|--limit N           Show at most N threads.  Default 20.  0 means
+**                              no limit.
+**       --offset N             Skip the first N threads
+**       --since DATE           Only threads with activity since DATE (UTC)
+**       --status STATUS        Only threads with the given status.  See the
+**                              "forum-statuses" setting.
 **
 ** > fossil forum new --title TITLE --content FILE ?OPTIONS?
 **
@@ -3546,16 +3889,37 @@ ajax_save_end:
 **       --moderate             Hold the new post pending moderation
 **       --title TITLE          Title of the new thread.  Required.
 **       --user-override USER   Post as USER instead of the default user
+**
+** > fossil forum show HASH ?OPTIONS?
+**
+**     Show the source text of all posts in a thread, oldest first.  HASH
+**     may identify any post in the thread, or any edit of a post, and may
+**     also be a link such as "forum:HASH" or the URL of a post.  Edited
+**     posts are identified by the hash of their original version but are
+**     shown with their most recent content.
+**
+**     Options:
+**       --json                 Output a JSON object
+**       --since DATE           Only posts made or edited since DATE (UTC)
+**       --single               Show only the post identified by HASH
+**
+** Options available on all subcommands:
+**
+**       -R|--repository REPO   Use the given repository
 */
 void forum_cmd(void){
   const char *zCmd;
   size_t n;
   if( g.argc<3 ){
-    usage("new ...");
+    usage("list|new|show ...");
   }
   zCmd = g.argv[2];
   n = strlen(zCmd);
-  if( strncmp(zCmd, "new", n)==0 ){
+  if( strncmp(zCmd, "list", n)==0 ){
+    forum_list_cmd();
+  }else if( strncmp(zCmd, "show", n)==0 ){
+    forum_show_cmd();
+  }else if( strncmp(zCmd, "new", n)==0 ){
     const char *zTitle = find_option("title", 0, 1);
     const char *zMarkup = find_option("markup", 0, 1);
     const char *zFile = find_option("content", 0, 1);
@@ -3652,6 +4016,6 @@ void forum_cmd(void){
     }
     blob_reset(&x);
   }else{
-    usage("new ...");
+    usage("list|new|show ...");
   }
 }
