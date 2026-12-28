@@ -219,9 +219,7 @@ foreach {kind texts} $hostileText {
     if {$name eq "forum-show"} {
       set wanted [string map {\r \n} $want]    ;# It has LF line endings
     }
-    json_hostile_check $kind-command-$name $RESULT $wanted \
-        [expr {$kind eq "notutf8" && [string match forum-* $name]
-               ? "knownBug" : ""}]
+    json_hostile_check $kind-command-$name $RESULT $wanted
   }
 
   # What a client writes, it reads back.

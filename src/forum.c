@@ -3600,6 +3600,7 @@ static void forum_list_cmd(void){
   int nRow = 0;
   int bMore = 0;            /* True if there are more than nLimit threads */
   double rSince;
+  Json j;
   Stmt q;
 
   db_find_and_open_repository(0, 0);
@@ -3609,8 +3610,11 @@ static void forum_list_cmd(void){
   if( zStatus && forum_status_by_value(zStatus, 0)==0 ){
     fossil_fatal("no such forum status: \"%s\"", zStatus);
   }
+  json_init_lines(&j);
+  json_open_object(&j, 0);
+  json_open_array(&j, "threads");
   if( !db_table_exists("repository","forumpost") ){
-    if( bJson ) fossil_print("{\"threads\":[],\n\"more\":false}\n");
+    if( bJson ) goto finish_json;
     return;
   }
   db_prepare(&q,
@@ -3632,7 +3636,6 @@ static void forum_list_cmd(void){
     " ORDER BY etime DESC, root DESC",
     rSince
   );
-  if( bJson ) fossil_print("{\"threads\":[");
   while( db_step(&q)==SQLITE_ROW ){
     int froot = db_column_int(&q, 0);
     const char *zHash = db_column_text(&q, 1);
@@ -3655,15 +3658,20 @@ static void forum_list_cmd(void){
     zLast = forum_cli_date(db_column_double(&q, 6));
     if( bJson ){
       char *zDate = forum_cli_date(db_column_double(&q, 4));
-      fossil_print("%s\n{\"thread\":%!j,\"title\":%!j,\"author\":%!j,"
-                   "\"date\":%!j,\"posts\":%d,\"lastDate\":%!j,"
-                   "\"lastAuthor\":%!j,\"lastPost\":%!j,\"closed\":%s",
-                   nRow ? "," : "", zHash, zTitle ? zTitle : "",
-                   db_column_text(&q, 3), zDate, db_column_int(&q, 5),
-                   zLast, db_column_text(&q, 7), db_column_text(&q, 8),
-                   bClosed ? "true" : "false");
-      if( pStatus ) fossil_print(",\"status\":%!j", pStatus->zValue);
-      fossil_print("}");
+      const char *zAuthor = db_column_text(&q, 3);
+      const char *zLastAuthor = db_column_text(&q, 7);
+      json_open_object(&j, 0);
+      json_add_str(&j, "thread", zHash);
+      json_add_str(&j, "title", zTitle ? zTitle : "");
+      json_add_str(&j, "author", zAuthor ? zAuthor : "");
+      json_add_str(&j, "date", zDate);
+      json_add_int(&j, "posts", db_column_int(&q, 5));
+      json_add_str(&j, "lastDate", zLast);
+      json_add_str(&j, "lastAuthor", zLastAuthor ? zLastAuthor : "");
+      json_add_str(&j, "lastPost", db_column_text(&q, 8));
+      json_add_bool(&j, "closed", bClosed);
+      if( pStatus ) json_add_str(&j, "status", pStatus->zValue);
+      json_close(&j);
       fossil_free(zDate);
     }else{
       Blob line;
@@ -3686,10 +3694,14 @@ static void forum_list_cmd(void){
     nRow++;
   }
   db_finalize(&q);
+finish_json:
   if( bJson ){
-    fossil_print("%s],\n\"more\":%s}\n", nRow ? "\n" : "",
-                 bMore ? "true" : "false");
+    json_close(&j);
+    json_add_bool(&j, "more", bMore);
+    json_close(&j);
+    json_print(&j, 0);
   }
+  json_reset(&j);
 }
 
 /*
@@ -3732,9 +3744,10 @@ static int forum_cli_rid_from_date(const char *zName){
 /*
 ** Show a single forum post for the "fossil forum show" command.  pHead is
 ** the original version of the post.  The content shown is always that of
-** the most recent edit.
+** the most recent edit.  If pJson is not 0, add the post to the array that is
+** open in it, instead of printing it.
 */
-static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
+static void forum_show_post(ForumPost *pHead, Json *pJson){
   ForumPost *p = pHead->pEditTail ? pHead->pEditTail : pHead;
   ForumPost *pIrt = pHead->pIrt;
   Manifest *pOrig = manifest_get(pHead->fpid, CFTYPE_FORUM, 0);
@@ -3746,7 +3759,6 @@ static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
   int bPending = moderation_pending(p->fpid) || moderation_pending(pHead->fpid);
   char *zDate = forum_cli_date(pHead->rDate);
   char *zEdited = p==pHead ? 0 : forum_cli_date(p->rDate);
-  int nAttach = 0;
   Stmt q;
 
   if( zMime==0 ) zMime = "text/x-fossil-wiki";
@@ -3756,36 +3768,41 @@ static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
     " WHERE target=%Q AND isLatest AND src IS NOT NULL AND src!=''"
     " ORDER BY filename", pHead->zUuid
   );
-  if( bJson ){
+  if( pJson ){
     Blob body;
-    fossil_print("%s\n{\"n\":%d,\"hash\":%!j,\"author\":%!j,\"date\":%!j,",
-                 nPrior ? "," : "", pHead->sid, pHead->zUuid,
-                 zAuthor ? zAuthor : "", zDate);
-    if( pIrt ){
-      fossil_print("\"replyTo\":%!j,", pIrt->zUuid);
-    }else{
-      fossil_print("\"replyTo\":null,");
-    }
+    json_open_object(pJson, 0);
+    json_add_int(pJson, "n", pHead->sid);
+    json_add_str(pJson, "hash", pHead->zUuid);
+    json_add_str(pJson, "author", zAuthor ? zAuthor : "");
+    json_add_str(pJson, "date", zDate);
+    json_add_str_or_null(pJson, "replyTo", pIrt ? pIrt->zUuid : 0);
     if( zEdited ){
-      fossil_print("\"edit\":{\"hash\":%!j,\"author\":%!j,\"date\":%!j},",
-                   p->zUuid, zEditor ? zEditor : "", zEdited);
+      json_open_object(pJson, "edit");
+      json_add_str(pJson, "hash", p->zUuid);
+      json_add_str(pJson, "author", zEditor ? zEditor : "");
+      json_add_str(pJson, "date", zEdited);
+      json_close(pJson);
     }else{
-      fossil_print("\"edit\":null,");
+      json_add_null(pJson, "edit");
     }
-    fossil_print("\"closed\":%s,\"pending\":%s,\"missing\":%s,"
-                 "\"attachments\":[",
-                 pHead->iClosed ? "true" : "false",
-                 bPending ? "true" : "false", pPost ? "false" : "true");
+    json_add_bool(pJson, "closed", pHead->iClosed);
+    json_add_bool(pJson, "pending", bPending);
+    json_add_bool(pJson, "missing", pPost==0);
+    json_open_array(pJson, "attachments");
     while( db_step(&q)==SQLITE_ROW ){
-      fossil_print("%s{\"name\":%!j,\"hash\":%!j}", nAttach++ ? "," : "",
-                   db_column_text(&q, 0), db_column_text(&q, 1));
+      json_open_object(pJson, 0);
+      json_add_str(pJson, "name", db_column_text(&q, 0));
+      json_add_str(pJson, "hash", db_column_text(&q, 1));
+      json_close(pJson);
     }
+    json_close(pJson);
     /* Posts made using a web browser have CRLF line endings, which are a
     ** nuisance for anyone who wants to use, say, a script from a post. */
     blob_init(&body, zBody, -1);
     blob_to_lf_only(&body);
-    fossil_print("],\"mimetype\":%!j,\"content\":%!j}", zMime,
-                 blob_str(&body));
+    json_add_str(pJson, "mimetype", zMime);
+    json_add_str(pJson, "content", blob_str(&body));
+    json_close(pJson);
     blob_reset(&body);
   }else{
     Blob out;
@@ -3841,8 +3858,8 @@ static void forum_show_cmd(void){
   double rSince;
   int fpid, froot;
   int nPost = 0;
-  int nShown = 0;
   int i;
+  Json j;
 
   db_find_and_open_repository(0, 0);
   verify_all_options();
@@ -3877,10 +3894,13 @@ static void forum_show_cmd(void){
                        "  FROM event WHERE objid=%d", froot);
   pStatus = forum_thread_status(froot);
   if( bJson ){
-    fossil_print("{\"thread\":%!j,\"title\":%!j,\"posts\":%d,",
-                 zRoot, zTitle, nPost);
-    if( pStatus ) fossil_print("\"status\":%!j,", pStatus->zValue);
-    fossil_print("\"entries\":[");
+    json_init_lines(&j);
+    json_open_object(&j, 0);
+    json_add_str(&j, "thread", zRoot);
+    json_add_str(&j, "title", zTitle);
+    json_add_int(&j, "posts", nPost);
+    if( pStatus ) json_add_str(&j, "status", pStatus->zValue);
+    json_open_array(&j, "entries");
   }else{
     Blob title;
     char *zDate;
@@ -3897,9 +3917,13 @@ static void forum_show_cmd(void){
     if( p->pEditPrev ) continue;
     if( bSingle && p->fpid!=fpid ) continue;
     if( (p->pEditTail ? p->pEditTail->rDate : p->rDate)<rSince ) continue;
-    forum_show_post(p, bJson, nShown++);
+    forum_show_post(p, bJson ? &j : 0);
   }
-  if( bJson ) fossil_print("%s]}\n", nShown ? "\n" : "");
+  if( bJson ){
+    json_close(&j);
+    json_close(&j);
+    json_print(&j, 0);
+  }
   forumthread_delete(pThread);
   fossil_free(zRoot);
   fossil_free(zTitle);
