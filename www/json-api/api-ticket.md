@@ -116,6 +116,11 @@ Request options:
 }
 ```
 
+Reports run under the same restrictions as in the HTML interface. Ticket
+columns whose names begin with "private\_" are `null` unless the requester
+has the "e" privilege, and a report which reads a table that reports may
+not use, or which is not a `SELECT`, fails with code `FOSSIL-2002`.
+
 Note that the column names of ticket reports are determined by the
 reports themselves, and not C code. That means that we cannot return a
 standard set of column names here. Fossil requires certain column naming

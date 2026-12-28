@@ -1,5 +1,5 @@
-C Another\stest\sbreakage\sfix,\stracking\s[4894bc993e],\srefined\sby\s[2ddd08ad60].
-D 2026-12-28T20:46:33.055
+C The\sJSON\sAPI's\s/json/report/run\snow\sapplies\sthe\ssame\srules\sto\nticket\sreports\sas\sthe\s/rptview\spage.
+D 2026-12-28T21:13:43.116
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -494,7 +494,7 @@ F src/json_dir.c 89cc2a9475618fa93baae9eca3b56d28e156d78e9959fc47a955bf62aed521a
 F src/json_finfo.c 6a2acfb47c4414d186ae6e9be53b8f6225934fca8c00d8e5189df1b5d6ed533d
 F src/json_login.c 9500106677fb96e8205ba33487b818c573470f856ae171299c4f8f2114946c09
 F src/json_query.c 8389173e1d2cf5429e39ecbeed2742e3907d84842961e2843805a62ba7aaae4b
-F src/json_report.c ad0d36d9f2e316ea3b3efbd2b32c87d978fa3706452abd1cb4738b7fd76bc72a
+F src/json_report.c 6d9385cb64274c1818296f752fed494a873e66ea20cea104ec2b5b12676f61aa
 F src/json_status.c 3416de0ceaff80e07e24bd8a34e4e9807c3c99d446532d5ad2c4869f9c3b7094
 F src/json_tag.c b9fdc20ffb6f8f0e46544e64c2a96bc6552a6151499f0aa3141b0331ee7afc78
 F src/json_timeline.c 2f906207f33e527a06888b570b6616d05d4df550fc5f7f3959faa2af01e211ff
@@ -649,7 +649,7 @@ F test/http-relay.py 8d1d701bcb1eeeff7cc984b650458cc6d6990d8115ad8c2f28de581f645
 F test/http.test defccaea164b677f410c2f51ced792c3f5de371481de2e7bd154d9b9b1fdd220
 F test/import.test 62ceb37411825f9db7e857a2e0a1033b085fda3ff312d7966ef078fa52fef545
 F test/integrity.test ab4b6f2d7cdcc0a510c122eb6c3549d8300f408ba22bd4cff1bcffdbc26e4182
-F test/json.test f24781e45a2367f2f87803e2fafd6679da2df6e5a9456a149d011e5cbcb405b1
+F test/json.test 6b8aac32af827594530528dc6b34de42ed7cfe1cc062cf2c6883d68a0533d00c
 F test/link-tester.html 5eada50c341ab46695478e1ada0c0874ed2422b9a394bcd3993c59ef2b3a66e1
 F test/link-tester.js 5fdd6cd4883bfff4710a883481641d845b483e1e8c97160c5d613cb795c4b6d8
 F test/link-tester.json fd2d90cb473b949708b6a400edac12f15914e5b1bafd9060b4e30bfb43338027
@@ -858,7 +858,7 @@ F www/caps/index.md b79d2401eb47384d9b553a9e0a36e0870fa0bf77a90aeeee79d8a005f902
 F www/caps/login-groups.md b578bfee7063fe0a3fef310b79d0b9ca23e084b17aa3044d57f5a4b94b180b4d
 F www/caps/ref.html 82732721eff68eee38f791c89574d266c798026a61cb653d6ddd851402c4f0d5
 F www/cgi.wiki b9c5bcae4ac589ed274f8f4b2a64dc854f14c78883f4f0200504ec7e3cdf2b56
-F www/changes.wiki cdf94aa79c1e559ddd977c7c6f0a17e3b1af97ebb5e3d9d8e844b0832701c5de
+F www/changes.wiki a0b9da2365ee223dd18463c1378e74128a1afa82b97751bc3d48447aa28ce9b0
 F www/chat.md 9e962760a95d717205757d0839cd70a0f91471a23a5e0198c0b629b99889e078
 F www/checkin.wiki e14a50300e2effe2f580562b6304dbd2f93fde8e0f286210ae705eb4d923f6a2
 F www/checkin_names.wiki 687f0cc82a5a7b29100a14e2a685121a37c5072aff514828d6a85b983af95e2f
@@ -954,7 +954,7 @@ F www/json-api/api-query.md 74a6f4e3b5f3590093157d7beb844bffb2d1e4a6c7834e1f701c
 F www/json-api/api-settings.md 38637c14cc4b73aa415579b1c849825b0bbde06050a2761ec64e4ff1d884f192
 F www/json-api/api-stat.md 11db5c221fb7ae46c28c3620b57102a43cd8a591cbdaf642cc3ad56f14c84a49
 F www/json-api/api-tag.md 2d31a28e703c17d0b104e0b84373ac7f456328a8f8e8e361f0c8cc2b1e949ba8
-F www/json-api/api-ticket.md cca42b8a84488f474f7fa806996bee5a47b117129059a90a6b063d0b22b1a7cb
+F www/json-api/api-ticket.md 9e25a138e2772cc34c7698fe60a75271d9b275addeaa6629742b19a165aac929
 F www/json-api/api-timeline.md 2b3190e7acaa6107db34e212dc248a641f08c91b5e00f19d3ae353d949065d74
 F www/json-api/api-user.md 73bb8d8fc50a5214ef8c19c7277d71f5538705d9337fef05314b126f71003ff1
 F www/json-api/api-version.md 25fd79470bbab485de7ffddfa658d923be0aa514f86e0b4d3570c5bf2f06f6d6
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 6a86e6cab87a8fa465a2290358d82e52f791f468662e89ce2f5ff8e9aa04edc3
-R e5983ea10977023bb579120e96da07c1
+P 5809614b9854cb50524e4fa820135d8c4a51465ea1c690cf34d9a5e06de8c163
+R f1bc270bf494316d8f40b72e2441dba4
 U wyoung
-Z 856248af277a760f4b2ce9003a137afa
+Z b126f5c9ba943acd4dc5db9b3ef34d54
 # Remove this line to create a well-formed Fossil manifest.

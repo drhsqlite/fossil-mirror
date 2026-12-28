@@ -167,6 +167,7 @@ static cson_value * json_report_run(void){
   cson_array * tktList = NULL;
   char const * zFmt;
   char * zTitle = NULL;
+  char * zErr = NULL;
   Blob sql = empty_blob;
   int limit = 0;
   cson_value * colNames = NULL;
@@ -206,7 +207,20 @@ static cson_value * json_report_run(void){
   blob_append(&sql, db_column_text(&q,0), -1);
   zTitle = fossil_strdup(db_column_text(&q,1));
   db_finalize(&q);
-  db_prepare(&q, "%s", blob_sql_text(&sql));
+
+  /* As in /rptview.  Stays in force until the last row is read because
+  ** sqlite3_step() may re-prepare the statement. */
+  report_restrict_sql(&zErr);
+  if( SQLITE_OK!=db_prepare_ignore_error(&q, "%s", blob_sql_text(&sql)) ){
+    report_unrestrict_sql();
+    if( !zErr ){
+      /* Not a refusal, but broken SQL: fail as db_prepare() does. */
+      fossil_fatal("%s\n%s", sqlite3_errmsg(g.db), blob_str(&sql));
+    }
+    json_set_err(FSL_JSON_E_DENIED, "%s", zErr);
+    db_finalize(&q);
+    goto error;
+  }
 
   /** Build the response... */
   pay = cson_new_object();
@@ -241,6 +255,7 @@ static cson_value * json_report_run(void){
     }
     cson_array_append(tktList, row);
   }
+  report_unrestrict_sql();
   db_finalize(&q);
   cson_object_set(pay, "tickets",
                   tktList ? cson_array_value(tktList) : cson_value_null());
@@ -251,7 +266,10 @@ static cson_value * json_report_run(void){
   assert(0 != g.json.resultCode);
   cson_value_free( cson_object_value(pay) );
   pay = NULL;
+  blob_reset(&sql);
+  fossil_free(zTitle);
   end:
+  fossil_free(zErr);
 
   return pay ? cson_object_value(pay) : NULL;
 
