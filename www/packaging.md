@@ -10,8 +10,8 @@ distribution maintainers with their specific build/test/ci needs.
     Fossil is an unusual application in that it is developed symbiotically
     with SQLite. If you do use a system SQLite, it needs to be **3.54.0 or
     later, built with FTS4, FTS5 and DBSTAT**.
-*   State optional features explicitly, using `--json`, `--disable-fusefs`
-    and the `--with-` options, because otherwise `configure` might surprise
+*   State optional features explicitly, using `--disable-fusefs` and the
+    `--with-` options, because otherwise `configure` might surprise
     you with what it detects and enables. FUSE support is an example; if the
     build machine has libfuse then it will be enabled.
 *   Set `SOURCE_DATE_EPOCH` for **every** `make` command, including
@@ -26,7 +26,7 @@ Example:
     export SOURCE_DATE_EPOCH=...        # e.g. the release date
     export CFLAGS="$DISTRO_CFLAGS -ffile-prefix-map=$PWD=."
     export LDFLAGS="$DISTRO_LDFLAGS"
-    ./configure --prefix=/usr --json --disable-fusefs
+    ./configure --prefix=/usr --disable-fusefs
     make
     make test
     make install DESTDIR="$STAGING"
@@ -120,12 +120,14 @@ one build machine to the next. We suggest deciding each of these explicitly:
 
 | Option                     | Default       | Suggestion                                           |
 |----------------------------|---------------|------------------------------------------------------|
-| `--json`                   | off           | Enable. It adds no dependency                        |
 | `--disable-fusefs`         | auto-detected | Disable, or declare a dependency on libfuse 2        |
 | `--with-tcl`               | off           | Leave off unless users ask for it                    |
 | `--with-th1-docs`          | off           | Leave off. Read the security notes in [TH1](./th1.md) first |
 | `--with-th1-hooks`         | off           | Leave off unless users ask for it                    |
 | `--static`                 | off           | Leave off, except for a separate static package      |
+
+The JSON API is built by default. `--json`, which used to enable it, is still
+accepted.
 
 ### Compiler flags
 

@@ -4,7 +4,6 @@
 Jump to:
 
 * [Why?](#why)
-* [Building JSON Support](#builing)
 * [Goals & Non-goals](#goals)
 * [Potential Client-side Uses](#potential-uses)
 * [Technical Problems and Considerations](#considerations)
@@ -27,37 +26,6 @@ Why a JSON API? Because it is the next best thing to the
 "librification" of Fossil, in that it makes Fossil's features
 available to near-arbitrary applications using a simple, globally
 available data format.
-
-<a id="building"></a>
-# Building JSON Support
-
-In environments supported by fossil's `configure` script,
-simply pass `--enable-json` to it:
-
-```
-$ ./configure --prefix=$HOME --enable-json ...
-```
-
-When built without that option, JSON support is disabled. **When
-reconfiguring the source tree**, ***always be sure to do a "make
-clean"*** (or equivalent for your platform) between builds (preferably
-*before* reconfiguring), to ensure that everything is rebuilt properly.
-If you fail to do that after enabling JSON on a tree which has already
-been built, most of the sources will not be rebuilt properly. The reason
-is that the JSON files are actually unconditionally compiled, but when
-built without `--enable-json` they compile to empty object files. Thus
-after a reconfigure the (empty) object files are still up-to-date
-vis-a-vis the sources, and won't be rebuilt.
-
-To build Fossil with JSON support on Windows using the Microsoft C
-compiler:
-
-```
-cd win
-nmake -f Makefile.msc FOSSIL_ENABLE_JSON=1
-```
-
-It has been seen to compile in VC versions 6 and higher.
 
 <a id="goals"></a>
 # Goals & Non-goals

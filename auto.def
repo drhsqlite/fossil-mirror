@@ -20,7 +20,7 @@ options {
     with-tcl-stubs=0     => {Enable Tcl integration via stubs library mechanism}
     with-tcl-private-stubs=0
                          => {Enable Tcl integration via private stubs mechanism}
-    with-all-features=0  => {Enable the optional features that "make test" covers: JSON, TH1 docs, TH1 hooks and Tcl}
+    with-all-features=0  => {Enable the optional features that "make test" covers: TH1 docs, TH1 hooks and Tcl}
     with-mman=0          => {Enable use of POSIX memory APIs from "sys/mman.h"}
     with-see=0           => {Enable the SQLite Encryption Extension (SEE)}
     print-minimum-sqlite-version=0
@@ -30,7 +30,7 @@ options {
     fusefs=1             => {Disable the Fuse Filesystem}
     fossil-debug=0       => {Build with fossil debugging enabled}
     no-opt=0             => {Build without optimization}
-    json=0               => {Build with fossil JSON API enabled}
+    json=1               => {Build without the JSON API}
     with-emsdk:path      => {Directory containing the Emscripten SDK}
     compile-commands=0 =>
       "Check for compile_commands.json support."
@@ -302,7 +302,7 @@ if {[opt-bool with-see]} {
   msg-result "Enabling encryption support"
 }
 
-if {[opt-bool json] || [opt-bool with-all-features]} {
+if {[opt-bool json]} {
   # Reminder/FIXME (stephan): FOSSIL_ENABLE_JSON
   # is required in the CFLAGS because json*.c
   # have #ifdef guards around the whole file without

@@ -728,7 +728,7 @@ BCC = $(BCCEXE)
 
 #### Enable JSON (https://www.json.org) support using "cson"
 #
-# FOSSIL_ENABLE_JSON = 1
+FOSSIL_ENABLE_JSON = 1
 
 #### Enable HTTPS support via OpenSSL (links to libssl and libcrypto)
 #
@@ -1630,7 +1630,7 @@ FOSSIL_ENABLE_EXEC_REL_PATHS = 0
 
 # Enable the JSON API?
 !ifndef FOSSIL_ENABLE_JSON
-FOSSIL_ENABLE_JSON = 0
+FOSSIL_ENABLE_JSON = 1
 !endif
 
 # Enable OpenSSL support?

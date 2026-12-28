@@ -88,6 +88,9 @@
            "auto-hyperlink" setting also honors the "fossil-client-ok"
            cookie.
       </ol>
+  <li> The [./json-api/index.md|JSON API] is now built by default, so
+       "configure --json" is no longer needed.  This gives every server the
+       /json pages, which obey the same user capabilities as other pages.
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
        in ASCII A-Z case. Before open, update, or merge writes files,

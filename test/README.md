@@ -79,7 +79,7 @@ make test TESTFLAGS="-assurance stress"            # ci plus generated cases
 
 `make test-full` runs more of the suite than `make test`. It makes a second
 build in `bld/test-full` with every optional feature that has tests, such as
-JSON and Tcl, and runs the tests on that. Options and
+TH1 hooks and Tcl, and runs the tests on that. Options and
 names go in `TESTFLAGS`, as they do for `make test`.
 
 `tester.tcl` exits with status 0 when all tests pass, 1 when one or more tests
@@ -130,7 +130,6 @@ Tests are skipped when their requirements are missing:
 | a C compiler (`cc`, or `CC`), `LD_PRELOAD`, `tools/powerloss/powerloss.c` from the source tree, and a Fossil that isn't statically linked | `powerloss` |
 | a Unix shell | `ssh`, `xfer-client`, and the no-reply and merge-tool tests in `sync` and `regress` |
 | `git` | `git-export` |
-| `configure --json`, and the `json` package from Tcllib | `json` |
 | `configure --with-th1-docs --with-tcl=1` | `th1-docs` |
 | `configure --with-th1-hooks` | `th1-hooks` |
 | `configure --with-tcl=1` | `th1-tcl` |

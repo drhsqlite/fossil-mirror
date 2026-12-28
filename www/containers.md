@@ -390,10 +390,10 @@ using our `Makefile` convenience targets unchanged by saying:
 
 You can use this same mechanism to enable non-default Fossil
 configuration options in your build. For instance, to turn on
-the JSON API and the TH1 docs extension:
+the TH1 docs extension:
 
     $ make container-image \
-      DBFLAGS='--build-arg FSLCFG="--json --with-th1-docs"'
+      DBFLAGS='--build-arg FSLCFG="--with-th1-docs"'
 
 If you also wanted [the Tcl evaluation extension](./th1.md#tclEval),
 that brings us to [the next point](#run).

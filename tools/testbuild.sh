@@ -12,9 +12,9 @@
 # DIR is created if it does not exist.  The source tree is not changed.
 # Extra arguments after DIR are passed to "make" (for example: -j8).
 #
-# The "full" build has the features that some test files need: JSON, TH1
-# docs, TH1 hooks and Tcl.  "make test-full" makes this build and runs the
-# tests on it.
+# The "full" build has the features that some test files need: TH1 docs,
+# TH1 hooks and Tcl.  "make test-full" makes this build and runs the tests
+# on it.
 #
 # The "asan" build stops at the first error that a sanitizer reports.
 #

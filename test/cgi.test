@@ -1380,30 +1380,27 @@ test cgi-debug-file-unopened {$CODE == 0
     && [cgi_param $RESULT nodebug] eq "1"}
 
 ###############################################################################
-# The JSON interface, where Fossil has it.  Content that is not a JSON
+# The JSON interface.  Content that is not a JSON
 # object is refused with error FOSSIL-1101.  Content of a type that is
 # not JSON is not read as JSON.  A request that the web server marks
 # "no_json" is not prepared as a JSON request when it is read.
 
-fossil test-th-eval "hasfeature json"
-if {[normalize_result] eq "1"} {
-  foreach {cgiName cgiBody} {not-json {not json} array {[1]} one-byte x} {
-    set cgiReply [cgi_admin [cgi_post application/json $cgiBody /json/version]]
-    test cgi-json-post-$cgiName-exit {$CODE == 0}
-    test cgi-json-post-$cgiName-reply \
-        {[string match "*FOSSIL-1101*" $cgiReply]}
-  }
-  set cgiReply [cgi_admin [cgi_post text/x-other {[1]} /json/version]]
-  test cgi-json-post-other-type {[reply_status $cgiReply] eq "HTTP/1.0 200 OK"
-      && [string match "*jsonApiVersion*" $cgiReply]}
-  set cgiReply [cgi_send [cgi_scgi {
-    CONTENT_LENGTH 8 CONTENT_TYPE application/json SCGI 1 REQUEST_METHOD POST
-    SCRIPT_NAME {} PATH_INFO /json/version SERVER_NAME x SERVER_PORT 80
-    REMOTE_ADDR 127.0.0.1 no_json 1
-  } "not json"] --scgi --localauth]
-  test cgi-json-no-json {[reply_status $cgiReply] eq "HTTP/1.0 200 OK"
-      && [string match "*jsonApiVersion*" $cgiReply]}
+foreach {cgiName cgiBody} {not-json {not json} array {[1]} one-byte x} {
+  set cgiReply [cgi_admin [cgi_post application/json $cgiBody /json/version]]
+  test cgi-json-post-$cgiName-exit {$CODE == 0}
+  test cgi-json-post-$cgiName-reply \
+      {[string match "*FOSSIL-1101*" $cgiReply]}
 }
+set cgiReply [cgi_admin [cgi_post text/x-other {[1]} /json/version]]
+test cgi-json-post-other-type {[reply_status $cgiReply] eq "HTTP/1.0 200 OK"
+    && [string match "*jsonApiVersion*" $cgiReply]}
+set cgiReply [cgi_send [cgi_scgi {
+  CONTENT_LENGTH 8 CONTENT_TYPE application/json SCGI 1 REQUEST_METHOD POST
+  SCRIPT_NAME {} PATH_INFO /json/version SERVER_NAME x SERVER_PORT 80
+  REMOTE_ADDR 127.0.0.1 no_json 1
+} "not json"] --scgi --localauth]
+test cgi-json-no-json {[reply_status $cgiReply] eq "HTTP/1.0 200 OK"
+    && [string match "*jsonApiVersion*" $cgiReply]}
 
 ###############################################################################
 # More of a connection over ssh.  An older client, after its probes,
