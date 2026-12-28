@@ -103,6 +103,28 @@ test json-core-indent-lines {[string match "\{\n\t\"*\n\}\n" $RESULT]}
 json_core write a
 test json-core-no-indent {[regexp {^\{[^\n]*\}\n$} $RESULT]}
 
+# With a line for each member, too.
+json_core write a --lines
+test_eq json-core-lines [split [string trimright $RESULT] \n] [split {{"a":"key",
+"string":"a",
+"missing":null,
+"format":"<a>",
+"true":true,
+"false":false,
+"null":null,
+"integers":[
+0,
+-1,
+9223372036854775807
+],
+"reals":[
+0.0,
+0.1,
+-1.5e+300
+],
+"empty":{"array":[],"object":{}},
+"json":["a"]}} \n]
+
 # The database connection opens again after it is closed.
 json_core write $all --shutdown
 test_eq json-core-shutdown [json_decode $RESULT] [json_core_want $all]

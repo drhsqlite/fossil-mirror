@@ -62,6 +62,11 @@
 ** The keys of an object must differ.  Text can hold any bytes:  see
 ** json_repair_utf8().
 **
+** After json_init_lines() instead of json_init(), the document has a line for
+** each member of the outermost object, and for each element of an array that
+** is such a member.  This is for the output of commands, so that people and
+** programs such as grep can work with it.
+**
 ** json_finish(), which json_print() calls, is the only way to get the
 ** finished text.  It checks that the text is valid JSON.
 */
@@ -70,6 +75,7 @@
 struct Json {
   Blob out;                   /* The text so far */
   int nDepth;                 /* Number of objects and arrays now open */
+  int bLines;                 /* True to use a line for each member */
   char aClose[JSON_MX_DEPTH]; /* What closes each of them: '}' or ']' */
 };
 
@@ -272,6 +278,11 @@ void json_init(Json *p){
   blob_init(&p->out, 0, 0);
 }
 
+void json_init_lines(Json *p){
+  json_init(p);
+  p->bLines = 1;
+}
+
 /*
 ** Discard a JSON document, finished or not.
 */
@@ -303,9 +314,12 @@ static void json_append_quoted(Blob *pOut, const char *zText, int nText){
 */
 static void json_start_value(Json *p, const char *zKey){
   int n = blob_size(&p->out);
-  if( n>0 ){
-    char c = blob_buffer(&p->out)[n-1];
-    if( c!='{' && c!='[' ) blob_append_char(&p->out, ',');
+  char c = n>0 ? blob_buffer(&p->out)[n-1] : 0;
+  if( c!=0 && c!='{' && c!='[' ) blob_append_char(&p->out, ',');
+  if( p->bLines
+   && ((p->nDepth==1 && c!='{') || (p->nDepth==2 && p->aClose[1]==']'))
+  ){
+    blob_append_char(&p->out, '\n');
   }
   if( zKey ){
     json_append_quoted(&p->out, zKey, (int)strlen(zKey));
@@ -331,7 +345,13 @@ void json_open_array(Json *p, const char *zKey){
 }
 void json_close(Json *p){
   assert( p->nDepth>0 );
-  blob_append_char(&p->out, p->aClose[--p->nDepth]);
+  p->nDepth--;
+  if( p->bLines && p->nDepth==1 && p->aClose[1]==']'
+   && blob_buffer(&p->out)[blob_size(&p->out)-1]!='['
+  ){
+    blob_append_char(&p->out, '\n');
+  }
+  blob_append_char(&p->out, p->aClose[p->nDepth]);
 }
 
 /*
@@ -628,12 +648,14 @@ char *json_member_raw(const char *zJson, const char *zKey){
 **
 ** Options:
 **    --indent TEXT        Indent each level of the output by TEXT
+**    --lines              Use a line for each member
 **    --shutdown           Close the database connection for JSON between
 **                         the values
 */
 void test_json_cmd(void){
   const char *zIndent = find_option("indent", 0, 1);
   int bShutdown = find_option("shutdown", 0, 0)!=0;
+  int bLines = find_option("lines", 0, 0)!=0;
   const char *zOp;
   Blob in;
   Json j;
@@ -641,7 +663,7 @@ void test_json_cmd(void){
   if( g.argc<4 ) usage("write|raw|read FILE ...");
   zOp = g.argv[2];
   blob_read_from_file(&in, g.argv[3], ExtFILE);
-  json_init(&j);
+  if( bLines ) json_init_lines(&j); else json_init(&j);
   if( fossil_strcmp(zOp, "write")==0 ){
     Json inner;
     json_open_object(&j, 0);

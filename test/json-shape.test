@@ -11,8 +11,8 @@
 #
 ############################################################################
 #
-# The shape of every reply of the JSON API: which keys it has, and the
-# type of each value.  json-shape.txt has the shapes that clients rely on.
+# The shape of every reply of the JSON API, and of the output of each command
+# with an option --json: which keys it has, and the type of each value.  json-shape.txt has the shapes that clients rely on.
 # This file makes a repository with something in it for every request to
 # report, sends each request, and compares the shape of the reply.
 #
@@ -137,6 +137,13 @@ proc json_shape_cli {name maps args} {
   fossil_raw json {*}$args
   set ::JSON $::RESULT
   json_shape_check $name $::RESULT $maps
+}
+
+# Runs "fossil" with ARGS, and --json after them.
+#
+proc json_shape_command {name args} {
+  fossil_raw {*}$args --json
+  json_shape_check command-$name $::RESULT
 }
 
 # Sends a request for PATH to a server that trusts it as local, or with
@@ -443,6 +450,84 @@ json_shape_http user-save-payload {} /json/user/save \
 json_shape_cli user-save-missing {} user save --name nosuchuser --info x
 json_shape_cli rebuild {} rebuild
 
+###############################################################################
+# Commands with an option --json
+
+# Stores the forum post with the cards and text BODY, and returns its hash.
+#
+proc json_shape_forum_post {body text} {
+  append body "W [string length $text]\n$text\n"
+  write_file forum.txt $body
+  fossil md5sum forum.txt
+  write_file forum.txt "${body}Z [string range $::RESULT 0 31]\n"
+  fossil test-content-put --crosslink forum.txt
+  regexp {record (\d+)} $::RESULT -> rid
+  fossil sql "SELECT 'post=' || uuid FROM blob WHERE rid=$rid"
+  regexp {post=([0-9a-f]+)} $::RESULT -> hash
+  return $hash
+}
+
+json_shape_command forum-list-none forum list
+set post1 [json_shape_forum_post "D 2026-01-04T10:00:01.000
+H A\\sthread
+U alice
+" "First post"]
+set post2 [json_shape_forum_post "D 2026-01-04T11:00:00.000
+G $post1
+I $post1
+N text/x-markdown
+U bob
+" "A *reply*"]
+json_shape_forum_post "D 2026-01-04T12:00:00.000
+G $post1
+I $post1
+P $post2
+U alice
+" "An edited reply"
+write_file attached.txt "text\n"
+fossil sql "INSERT INTO attachment(isLatest,mtime,src,target,filename,user)\
+    VALUES(1,0,'$post1','$post1','attached.txt','alice')"
+fossil settings forum-statuses {[{"value":"open","label":"Open"}]}
+json_shape_forum_post "D 2026-01-05T12:00:00.000
+H Another\\sthread
+U bob
+" ""
+json_shape_command forum-list forum list
+json_shape_command forum-list-limit forum list --limit 1
+json_shape_command forum-show forum show $post1
+json_shape_command forum-show-single forum show $post2 --single
+
+json_shape_command info info
+json_shape_command info-verbose info --verbose
+json_shape_command info-checkin info tip
+json_shape_command info-checkin-files info $shapeSecond --verbose
+json_shape_command info-first info root:tip --verbose
+json_shape_command info-wiki info $shapeWiki1
+json_shape_command info-file info $shapeFile
+json_shape_command info-repository info .rep.fossil
+
+json_shape_command timeline timeline
+json_shape_command timeline-verbose timeline --verbose --limit 0
+json_shape_command timeline-limit timeline --limit 1
+json_shape_command timeline-type timeline --type t
+json_shape_command timeline-none timeline before 1990-01-01
+json_shape_command timeline-path timeline --path a.txt
+
+fossil revert
+json_shape_command status-clean status
+json_shape_command changes-clean changes
+write_file a.txt "changed\n"
+write_file new.txt "new\n"
+fossil add new.txt
+fossil mv --hard side.txt side2.txt
+file delete bin.dat
+json_shape_command status status
+json_shape_command changes changes
+json_shape_command changes-differ changes --differ
+fossil merge --backout tip --force
+json_shape_command status-merge status
+fossil revert
+
 # Outside a check-out.
 set shapeDir [pwd]
 cd ..
@@ -450,6 +535,7 @@ fossil_raw json status -R [file join $shapeDir .rep.fossil]
 json_shape_check status-no-checkout $RESULT
 fossil_raw json version -R nosuchrepository.fossil
 json_shape_check no-repository $RESULT
+json_shape_command info-none info
 cd $shapeDir
 
 # Every recorded shape must have been compared.

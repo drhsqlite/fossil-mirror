@@ -3888,8 +3888,8 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
 }
 
 /*
-** Append to pOut a JSON object that describes artifact rid, for use by the
-** --json option of commands such as "timeline", "info", and "status".  If
+** Add to p, with the key zKey, a JSON object that describes artifact rid, for
+** use by the --json option of commands such as "timeline", "info", and "status".  If
 ** bFiles is true then include the list of files changed by a check-in.
 **
 ** Every object has a "hash".  If the artifact appears on the timeline then
@@ -3910,7 +3910,7 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
 **                              a "change" and "name", and an "oldName" if the
 **                              file was renamed.
 */
-void timeline_entry_json(Blob *pOut, int rid, int bFiles){
+void timeline_entry_json(Json *p, const char *zKey, int rid, int bFiles){
   static Stmt q;
   db_static_prepare(&q,
     "SELECT json_patch(json_patch(json_patch("
@@ -3918,15 +3918,15 @@ void timeline_entry_json(Blob *pOut, int rid, int bFiles){
     "  CASE WHEN event.type IS NULL THEN '{}' ELSE json_object("
     "    'type',event.type,"
     "    'date',strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',event.mtime),"
-    "    'user',coalesce(euser,user),"
-    "    'comment',coalesce(ecomment,comment),"
+    "    'user',CAST(coalesce(euser,user) AS TEXT),"
+    "    'comment',CAST(coalesce(ecomment,comment) AS TEXT),"
     "    'tags',json((SELECT json_group_array(substr(tagname,5))"
     "                   FROM tagxref JOIN tag USING(tagid)"
     "                  WHERE tagxref.rid=blob.rid AND tagtype>0"
     "                    AND tagname GLOB 'sym-*'))"
     "  ) END),"
     "  CASE WHEN event.type IS NOT 'ci' THEN '{}' ELSE json_object("
-    "    'branch',(SELECT value FROM tagxref"
+    "    'branch',(SELECT CAST(value AS TEXT) FROM tagxref"
     "               WHERE tagid=%d AND rid=blob.rid AND tagtype>0),"
     "    'parent',(SELECT uuid FROM plink, blob AS B"
     "               WHERE cid=blob.rid AND isprim AND B.rid=pid),"
@@ -3977,32 +3977,27 @@ void timeline_entry_json(Blob *pOut, int rid, int bFiles){
   db_bind_int(&q, ":files", bFiles);
   db_bind_int(&q, ":vid", g.localOpen ? db_lget_int("checkout",0) : 0);
   if( db_step(&q)==SQLITE_ROW ){
-    blob_append(pOut, db_column_text(&q, 0), -1);
+    json_add_raw(p, zKey, db_column_text(&q, 0));
   }
   db_reset(&q);
 }
 
 /*
-** Print the results of a query based on timeline_query_for_tty() as the
-** "entries" member of a JSON object: an array of timeline_entry_json()
-** objects, one per line.  Show at most nLimit entries, or all of them if
-** nLimit is zero.  The caller must output the rest of the outer object.
+** Add the results of a query based on timeline_query_for_tty() to p, as the
+** member "entries":  an array of timeline_entry_json() objects.  Show at most
+** nLimit entries, or all of them if nLimit is zero.
 **
 ** Return true if the query has more than nLimit rows.
 */
-static int print_timeline_json(Stmt *q, int nLimit, int bFiles){
+static int add_timeline_json(Json *p, Stmt *q, int nLimit, int bFiles){
   int bMore;
   int nEntry = 0;
-  Blob entry;
-  blob_init(&entry, 0, 0);
-  fossil_print("{\"entries\":[");
+  json_open_array(p, "entries");
   while( (nLimit==0 || nEntry<nLimit) && db_step(q)==SQLITE_ROW ){
-    blob_reset(&entry);
-    timeline_entry_json(&entry, db_column_int(q, 0), bFiles);
-    fossil_print("%s\n%b", nEntry++ ? "," : "", &entry);
+    timeline_entry_json(p, 0, db_column_int(q, 0), bFiles);
+    nEntry++;
   }
-  fossil_print("%s]", nEntry ? "\n" : "");
-  blob_reset(&entry);
+  json_close(p);
   bMore = nLimit>0 && nEntry>=nLimit && db_step(q)==SQLITE_ROW;
   db_reset(q);
   return bMore;
@@ -4448,7 +4443,11 @@ void timeline_cmd(void){
   blob_reset(&sql);
   if( bJson ){
     int nAbs = n<0 ? -n : n;
-    int bMore = print_timeline_json(&q, nAbs, verboseFlag);
+    Json j;
+    int bMore;
+    json_init_lines(&j);
+    json_open_object(&j, 0);
+    bMore = add_timeline_json(&j, &q, nAbs, verboseFlag);
     if( !bMore && zMoreSql ){
       bMore = db_int(0, "%s", zMoreSql/*safe-for-%s*/);
     }else if( !bMore && nAbs>0 && zFilePattern==0
@@ -4463,7 +4462,9 @@ void timeline_cmd(void){
       }
       bMore = db_int(0, "SELECT count(*)>%d FROM ok", nAbs);
     }
-    fossil_print(",\n\"more\":%s}\n", bMore ? "true" : "false");
+    json_add_bool(&j, "more", bMore);
+    json_close(&j);
+    json_print(&j, 0);
   }else{
     print_timeline(&q, n, width, zFormat, verboseFlag);
   }

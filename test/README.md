@@ -181,7 +181,7 @@ means every run, and `ci` means `ci` and `stress`.
 | Wiki, attachments and unversioned files | `wiki`, `unversioned` | `smoke` |
 | TH1 scripting | `th1`, `th1-docs`, `th1-hooks`, `th1-repo`, `th1-taint`, `th1-tcl` | `smoke` |
 | Fossil's own TH1 commands and the template renderer | `th1main` | `smoke` for the first sections, and the rest at `stress` |
-| JSON API: requests, and which keys and types each reply has, compared with `json-shape.txt` | `json`, `json-shape` | `smoke` |
+| JSON API: requests, and which keys and types each reply has, compared with `json-shape.txt`, and the same for commands with `--json` | `json`, `json-shape` | `smoke` |
 | The functions that write and read JSON, `src/json.c` | `json-core` | `smoke` |
 | JSON API with difficult input: control characters, markup, emoji and invalid UTF-8 in everything it reports, and malformed requests | `json-hostile` | `smoke` |
 | The JSON parser that the tests use, `altjson.tcl`, against the documents of [JSONTestSuite](https://github.com/nst/JSONTestSuite) in `corpus/json.pack` | `altjson` | `smoke` |

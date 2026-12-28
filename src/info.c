@@ -170,35 +170,22 @@ static void showParentProject(void){
 }
 
 /*
-** Append a member to the JSON object under construction in pOut, unless
-** zValue is NULL.
-*/
-static void info_json_member(Blob *pOut, const char *zKey, const char *zValue){
-  int n = blob_size(pOut);
-  if( zValue==0 ) return;
-  if( n>0 && blob_buffer(pOut)[n-1]!='{' ) blob_append(pOut, ",\n", 2);
-  blob_appendf(pOut, "%!j:%!j", zKey, zValue);
-}
-
-/*
-** Append to pOut the members of a JSON object which describe the current
-** check-out, for use by "fossil status --json".  vid is the RID of the
+** Add to the JSON object that is open in p the members which describe the
+** current check-out, for use by "fossil status --json".  vid is the RID of the
 ** current check-out, or 0 if there is none.
 */
-void status_json_header(Blob *pOut, int vid){
+void status_json_header(Json *p, int vid){
   int bPull, bPush;
-  info_json_member(pOut, "repository", db_repository_filename());
-  info_json_member(pOut, "localRoot", g.zLocalRoot);
-  info_json_member(pOut, "configDb", g.zConfigDbName);
-  if( vid ){
-    blob_append(pOut, ",\n\"checkout\":", -1);
-    timeline_entry_json(pOut, vid, 0);
-  }
+  json_add_str(p, "repository", db_repository_filename());
+  json_add_str(p, "localRoot", g.zLocalRoot);
+  json_add_str(p, "configDb", g.zConfigDbName);
+  if( vid ) timeline_entry_json(p, "checkout", vid, 0);
   autosync_mode("commit", &bPull, &bPush);
-  blob_appendf(pOut, ",\n\"autosync\":{\"pull\":%s,\"push\":%s}",
-               bPull ? "true" : "false", bPush ? "true" : "false");
-  blob_appendf(pOut, ",\n\"forked\":%s",
-               vid && leaf_ambiguity(vid) ? "true" : "false");
+  json_open_object(p, "autosync");
+  json_add_bool(p, "pull", bPull);
+  json_add_bool(p, "push", bPush);
+  json_close(p);
+  json_add_bool(p, "forked", vid && leaf_ambiguity(vid));
 }
 
 /*
@@ -206,56 +193,50 @@ void status_json_header(Blob *pOut, int vid){
 ** or is the name of a repository.
 */
 static void info_json(int bVerbose){
-  Blob out;
+  Json j;
   Stmt q;
   int vid = g.localOpen ? db_lget_int("checkout", 0) : 0;
 
-  blob_init(&out, 0, 0);
-  blob_append_char(&out, '{');
+  json_init_lines(&j);
+  json_open_object(&j, 0);
   if( g.repositoryOpen ){
-    info_json_member(&out, "projectName", db_get("project-name", "<unnamed>"));
-    info_json_member(&out, "projectCode", db_get("project-code", ""));
-    info_json_member(&out, "parentProjectName",
-                     db_get("parent-project-name", 0));
-    info_json_member(&out, "parentProjectCode",
-                     db_get("parent-project-code", 0));
-    info_json_member(&out, "repository", g.zRepositoryName);
+    json_add_str(&j, "projectName", db_get("project-name", "<unnamed>"));
+    json_add_str(&j, "projectCode", db_get("project-code", ""));
+    json_add_str(&j, "parentProjectName", db_get("parent-project-name", 0));
+    json_add_str(&j, "parentProjectCode", db_get("parent-project-code", 0));
+    json_add_str(&j, "repository", g.zRepositoryName);
   }
-  if( g.localOpen ) info_json_member(&out, "localRoot", g.zLocalRoot);
-  info_json_member(&out, "configDb", g.zConfigDbName);
-  if( vid ){
-    blob_append(&out, ",\n\"checkout\":", -1);
-    timeline_entry_json(&out, vid, 0);
-  }
+  if( g.localOpen ) json_add_str(&j, "localRoot", g.zLocalRoot);
+  json_add_str(&j, "configDb", g.zConfigDbName);
+  if( vid ) timeline_entry_json(&j, "checkout", vid, 0);
   if( g.repositoryOpen ){
-    blob_appendf(&out, ",\n\"checkins\":%d",
+    json_add_int(&j, "checkins",
        db_int(-1, "SELECT count(*) FROM event WHERE type='ci' /*scan*/"));
   }
   if( bVerbose && g.repositoryOpen ){
-    int n = 0;
-    blob_append(&out, ",\n\"checkouts\":[", -1);
+    json_open_array(&j, "checkouts");
     db_prepare(&q, "SELECT substr(name,7) FROM config"
                    " WHERE name GLOB 'ckout:*' ORDER BY mtime DESC");
     while( db_step(&q)==SQLITE_ROW ){
       const char *zCkout = db_column_text(&q, 0);
       if( !vfile_top_of_checkout(zCkout) ) continue;
-      blob_appendf(&out, "%s%!j", n++ ? "," : "", zCkout);
+      json_add_str(&j, 0, zCkout);
     }
     db_finalize(&q);
-    n = 0;
-    blob_append(&out, "],\n\"accessUrls\":[", -1);
+    json_close(&j);
+    json_open_array(&j, "accessUrls");
     db_prepare(&q, "SELECT substr(name,9) FROM config"
                    " WHERE name GLOB 'baseurl:*' ORDER BY mtime DESC");
     while( db_step(&q)==SQLITE_ROW ){
-      blob_appendf(&out, "%s%!j", n++ ? "," : "", db_column_text(&q, 0));
+      json_add_str(&j, 0, db_column_text(&q, 0));
     }
     db_finalize(&q);
-    blob_append_char(&out, ']');
+    json_close(&j);
   }
-  info_json_member(&out, "fossilVersion", RELEASE_VERSION);
-  info_json_member(&out, "fossilCheckin", MANIFEST_UUID);
-  fossil_print("%b}\n", &out);
-  blob_reset(&out);
+  json_add_str(&j, "fossilVersion", RELEASE_VERSION);
+  json_add_str(&j, "fossilCheckin", MANIFEST_UUID);
+  json_close(&j);
+  json_print(&j, 0);
 }
 
 /*
@@ -369,11 +350,10 @@ void info_cmd(void){
       fossil_fatal("no such object: %s", g.argv[2]);
     }
     if( bJson ){
-      Blob out;
-      blob_init(&out, 0, 0);
-      timeline_entry_json(&out, rid, verboseFlag);
-      fossil_print("%b\n", &out);
-      blob_reset(&out);
+      Json j;
+      json_init(&j);
+      timeline_entry_json(&j, 0, rid, verboseFlag);
+      json_print(&j, 0);
     }else{
       show_common_info(rid, "hash:", 1, 1);
     }

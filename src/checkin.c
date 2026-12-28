@@ -30,7 +30,6 @@ enum {
   CB_EDITED , CB_UPDATED , CB_CHANGED, CB_MISSING  , CB_ADDED, CB_DELETED,
   CB_RENAMED, CB_CONFLICT, CB_META   , CB_UNCHANGED, CB_EXTRA, CB_MERGE  ,
   CB_RELPATH, CB_CLASSIFY, CB_MTIME  , CB_SIZE     , CB_FATAL, CB_COMMENT,
-  CB_JSON,
 
   /* Bitmask values. */
   C_EDITED    = 1 << CB_EDITED,     /* Edited, merged, and conflicted files. */
@@ -57,7 +56,6 @@ enum {
   C_SIZE      = 1 << CB_SIZE,       /* Show file size in bytes. */
   C_FATAL     = 1 << CB_FATAL,      /* Fail on MISSING/NOT_A_FILE. */
   C_COMMENT   = 1 << CB_COMMENT,    /* Precede each line with "# ". */
-  C_JSON      = 1 << CB_JSON,       /* Output members of a JSON object. */
 };
 
 /*
@@ -117,14 +115,15 @@ static void locate_unmanaged_files(
 /*
 ** Generate text describing all changes.
 **
-** If flags contains C_JSON, the output is the "changes" and "merges" members
-** of a JSON object, without the enclosing braces, and the flags that select
-** optional columns are ignored.
+** If pJson is not 0, the output goes to the JSON object that is open in it, as
+** its members "changes" and "merges", instead of to report.  Then the flags
+** that select optional columns are ignored.
 **
 ** We assume that vfile_check_signature has been run.
 */
 static void status_report(
   Blob *report,          /* Append the status report here */
+  Json *pJson,           /* Or add it here, if this is not 0 */
   unsigned flags         /* Filter and other configuration flags */
 ){
   Stmt q;
@@ -133,11 +132,10 @@ static void status_report(
   Blob sql = BLOB_INITIALIZER, where = BLOB_INITIALIZER;
   const char *zName;
   int i;
-  int nJson = 0;          /* Number of JSON array elements output */
 
-  if( flags & C_JSON ){
+  if( pJson ){
     flags &= ~(C_MTIME|C_SIZE|C_COMMENT|C_CLASSIFY);
-    blob_append(report, "\"changes\":[", -1);
+    json_open_array(pJson, "changes");
   }
 
   /* Skip the file report if no files are requested at all. */
@@ -328,13 +326,12 @@ static void status_report(
           }
         }
       }
-      if( flags & C_JSON ){
-        blob_appendf(report, "%s\n{\"change\":%!j,\"name\":%!j",
-                     nJson++ ? "," : "", zClass, zPathname);
-        if( zOrigName ){
-          blob_appendf(report, ",\"oldName\":%!j", zOrigName);
-        }
-        blob_append_char(report, '}');
+      if( pJson ){
+        json_open_object(pJson, 0);
+        json_add_str(pJson, "change", zClass);
+        json_add_str(pJson, "name", zPathname);
+        json_add_str(pJson, "oldName", zOrigName);
+        json_close(pJson);
       }else{
         if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
           blob_appendf(report, "%s  ->  ", zOrigName);
@@ -350,9 +347,9 @@ static void status_report(
 
   /* If C_MERGE, put merge contributors at the end of the report. */
 skipFiles:
-  if( flags & C_JSON ){
-    blob_append(report, "],\n\"merges\":[", -1);
-    nJson = 0;
+  if( pJson ){
+    json_close(pJson);
+    json_open_array(pJson, "merges");
   }
   if( flags & C_MERGE ){
     db_prepare(&q, "SELECT mhash, id FROM vmerge WHERE id<=0" );
@@ -360,7 +357,7 @@ skipFiles:
       if( flags & C_COMMENT ){
         blob_append(report, "# ", 2);
       }
-      if( flags & (C_CLASSIFY|C_JSON) ){
+      if( pJson || (flags & C_CLASSIFY) ){
         const char *zClass;
         switch( db_column_int(&q, 1) ){
           case -1: zClass = "CHERRYPICK" ; break;
@@ -368,9 +365,11 @@ skipFiles:
           case -4: zClass = "INTEGRATE"  ; break;
           default: zClass = "MERGED_WITH"; break;
         }
-        if( flags & C_JSON ){
-          blob_appendf(report, "%s\n{\"type\":%!j,\"hash\":%!j}",
-                       nJson++ ? "," : "", zClass, db_column_text(&q, 0));
+        if( pJson ){
+          json_open_object(pJson, 0);
+          json_add_str(pJson, "type", zClass);
+          json_add_str(pJson, "hash", db_column_text(&q, 0));
+          json_close(pJson);
           continue;
         }
         blob_appendf(report, "%-10s ", zClass);
@@ -380,7 +379,7 @@ skipFiles:
     }
     db_finalize(&q);
   }
-  if( flags & C_JSON ) blob_append_char(report, ']');
+  if( pJson ) json_close(pJson);
   if( nErr ){
     fossil_fatal("aborting due to prior errors");
   }
@@ -639,17 +638,16 @@ void status_cmd(void){
   }
 
   if( bJson ){
-    blob_init(&report, 0, 0);
-    blob_append_char(&report, '{');
+    Json j;
+    json_init_lines(&j);
+    json_open_object(&j, 0);
     if( command==STATUS ){
-      status_json_header(&report, vid);
+      status_json_header(&j, vid);
       db_record_repository_filename(0);
-      blob_append(&report, ",\n", 2);
     }
-    status_report(&report, flags | C_JSON);
-    blob_append(&report, "}\n", 2);
-    blob_write_to_file(&report, "-");
-    blob_reset(&report);
+    status_report(0, &j, flags);
+    json_close(&j);
+    json_print(&j, 0);
     return;
   }
 
@@ -668,7 +666,7 @@ void status_cmd(void){
 
   /* Find and print all requested changes. */
   blob_zero(&report);
-  status_report(&report, flags);
+  status_report(&report, 0, flags);
   if( blob_size(&report) ){
     if( showHdr ){
       fossil_print(
@@ -1163,7 +1161,7 @@ void extras_cmd(void){
   glob_free(pIgnore);
 
   blob_zero(&report);
-  status_report(&report, flags);
+  status_report(&report, 0, flags);
   if( blob_size(&report) ){
     if( showHdr ){
       fossil_print("Extras for %s at %s:\n", db_get("project-name","<unnamed>"),
@@ -1673,7 +1671,7 @@ static void prepare_commit_comment(
       blob_appendf(&prompt, "\n#\n");
     }
   }
-  status_report(&prompt, C_DEFAULT | C_FATAL | C_COMMENT);
+  status_report(&prompt, 0, C_DEFAULT | C_FATAL | C_COMMENT);
   if( g.markPrivate ){
     blob_append(&prompt,
       "# PRIVATE BRANCH: This check-in will be private and will not sync to\n"
@@ -1783,7 +1781,7 @@ static char *prepare_commit_description_file(
     }
     blob_appendf(pDesc, "\n");
   }
-  status_report(pDesc, C_DEFAULT | C_FATAL);
+  status_report(pDesc, 0, C_DEFAULT | C_FATAL);
   if( g.markPrivate ){
     blob_append(pDesc, "private-branch\n", -1);
   }

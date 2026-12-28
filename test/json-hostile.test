@@ -146,6 +146,17 @@ set hostileRequests {
   status          0 {status}
 }
 
+# Commands with an option --json, and whether each reports the text.
+set hostileCommands {
+  info            1 {info}
+  info-checkin    1 {info trunk --verbose}
+  timeline        1 {timeline --verbose --limit 0}
+  status          1 {status --abs-paths}
+  changes         1 {changes --abs-paths}
+  forum-list      1 {forum list}
+  forum-show      1 {forum show POST}
+}
+
 fossil sql "SELECT 'fid=' || uuid FROM blob JOIN mlink ON rid=fid\
     JOIN filename USING(fnid) WHERE name='dir/file.txt'"
 regexp {fid=([0-9a-f]+)} $RESULT -> hostileFile
@@ -157,12 +168,19 @@ foreach {kind texts} $hostileText {
   lassign $texts bytes want
   set hex [string toupper [binary encode hex $bytes]]
   set sql "CAST(x'$hex' AS TEXT)"
+  write_file post.txt $bytes
+  fossil forum new --title Title --content post.txt
+  fossil sql "SELECT 'post=' || uuid FROM blob
+      WHERE rid=(SELECT max(fpid) FROM forumpost)"
+  regexp {post=([0-9a-f]+)} $RESULT -> post
   write_file hostile.sql "
     UPDATE event SET ecomment=$sql, euser=$sql, brief=$sql;
     UPDATE filename SET name=$sql WHERE name NOT LIKE 'dir/%';
     UPDATE tag SET tagname='sym-'||$sql WHERE tagid=$hostileTag;
     UPDATE tagxref SET value=$sql
       WHERE tagid=$hostileTag OR (tagid=8 AND value<>'trunk');
+    UPDATE event SET ecomment='Post: '||$sql WHERE type='f';
+    UPDATE vfile SET pathname=$sql WHERE pathname NOT LIKE 'dir/%';
     UPDATE ticket SET title=$sql;
     UPDATE reportfmt SET owner=$sql, title=$sql, cols=$sql WHERE rn=50;
     UPDATE user SET info=$sql WHERE login='Member';
@@ -192,6 +210,18 @@ foreach {kind texts} $hostileText {
       set wanted [lindex [split $want /] 0]
     }
     json_hostile_check $kind-$name $RESULT $wanted $bug
+  }
+
+  # The same for the commands with --json.
+  foreach {name reports request} $hostileCommands {
+    fossil_raw {*}[string map [list POST $post] $request] --json
+    set wanted $want
+    if {$name eq "forum-show"} {
+      set wanted [string map {\r \n} $want]    ;# It has LF line endings
+    }
+    json_hostile_check $kind-command-$name $RESULT $wanted \
+        [expr {$kind eq "notutf8" && [string match forum-* $name]
+               ? "knownBug" : ""}]
   }
 
   # What a client writes, it reads back.
