@@ -73,7 +73,7 @@ void json_page_finfo(Json *pPay){
 /*6*/   " (SELECT uuid FROM blob WHERE rid=mlink.pid),"  /* Parent file uuid */
 /*7*/   "   event.bgcolor,"
 /*8*/   " b.size,"
-/*9*/   " (mlink.pid==0) AS isNew,"
+/*9*/   " (mlink.pid<=0) AS isNew,"
 /*10*/  " (mlink.fid==0) AS isDel"
         "  FROM mlink, blob b, event, blob ci, filename"
         " WHERE filename.name=%Q"

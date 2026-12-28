@@ -97,6 +97,8 @@
        Also:<ol type="a">
       <li> /json/report/get gives the time of every report.  It was null for
            reports made or edited in the UI.
+      <li> /json/finfo and /json/artifact say that a file which a merge added
+           is "added", as /json/timeline does, not "modified".
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only

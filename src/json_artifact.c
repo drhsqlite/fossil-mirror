@@ -219,7 +219,8 @@ static int json_artifact_wiki(Json *pPay, Json *pArtifact, int rid){
 ** function returns a static string from the set (added, removed,
 ** modified), depending on the combination of the two args.
 **
-** Reminder to self: (mlink.pid==0) AS isNew, (mlink.fid==0) AS isDel
+** Reminder to self: (mlink.pid<=0) AS isNew, (mlink.fid==0) AS isDel.
+** mlink.pid is -1 for a file that a merge added.
 */
 char const * json_artifact_status_to_string( char isNew, char isDel ){
   return isNew
@@ -296,7 +297,7 @@ static int json_artifact_file(Json *pPay, Json *pArtifact, int rid){
       "  coalesce((SELECT value FROM tagxref"
                       "  WHERE tagid=%d AND tagtype>0 AND "
                       " rid=mlink.mid),'trunk') as branch,"
-      "  (mlink.pid==0) AS isNew,"
+      "  (mlink.pid<=0) AS isNew,"
       "  (mlink.fid==0) AS isDel"
       "  FROM mlink, filename, event, blob a, blob b"
       " WHERE filename.fnid=mlink.fnid"

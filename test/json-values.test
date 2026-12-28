@@ -81,5 +81,22 @@ test_eq json-values-report-julian \
     {Julian 1700000000}
 
 ###############################################################################
+# A file that a merge adds is "added", as in the timeline.
+
+test_eq json-values-merge-timeline [lmap row \
+    [dict get [json_payload timeline checkin --files --limit 1] timeline] \
+    {json_pick [lindex [dict get $row files] 0] name state}] \
+    {{side.txt added}}
+set jsonFinfo [dict get [json_payload finfo side.txt] checkins]
+test_eq json-values-merge-finfo \
+    [lmap row $jsonFinfo {json_pick $row comment state}] \
+    {{merged added} {side added}}
+set jsonSide [dict get [lindex $jsonFinfo 0] uuid]
+test_eq json-values-merge-artifact [lmap row \
+    [dict get [json_payload artifact $jsonSide] checkins] \
+    {json_pick $row comment state}] \
+    {{side added} {merged added}}
+
+###############################################################################
 
 test_cleanup
