@@ -181,11 +181,12 @@ means every run, and `ci` means `ci` and `stress`.
 | Wiki, attachments and unversioned files | `wiki`, `unversioned` | `smoke` |
 | TH1 scripting | `th1`, `th1-docs`, `th1-hooks`, `th1-repo`, `th1-taint`, `th1-tcl` | `smoke` |
 | Fossil's own TH1 commands and the template renderer | `th1main` | `smoke` for the first sections, and the rest at `stress` |
-| JSON API | `json` | `smoke` |
+| JSON API: requests, and which keys and types each reply has, compared with `json-shape.txt` | `json`, `json-shape` | `smoke` |
+| JSON API with difficult input: control characters, markup, emoji and invalid UTF-8 in everything it reports, and malformed requests | `json-hostile` | `smoke` |
 | The JSON parser that the tests use, `altjson.tcl`, against the documents of [JSONTestSuite](https://github.com/nst/JSONTestSuite) in `corpus/json.pack` | `altjson` | `smoke` |
 | Parsing and file utilities | `cmdline`, `contains-selector`, `file1`, `glob`, `reserved-names`, `utf` | `smoke` |
 
-## Fuzz inputs and run-time checking
+## Fuzz inputs
 
 `corpus/corpus.pack` has the inputs that `fuzz.test` gives to
 `fossil test-fuzz`, and the inputs of `scenario.test`. They are packed in
@@ -203,6 +204,17 @@ comment lines at the top of a pack that exists.
 
 `corpus/json.pack` is in the same format, but its inputs come from another
 project, JSONTestSuite, and its license is at the top of the pack.
+
+## Changing the JSON API
+
+`json-shape.txt` lists every key that each reply of the JSON API has, and the type of its value. Programs that use the API depend on these, so a failure in `json-shape` means that a change can break them. After a change that is meant to do so, make a new list and review how it differs from the old one:
+
+```sh
+JSON_SHAPE_RECORD=new.txt tclsh tester.tcl FOSSIL json-shape
+diff json-shape.txt new.txt
+```
+
+## Run-time checking
 
 A build with ASan and UBSan reports memory errors and undefined behavior that a normal build does not detect. `tools/testbuild.sh asan DIR` makes such a build in `DIR`, and `make test` there runs the whole suite against it. `tools/testbuild.sh cov DIR` makes a build that records coverage, and `tools/testbuild.sh report DIR` then prints the branch coverage of each source file.
 

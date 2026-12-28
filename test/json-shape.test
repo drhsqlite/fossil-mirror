@@ -1,0 +1,470 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# The shape of every reply of the JSON API: which keys it has, and the
+# type of each value.  json-shape.txt has the shapes that clients rely on.
+# This file makes a repository with something in it for every request to
+# report, sends each request, and compares the shape of the reply.
+#
+# json-shape.txt has a line "== NAME" for each request, and then a line for
+# each path in the reply:
+#
+#     payload.timeline[].uuid string
+#     payload.timeline[].parents? array
+#
+# "[]" is any element of an array, and "*" is any key of an object whose
+# keys are data, such as the names of settings.  "?" follows a key that
+# only some of the objects at that path have.  A value that can have more
+# than one type has them all, with "|" between.  The type "integer" is a
+# number without a fraction or an exponent, and "real" is one with either.
+#
+# After a deliberate change to the API, write a new json-shape.txt with
+#
+#     JSON_SHAPE_RECORD=FILE tclsh tester.tcl FOSSIL json-shape
+#
+# and check that it differs from the old one only as intended.
+#
+
+require_no_open_checkout
+
+set ::env(FOSSIL_USER) shaper
+test_setup
+
+###############################################################################
+# Shapes
+
+# Adds the value DATA, as json_decode gives it, to the shape in the array
+# SHAPE of the caller.  PATH is where the value is.  Each path in MAPS is an
+# object whose keys are data, or a value to look no further into if "!" is
+# before the path.
+#
+proc json_shape_add {shapeVar data path maps} {
+  upvar 1 $shapeVar shape
+  lassign $data type value
+  switch $type {
+    literal {set type [expr {$value eq "null" ? "null" : "boolean"}]}
+    number  {set type [expr {[regexp {[.eE]} $value] ? "real" : "integer"}]}
+  }
+  dict set shape(types) $path $type 1
+  if {"!$path" in $maps} return
+  if {$type eq "array"} {
+    foreach element $value {json_shape_add shape $element $path\[\] $maps}
+  } elseif {$type eq "object"} {
+    dict incr shape(objects) $path
+    set isMap [expr {$path in $maps}]
+    set seen {}
+    foreach {key element} $value {
+      if {$key in $seen} {dict set shape(types) $path repeated-key 1}
+      lappend seen $key
+      set below [expr {$path eq "" ? "" : "$path."}]
+      if {$isMap} {
+        append below *
+      } else {
+        append below $key
+        dict incr shape(keys) $below
+        dict set shape(parent) $below $path
+      }
+      json_shape_add shape $element $below $maps
+    }
+  }
+}
+
+# The shape of the JSON document BYTES, as a list of lines, or a line that
+# says what is wrong with it.
+#
+proc json_shape {bytes maps} {
+  if {[catch {json_decode $bytes} data]} {return [list "invalid: $data"]}
+  array set shape {types {} objects {} keys {} parent {}}
+  json_shape_add shape $data "" $maps
+  set lines {}
+  foreach path [lsort [dict keys $shape(types)]] {
+    set optional ""
+    if {[dict exists $shape(keys) $path]} {
+      set parent [dict get $shape(parent) $path]
+      if {[dict get $shape(keys) $path] < [dict get $shape(objects) $parent]} {
+        set optional ?
+      }
+    }
+    set types [join [lsort [dict keys [dict get $shape(types) $path]]] |]
+    if {$path ne ""} {lappend lines "$path$optional $types"}
+  }
+  return $lines
+}
+
+# Read json-shape.txt.
+set shapeWant [dict create]
+set shapeName ""
+foreach line [split [read_file [file join $testfiledir json-shape.txt]] \n] {
+  if {[regexp {^== (\S+)$} $line -> shapeName]} {
+    dict set shapeWant $shapeName {}
+  } elseif {$line ne "" && [string index $line 0] ne "#"} {
+    dict lappend shapeWant $shapeName $line
+  }
+}
+set shapeGot [dict create]
+
+# Compares the shape of the JSON document BYTES with the one recorded for
+# NAME.  The report has only the lines that differ.
+#
+proc json_shape_check {name bytes {maps {}}} {
+  global shapeWant shapeGot
+  if {[dict exists $shapeGot $name]} {error "two requests are named $name"}
+  set got [json_shape $bytes $maps]
+  dict set shapeGot $name $got
+  if {![dict exists $shapeWant $name]} {
+    test_eq json-shape-$name "a shape" "no shape in json-shape.txt"
+    return
+  }
+  set want [dict get $shapeWant $name]
+  test_eq json-shape-$name \
+      [lmap line $got {expr {$line in $want ? [continue] : $line}}] \
+      [lmap line $want {expr {$line in $got ? [continue] : $line}}]
+}
+
+# Runs "fossil json" with ARGS.  JSON holds the reply.
+#
+proc json_shape_cli {name maps args} {
+  fossil_raw json {*}$args
+  set ::JSON $::RESULT
+  json_shape_check $name $::RESULT $maps
+}
+
+# Sends a request for PATH to a server that trusts it as local, or with
+# the headers HEADERS to one that does not.  Posts BODY if there is one.
+# JSON holds the content of the reply.  Without the Referer header, Fossil
+# does not let a request write to the repository.
+#
+proc json_shape_http {name maps path {body ""} {headers --localauth}} {
+  set args {}
+  if {$headers eq "--localauth"} {
+    set args --localauth
+    set headers {}
+  }
+  lappend headers "Referer: http://x/"
+  if {$body eq ""} {
+    set request [request_get $path $headers]
+  } else {
+    set request [request_post $path $body $headers application/json]
+  }
+  set ::JSON [reply_body [fossil_http .rep.fossil $request \
+                              --ipaddr 127.0.0.1 {*}$args]]
+  json_shape_check $name $::JSON $maps
+}
+
+# The value at the path KEYS in the last reply.
+#
+proc json_shape_get {args} {
+  return [dict get [json::values [json_decode $::JSON]] {*}$args]
+}
+
+###############################################################################
+# A repository with something for every request to report
+
+proc json_shape_commit {message args} {
+  fossil commit --no-warnings --allow-empty -m $message {*}$args
+}
+file mkdir dir .fossil-settings
+write_file a.txt "one\ntwo\nthree\n"
+write_file dir/b.txt "b\n"
+write_file dir/keep.txt "keep\n"
+write_file "sp ace.txt" "space\n"
+write_file bin.dat "\x00\x01\x02\xff"
+write_file .fossil-settings/ignore-glob "*.o\n"
+fossil add a.txt dir "sp ace.txt" bin.dat .fossil-settings/ignore-glob
+json_shape_commit first
+write_file a.txt "one\n2\nthree\n"
+write_file c.txt "c\n"
+fossil add c.txt
+fossil rm --hard dir/b.txt
+json_shape_commit second --tag v1
+fossil info
+regexp {checkout: +([0-9a-f]+)} $RESULT -> shapeSecond
+
+# A branch that adds a file, merged.
+write_file side.txt "side\n"
+fossil add side.txt
+json_shape_commit side --branch side --bgcolor "#ddeeff"
+fossil update trunk
+write_file a.txt "one\n2\n3\n"
+json_shape_commit third
+fossil merge side
+json_shape_commit merged
+fossil mv --hard c.txt moved.txt
+json_shape_commit renamed
+
+# A check-in with a new comment, user and date.
+fossil amend $shapeSecond -m "second, amended" --author someone \
+    --date "2020-01-02 03:04:05"
+fossil tag add withvalue $shapeSecond "a value"
+fossil tag add --raw rawtag $shapeSecond
+
+write_file page.wiki "First <b>version</b>"
+fossil wiki create Page page.wiki
+fossil json wiki get Page
+set shapeWiki1 [dict get [json::values [json_decode $RESULT]] payload uuid]
+write_file page.wiki "Second version\nof the page"
+fossil wiki commit Page page.wiki
+write_file page.md "A *Markdown* page"
+fossil wiki create Mark page.md --mimetype markdown
+fossil wiki create Note page.wiki --technote now
+fossil ticket add title "A ticket" status Open private_contact a@b.c
+regexp {([0-9a-f]{40})} $RESULT -> shapeTicket
+fossil ticket set $shapeTicket status Closed icomment "Done"
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode) VALUES
+    (50,'shaper','Mixed',strftime('%s','now'),'#fff X','SELECT title,
+      1 AS i, 1.5 AS r, NULL AS n, x''41'' AS b FROM ticket'),
+    (51,'shaper','None',strftime('%s','now'),NULL,'SELECT 1 AS one WHERE 0');
+}
+fossil user new Member "A member" memberpw
+fossil user capabilities Member v
+fossil sql {
+  INSERT INTO config(name,value,mtime) VALUES
+    ('css','body{}',0), ('skin:Saved','x',0), ('logo-image','x',0);
+}
+fossil settings max-upload 12345
+fossil settings case-sensitive off
+
+###############################################################################
+# Requests that only read
+
+json_shape_cli none {}
+json_shape_cli unknown {} nosuchcommand
+json_shape_cli unknown-sub {} wiki nosuchcommand
+json_shape_cli sub-missing {} wiki
+json_shape_cli version {} version
+json_shape_cli HAI {} HAI
+json_shape_cli resultCodes {} resultCodes
+json_shape_cli stat {} stat
+json_shape_cli stat-full {} stat --full
+json_shape_cli whoami {} whoami
+json_shape_cli cap {} cap
+json_shape_cli g {payload.json.param !payload.json.gc} g
+json_shape_cli anonymousPassword {} anonymousPassword
+json_shape_cli warning {} finfo a.txt --limit 1
+
+json_shape_cli artifact-checkin {} artifact tip
+json_shape_cli artifact-checkin-amended {} artifact $shapeSecond
+json_shape_cli artifact-checkin-merge {} artifact prev
+json_shape_cli artifact-wiki {} artifact $shapeWiki1
+json_shape_cli artifact-wiki-content {} artifact $shapeWiki1 --format raw
+fossil json wiki get Mark
+json_shape_cli artifact-wiki-single {} artifact \
+    [dict get [json::values [json_decode $RESULT]] payload uuid] --format raw
+json_shape_cli artifact-ticket {} artifact $shapeTicket
+fossil sql "SELECT 'change=' || uuid FROM blob JOIN tagxref USING(rid)\
+    JOIN tag USING(tagid) WHERE tagname GLOB 'tkt-*' LIMIT 1"
+regexp {change=([0-9a-f]+)} $RESULT -> shapeTicketChange
+json_shape_cli artifact-ticket-change {} artifact $shapeTicketChange
+json_shape_cli artifact-missing {} artifact 0123456789abcdef
+json_shape_cli artifact-noname {} artifact
+foreach {name file format} {
+  file moved.txt none
+  raw a.txt raw
+  html a.txt html
+  binary bin.dat raw
+  merged side.txt raw
+} {
+  fossil sql "SELECT 'fid=' || uuid FROM blob JOIN mlink ON rid=fid\
+      JOIN filename USING(fnid) WHERE name='$file' ORDER BY mid DESC LIMIT 1"
+  regexp {fid=([0-9a-f]+)} $RESULT -> shapeFile
+  json_shape_cli artifact-file-$name {} artifact $shapeFile --format $format
+}
+
+json_shape_cli branch-list {} branch list
+json_shape_cli branch-list-all {} branch list --range all
+json_shape_cli branch-list-closed {} branch list --range closed
+json_shape_cli config-skin payload config get skin
+json_shape_cli config-all payload config get all
+json_shape_cli config-ticket payload config get ticket project
+json_shape_cli config-skin-backup payload config get skin-backup
+json_shape_cli config-unknown {} config get nosucharea
+json_shape_cli config-save {} config save
+json_shape_cli diff {} diff $shapeSecond tip
+json_shape_cli diff-options {} diff prev tip --context 1 --html --sbs
+json_shape_cli diff-unresolved {} diff nosuchversion tip
+json_shape_cli dir {} dir
+json_shape_cli dir-sub {} dir dir
+json_shape_cli dir-checkin {} dir --checkin tip
+json_shape_cli dir-checkin-sub {} dir dir --checkin tip
+json_shape_cli dir-empty {} dir nosuchdirectory
+json_shape_cli finfo {} finfo a.txt
+json_shape_cli finfo-merged {} finfo side.txt
+json_shape_cli finfo-deleted {} finfo dir/b.txt
+json_shape_cli finfo-renamed {} finfo moved.txt
+json_shape_cli finfo-checkin {} finfo a.txt --checkin $shapeSecond
+json_shape_cli finfo-missing {} finfo nosuchfile
+json_shape_cli query {} query \
+    "SELECT 1 AS i, 1.5 AS r, 'x' AS t, NULL AS n, x'4142' AS b"
+json_shape_cli query-array {} query \
+    "SELECT 1 AS i, 1.5 AS r, 'x' AS t, NULL AS n, x'4142' AS b" --format a
+json_shape_cli query-empty {} query "SELECT 1 AS i WHERE 0"
+json_shape_cli query-types {} query \
+    "SELECT 1 AS v UNION ALL SELECT 'x' UNION ALL SELECT NULL"
+json_shape_cli query-no-columns {} query "CREATE TEMP TABLE shape(x)"
+json_shape_cli report-list {} report list
+json_shape_cli report-get {} report get 50
+json_shape_cli report-get-missing {} report get 999
+json_shape_cli report-run {} report run 50
+json_shape_cli report-run-array {} report run -r 50 --format a --limit 1
+json_shape_cli report-run-empty {} report run 51
+json_shape_cli report-create {} report create
+json_shape_cli report-save {} report save
+json_shape_cli settings-get payload settings get
+json_shape_cli settings-get-version payload settings get --version tip
+json_shape_cli tag-list {} tag list
+json_shape_cli tag-list-raw {} tag list --raw --includeTickets
+json_shape_cli tag-list-checkin payload.tags tag list $shapeSecond
+json_shape_cli tag-list-checkin-raw payload.tags tag list $shapeSecond --raw
+json_shape_cli tag-find {} tag find trunk
+json_shape_cli tag-find-limit {} tag find trunk --limit 1 --type checkin
+json_shape_cli tag-find-raw {} tag find rawtag --raw
+json_shape_cli tag-find-missing {} tag find nosuchtag
+json_shape_cli timeline-branch {} timeline branch
+json_shape_cli timeline-checkin {} timeline checkin
+json_shape_cli timeline-checkin-files {} timeline checkin --files --limit 0
+json_shape_cli timeline-checkin-branch {} timeline checkin --branch side
+json_shape_cli timeline-checkin-tag {} timeline checkin --tag v1
+json_shape_cli timeline-checkin-badtag {} timeline checkin --tag nosuchtag
+json_shape_cli timeline-checkin-after {} timeline checkin --after 2100-01-01
+json_shape_cli timeline-technote {} timeline technote
+json_shape_cli timeline-event {} timeline event
+json_shape_cli timeline-ticket {} timeline ticket
+json_shape_cli timeline-wiki {} timeline wiki
+json_shape_cli user-list {} user list
+json_shape_cli user-get {} user get Member
+json_shape_cli user-get-missing {} user get nosuchuser
+json_shape_cli wiki-list {} wiki list
+json_shape_cli wiki-list-verbose {} wiki list --verbose
+json_shape_cli wiki-list-glob {} wiki list --glob M*
+json_shape_cli wiki-list-none {} wiki list --glob nosuchpage*
+json_shape_cli wiki-get {} wiki get Page
+json_shape_cli wiki-get-html {} wiki get Mark --format html
+json_shape_cli wiki-get-none {} wiki get Page --format none
+json_shape_cli wiki-get-missing {} wiki get nosuchpage
+json_shape_cli wiki-timeline {} wiki timeline
+fossil json wiki get Page
+json_shape_cli wiki-diff {} wiki diff $shapeWiki1 \
+    [dict get [json::values [json_decode $RESULT]] payload uuid]
+
+# A working directory with a file in each state.
+json_shape_cli status-clean {} status
+write_file a.txt "edited\n"
+write_file new.txt "new\n"
+fossil add new.txt
+fossil rm --soft bin.dat
+fossil mv --hard moved.txt again.txt
+file delete side.txt
+json_shape_cli status {} status
+
+###############################################################################
+# Requests over HTTP: parameters in the query and in a payload, and what a
+# server says about the user
+
+json_shape_http http-none {} /json
+json_shape_http http-version {} /json/version
+json_shape_http http-timeline {} /json/timeline/checkin?limit=2&files=1
+json_shape_http http-requestId {} /json/version?requestId=abc
+json_shape_http http-requestId-integer {} /json/version \
+    {{"requestId":17}}
+json_shape_http http-requestId-object {} /json/version \
+    {{"requestId":{"a":[1,2.5,null,true]}}}
+json_shape_http http-command {} /json \
+    {{"command":"wiki/get","payload":{"name":"Page"}}}
+json_shape_http http-not-json {} /json/version {{"a":}}
+json_shape_http http-not-object {} /json/version {[1,2]}
+json_shape_http http-g {payload.json.param !payload.json.gc} /json/g
+json_shape_http http-g-post {payload.json.param !payload.json.gc} /json/g \
+    {{"payload":{"a":1}}}
+json_shape_http http-debug {g.json.param !g.json.gc} \
+    /json/version?debugFossilG=1
+json_shape_http http-cap-local {} /json/cap
+json_shape_http http-cap-nobody {} /json/cap "" {}
+json_shape_http http-whoami-nobody {} /json/whoami "" {}
+json_shape_http http-denied {} /json/user/list "" {}
+json_shape_http http-login-nopw {} /json/login \
+    {{"payload":{"name":"Member"}}} {}
+json_shape_http http-login-wrong {} /json/login \
+    {{"payload":{"name":"Member","password":"wrong"}}} {}
+json_shape_http http-login {} /json/login \
+    {{"payload":{"name":"Member","password":"memberpw"}}} {}
+set shapeCookie [json_shape_get payload loginCookieName]=[string map {/ %2F} \
+    [json_shape_get payload authToken]]
+set shapeCookie [list "Cookie: $shapeCookie"]
+json_shape_http http-whoami {} /json/whoami "" $shapeCookie
+json_shape_http http-cap {} /json/cap "" $shapeCookie
+json_shape_http http-user-list {} /json/user/list "" $shapeCookie
+json_shape_http http-logout {} /json/logout "" $shapeCookie
+json_shape_http http-logout-nobody {} /json/logout "" {}
+json_shape_http http-anonymousPassword {} /json/anonymousPassword "" {}
+json_shape_http http-login-anonymous {} /json/login \
+    [subst {{"payload":{"name":"anonymous",
+      "anonymousSeed":[json_shape_get payload seed],
+      "password":"[json_shape_get payload password]"}}}] {}
+
+###############################################################################
+# Requests that write
+
+json_shape_cli branch-create {} branch create made --basis trunk
+json_shape_cli branch-create-options {} branch create made2 --basis trunk \
+    --bgcolor "#112233" --private
+json_shape_cli branch-create-exists {} branch create made
+json_shape_cli tag-add {} tag add newtag trunk
+json_shape_cli tag-add-value {} tag add newtag2 trunk value --propagate
+json_shape_cli tag-cancel {} tag cancel newtag trunk
+json_shape_http wiki-create {} /json/wiki/create \
+    {{"payload":{"name":"Made","content":"text"}}}
+json_shape_http wiki-create-exists {} /json/wiki/create \
+    {{"payload":{"name":"Made","content":"text"}}}
+json_shape_http wiki-save {} /json/wiki/save \
+    {{"payload":{"name":"Made","content":"text 2"}}}
+json_shape_http wiki-save-missing {} /json/wiki/save \
+    {{"payload":{"name":"nosuchpage","content":"x"}}}
+json_shape_http wiki-preview {} /json/wiki/preview {{"payload":"some *text*"}}
+json_shape_http wiki-preview-markdown {} /json/wiki/preview \
+    {{"payload":{"body":"some *text*","mimetype":"text/x-markdown"}}}
+json_shape_http settings-set {} /json/settings/set \
+    {{"payload":{"max-upload":99,"autosync":true,"editor":"x","proxy":null}}}
+json_shape_http settings-set-unknown {} /json/settings/set \
+    {{"payload":{"nosuchsetting":1}}}
+json_shape_cli user-save {} user save --uid -1 --name Made --password pw
+json_shape_http user-save-payload {} /json/user/save \
+    {{"payload":{"name":"Made","info":"Info","forceLogout":true}}}
+json_shape_cli user-save-missing {} user save --name nosuchuser --info x
+json_shape_cli rebuild {} rebuild
+
+# Outside a check-out.
+set shapeDir [pwd]
+cd ..
+fossil_raw json status -R [file join $shapeDir .rep.fossil]
+json_shape_check status-no-checkout $RESULT
+fossil_raw json version -R nosuchrepository.fossil
+json_shape_check no-repository $RESULT
+cd $shapeDir
+
+# Every recorded shape must have been compared.
+test_eq json-shape-unused \
+    [lmap n [dict keys $shapeWant] {
+      expr {[dict exists $shapeGot $n] ? [continue] : $n}}] {}
+
+if {[info exists ::env(JSON_SHAPE_RECORD)]} {
+  set text "# The shape of every reply of the JSON API.  See json-shape.test.\n"
+  dict for {name lines} $shapeGot {
+    append text "\n== $name\n"
+    foreach line $lines {append text $line \n}
+  }
+  write_file $::env(JSON_SHAPE_RECORD) $text
+}
+
+unset ::env(FOSSIL_USER)
+test_cleanup

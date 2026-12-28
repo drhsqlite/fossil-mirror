@@ -1,0 +1,375 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# The JSON API with text and requests that are hard to get right.  Whatever
+# a repository holds and whatever a client sends, each reply must be one
+# valid JSON document in valid UTF-8, and it must hold the text unchanged.
+#
+# json-shape.test checks which keys a reply has.  This file checks values.
+#
+# The tests marked knownBug fail because of cson, which writes most control
+# characters as they are.
+#
+
+require_no_open_checkout
+
+set ::env(FOSSIL_USER) hostile
+test_setup
+
+# Every string in the decoded JSON document DATA, keys included.
+#
+proc json_hostile_strings {data} {
+  lassign $data type value
+  switch $type {
+    string {return [list $value]}
+    array {
+      set strings {}
+      foreach element $value {
+        lappend strings {*}[json_hostile_strings $element]
+      }
+      return $strings
+    }
+    object {
+      set strings {}
+      foreach {key element} $value {
+        lappend strings $key {*}[json_hostile_strings $element]
+      }
+      return $strings
+    }
+  }
+  return {}
+}
+
+# Checks that the bytes in REPLY are valid JSON with the string WANT in it.
+#
+proc json_hostile_check {name reply want {constraints ""}} {
+  if {[catch {json_decode $reply} data]} {
+    test_eq json-hostile-$name $data "valid JSON" $constraints
+    return
+  }
+  set strings [json_hostile_strings $data]
+  test_eq json-hostile-$name \
+      [expr {$want in $strings ? $want : $strings}] $want $constraints
+}
+
+# Sends a GET request, or a POST request with the JSON text BODY, and
+# returns the reply.
+#
+proc json_hostile_http {path {body ""} {headers {}}} {
+  lappend headers "Referer: http://x/"
+  if {$body eq ""} {
+    set request [request_get $path $headers]
+  } else {
+    set request [request_post $path $body $headers application/json]
+  }
+  return [fossil_http .rep.fossil $request --localauth --ipaddr 127.0.0.1]
+}
+
+###############################################################################
+# Text of each kind in everything that the API reports.  It is written to
+# the database directly, because an old repository can hold text that
+# Fossil no longer accepts.
+
+file mkdir dir
+write_file dir/file.txt "text\n"
+write_file other.txt "text\n"
+fossil add dir other.txt
+fossil commit -m first --tag plaintag
+write_file other.txt "text 2\n"
+fossil commit -m second
+write_file page.wiki "text"
+fossil wiki create Page page.wiki
+fossil wiki create Note page.wiki --technote now
+fossil ticket add title "A ticket" status Open
+fossil tag add withvalue tip value
+fossil branch new other trunk
+fossil user new Member "A member" memberpw
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode)
+    VALUES (50,'o','t',0,'c','SELECT title FROM ticket');
+  INSERT INTO config(name,value,mtime) VALUES ('logo-image','x',0);
+}
+
+# For each kind of text: the bytes in the repository, and the characters
+# in the reply.  Fossil reads each byte that is not UTF-8 as Latin-1.
+set hostileText [list \
+  quote [list {a"b\c/</script>'&<!--} {a"b\c/</script>'&<!--}] \
+  control [list "a\x01\b\t\n\f\r\x1b\x1f\x7fb" "a\x01\b\t\n\f\r\x1b\x1f\x7fb"] \
+  notutf8 [list "a\xe9b\xffc\xc3(\x89PNG" "a\xe9b\xffc\xc3(\x89PNG"] \
+  unicode [list "\xc3\xa9\xe2\x82\xac\xe2\x80\xa8\xf0\x9f\x98\x80" \
+               [encoding convertfrom utf-8 \
+                    "\xc3\xa9\xe2\x82\xac\xe2\x80\xa8\xf0\x9f\x98\x80"]]]
+
+# Requests, and whether each reports the text.
+set hostileRequests {
+  version         0 {version}
+  stat            1 {stat}
+  artifact        1 {artifact trunk}
+  artifact-file   1 {artifact FILE}
+  artifact-format 1 {artifact FILE --format raw}
+  branch-list     1 {branch list --range all}
+  config          1 {config get all}
+  config-key      1 {config get skin-backup}
+  dir             1 {dir}
+  dir-checkin     0 {dir --checkin tip}
+  finfo           1 {finfo dir/file.txt}
+  query           1 {query {SELECT comment, ecomment FROM event}}
+  query-array     1 {query {SELECT comment, ecomment FROM event} --format a}
+  query-blob      1 {query {SELECT CAST(ecomment AS BLOB) FROM event}}
+  query-column    1 {query QUERY}
+  report-get      1 {report get 50}
+  report-list     1 {report list}
+  report-run      1 {report run 50}
+  settings        1 {settings get}
+  tag-list        1 {tag list}
+  tag-list-raw    1 {tag list --raw}
+  tag-checkin     1 {tag list trunk}
+  tag-find        1 {tag find trunk}
+  timeline-branch 1 {timeline branch}
+  timeline-ci     1 {timeline checkin}
+  timeline-files  1 {timeline checkin --files}
+  timeline-note   1 {timeline technote}
+  timeline-ticket 1 {timeline ticket}
+  timeline-wiki   1 {timeline wiki}
+  user-list       1 {user list}
+  user-get        1 {user get Member}
+  status          0 {status}
+}
+
+fossil sql "SELECT 'fid=' || uuid FROM blob JOIN mlink ON rid=fid\
+    JOIN filename USING(fnid) WHERE name='dir/file.txt'"
+regexp {fid=([0-9a-f]+)} $RESULT -> hostileFile
+
+fossil sql "SELECT 'tag=' || tagid FROM tag WHERE tagname='sym-withvalue'"
+regexp {tag=(\d+)} $RESULT -> hostileTag
+
+foreach {kind texts} $hostileText {
+  lassign $texts bytes want
+  set hex [string toupper [binary encode hex $bytes]]
+  set sql "CAST(x'$hex' AS TEXT)"
+  write_file hostile.sql "
+    UPDATE event SET ecomment=$sql, euser=$sql, brief=$sql;
+    UPDATE filename SET name=$sql WHERE name NOT LIKE 'dir/%';
+    UPDATE tag SET tagname='sym-'||$sql WHERE tagid=$hostileTag;
+    UPDATE tagxref SET value=$sql
+      WHERE tagid=$hostileTag OR (tagid=8 AND value<>'trunk');
+    UPDATE ticket SET title=$sql;
+    UPDATE reportfmt SET owner=$sql, title=$sql, cols=$sql WHERE rn=50;
+    UPDATE user SET info=$sql WHERE login='Member';
+    DELETE FROM config WHERE name GLOB 'skin:*';
+    INSERT OR REPLACE INTO config(name,value,mtime) VALUES
+      ('project-name',$sql,0), ('project-description',$sql,0),
+      ('logo-image',x'$hex',0), ('editor',$sql,0), ('skin:'||$sql,$sql,0);
+  "
+  fossil_raw -input [read_file hostile.sql] sql
+  test json-hostile-$kind-setup {$CODE == 0}
+  set bug [expr {$kind in {control notutf8} ? "knownBug" : ""}]
+  foreach {name reports request} $hostileRequests {
+    set request [string map [list FILE $hostileFile] $request]
+    if {[lindex $request 1] eq "QUERY"} {
+      lset request 1 "SELECT 1 AS \"[string map {\" \"\"} [encoding \
+          convertfrom utf-8 [expr {$kind eq "notutf8" ? "x" : $bytes}]]]\""
+    }
+    fossil_raw json {*}$request
+    set wanted $want
+    if {!$reports || ($kind eq "notutf8" && $name eq "query-column")} {
+      set wanted payload
+    } elseif {$name eq "config-key"} {
+      set wanted skin:$want
+    } elseif {$name eq "tag-list-raw"} {
+      set wanted sym-$want
+    } elseif {$name eq "dir"} {
+      set wanted [lindex [split $want /] 0]
+    }
+    json_hostile_check $kind-$name $RESULT $wanted $bug
+  }
+
+  # What a client writes, it reads back.
+  if {$kind eq "notutf8"} continue
+  set json [string map [list \\ \\\\ \" \\\" \b \\b \f \\f \n \\n \r \\r \
+      \t \\t \x01 \\u0001 \x1b \\u001b \x1f \\u001f] $bytes]
+  json_hostile_http /json/wiki/save \
+      "{\"payload\":{\"name\":\"Page\",\"content\":\"$json\"}}"
+  json_hostile_check $kind-write-wiki \
+      [reply_body [json_hostile_http /json/wiki/get?name=Page]] $want $bug
+  json_hostile_http /json/user/save \
+      "{\"payload\":{\"name\":\"Member\",\"info\":\"$json\"}}"
+  json_hostile_check $kind-write-user \
+      [reply_body [json_hostile_http /json/user/get?name=Member]] $want $bug
+  json_hostile_http /json/settings/set \
+      "{\"payload\":{\"editor\":\"$json\"}}"
+  json_hostile_check $kind-write-setting \
+      [reply_body [json_hostile_http /json/settings/get]] $want $bug
+  json_hostile_check $kind-echo [reply_body [json_hostile_http /json/version \
+      "{\"requestId\":\"$json\"}"]] $want $bug
+  json_hostile_check $kind-command [reply_body [json_hostile_http /json \
+      "{\"command\":\"$json\"}"]] $want $bug
+}
+
+# Text that is not UTF-8 in a request.
+foreach {name reply} [list \
+  body [json_hostile_http /json/version "{\"requestId\":\"a\xe9\"}"] \
+  query [json_hostile_http /json/version?requestId=a%E9] \
+  path [json_hostile_http /json/a%E9] \
+] {
+  test json-hostile-request-notutf8-$name \
+      {![catch {json_decode [reply_body $reply]}]}
+}
+
+###############################################################################
+# JSONTestSuite as requests.  Fossil must refuse each document that is not
+# JSON, or is not an object.  A requestId is any JSON value.  It comes back
+# with the same value, but a number can have another spelling.
+
+# DATA from the JSON decoder, with one spelling for each number.
+#
+proc json_hostile_numbers {data} {
+  lassign $data type value
+  switch $type {
+    number {set value [expr {double($value)}]}
+    array {set value [lmap element $value {json_hostile_numbers $element}]}
+    object {
+      set value [concat {*}[lmap {key element} $value {
+        list $key [json_hostile_numbers $element]
+      }]]
+    }
+  }
+  return [list $type $value]
+}
+
+set hostileSuiteBugs {
+  y_number_0e+1 y_number_0e1 y_number_double_close_to_zero
+  y_object_escaped_null_in_key y_string_escaped_control_character
+  y_string_escaped_noncharacter
+  y_string_nonCharacterInUTF-8_U+FFFF y_string_null_escape
+  y_string_unicode_U+FFFE_nonchar
+}
+
+source [file join $::testfiledir corpus.tcl]
+corpus_unpack [file join $::testfiledir corpus json.pack] [pwd]
+foreach f [lsort [glob [file join jsontestsuite *]]] {
+  set name [file rootname [file tail $f]]
+  set text [read_file $f]
+  if {$text eq ""} continue
+  set reply [reply_body [json_hostile_http /json/version $text]]
+  if {[catch {json::values [json_decode $reply]} values]} {
+    test_eq json-hostile-suite-$name $values "valid JSON"
+    continue
+  }
+  set refused [dict exists $values resultCode]
+  if {$refused} {
+    test_eq json-hostile-suite-code-$name [dict get $values resultCode] \
+        FOSSIL-1101
+  }
+  switch -glob $name {
+    n_* {test json-hostile-suite-$name {$refused}}
+    y_* {
+      set isObject [expr {[lindex [json_decode $text] 0] eq "object"}]
+      test json-hostile-suite-$name {$refused == !$isObject}
+      set bug [expr {$name in $hostileSuiteBugs ? "knownBug" : ""}]
+      write_file request.json "{\"command\":\"version\",\"requestId\":$text}"
+      fossil_raw json --json-input request.json
+      if {[catch {json_decode $RESULT} data]} {
+        test_eq json-hostile-suite-echo-$name $data "valid JSON" $bug
+      } else {
+        set data [lindex $data 1]
+        set got "no requestId"
+        if {[dict exists $data requestId]} {set got [dict get $data requestId]}
+        test_eq json-hostile-suite-echo-$name [json_hostile_numbers $got] \
+            [json_hostile_numbers [json_decode $text]] $bug
+      }
+    }
+    i_* {test json-hostile-suite-$name 1}
+  }
+}
+
+###############################################################################
+# Edges of the envelope.  The first of two equal keys counts.
+
+# The value at KEYS in the reply to a request.
+#
+proc json_hostile_get {reply args} {
+  return [dict get [json::values [json_decode [reply_body $reply]]] {*}$args]
+}
+
+test_eq json-hostile-repeated-key [json_hostile_get [json_hostile_http \
+    /json/version {{"requestId":1,"requestId":2}}] requestId] 1
+test_eq json-hostile-repeated-payload-key [json_hostile_get \
+    [json_hostile_http /json/wiki/get \
+         {{"payload":{"name":"Page","name":"nosuchpage"}}}] payload name] Page
+fossil_raw json query "SELECT 1 AS a, 2 AS b, 3 AS a"
+test_eq json-hostile-repeated-column \
+    [dict get [lindex [json_decode $RESULT] 1] payload] \
+    {object {columns {array {{string a} {string b} {string a}}} rows {array\
+ {{object {a {number 3} b {number 2}}}}}}}
+
+# A payload takes precedence over the query, which takes precedence over
+# the rest of the envelope.
+test_eq json-hostile-precedence-payload [json_hostile_get \
+    [json_hostile_http /json/timeline/checkin?limit=2 \
+         {{"limit":3,"payload":{"limit":1}}}] payload limit] 1
+test_eq json-hostile-precedence-envelope [json_hostile_get \
+    [json_hostile_http /json/timeline/checkin {{"limit":3}}] payload limit] 3
+
+# The spellings of a Boolean value, and of a number.
+foreach {value want} {
+  true 1 false 0 1 1 0 0 2 1 1.5 1 null 0
+  {"true"} 1 {"yes"} 1 {"1"} 1 {"T"} 1 {"0"} 0 {"false"} 0 {"no"} 0 {""} 0
+} {
+  set reply [json_hostile_http /json/wiki/list \
+      "{\"payload\":{\"verbose\":$value}}"]
+  set type [lindex [dict get [lindex [json_decode [reply_body $reply]] 1] \
+      payload] 1 0 0]
+  test_eq json-hostile-boolean-$value [expr {$type eq "object"}] $want
+}
+foreach {value want} {1 1 2.9 2 {"2"} 2 {"2x"} 2 true 1} {
+  test_eq json-hostile-integer-$value [json_hostile_get \
+      [json_hostile_http /json/timeline/checkin \
+           "{\"payload\":{\"limit\":$value}}"] payload limit] $want
+}
+
+# Text of zero characters, and the largest and smallest integers.
+fossil_raw json query "SELECT '' AS e, 9223372036854775807 AS x,\
+    -9223372036854775808 AS n, x'' AS z"
+test_eq json-hostile-query-limits \
+    [lindex [dict get [lindex [json_decode $RESULT] 1] payload] 1 3] \
+    {array {{object {e {string {}} x {number 9223372036854775807}\
+ n {number -9223372036854775808} z {string {}}}}}}
+
+# JSONP, in HTTP and on the command line.
+set reply [json_hostile_http /json/version?jsonp=callback]
+test_match json-hostile-jsonp-type [reply_header $reply Content-Type] \
+    "text/javascript*"
+test json-hostile-jsonp {[regexp {^callback\((\{.*\})\)$} \
+    [reply_body $reply] -> json] && ![catch {json_decode $json}]}
+fossil_raw json version --jsonp callback
+test json-hostile-jsonp-cli {[regexp {^callback\((\{.*\})\)\n$} \
+    $RESULT -> json] && ![catch {json_decode $json}]}
+
+# Without indentation a reply is on one line.  It is indented by default on
+# the command line, and not in HTTP.
+test json-hostile-indent-http {![string match "*\n*" \
+    [reply_body [json_hostile_http /json/version]]]}
+test json-hostile-indent-http-1 {[string match "\{\n*" \
+    [reply_body [json_hostile_http /json/version?indent=1]]]}
+fossil_raw json version
+test json-hostile-indent-cli {[string match "\{\n\t\"*\}\n" $RESULT]}
+fossil_raw json version --indent 0
+test json-hostile-indent-cli-0 {[regexp {^\{[^\n]*\}\n$} $RESULT]}
+
+test_match json-hostile-content-type \
+    [reply_header [json_hostile_http /json/version] Content-Type] \
+    application/json*
+
+unset ::env(FOSSIL_USER)
+test_cleanup
