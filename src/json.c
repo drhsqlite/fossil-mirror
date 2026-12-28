@@ -130,6 +130,7 @@ static const char *const azJsonSql[] = {
 */
 static struct {
   sqlite3 *db;                              /* An empty in-memory database */
+  int bOpening;                             /* True while db is being opened */
   sqlite3_stmt *aStmt[count(azJsonSql)];    /* Prepared azJsonSql[] */
 } jsonDb;
 
@@ -143,6 +144,16 @@ void json_shutdown(void){
   for(i=0; i<count(jsonDb.aStmt); i++) sqlite3_finalize(jsonDb.aStmt[i]);
   sqlite3_close(jsonDb.db);
   memset(&jsonDb, 0, sizeof(jsonDb));
+}
+
+/*
+** Return true if the database connection being opened is the one for the JSON
+** functions.  The "fossil sql" command has SQLite call a function for each
+** new connection, to make it the connection to the repository.  This one
+** must be left alone.
+*/
+int json_is_opening_db(void){
+  return jsonDb.bOpening;
 }
 
 /*
@@ -162,11 +173,13 @@ static NORETURN void json_db_fatal(void){
 static sqlite3_stmt *json_sql(int eSql, const char *zText, int nText){
   sqlite3_stmt *pStmt = jsonDb.aStmt[eSql];
   if( pStmt==0 ){
-    if( jsonDb.db==0
-     && sqlite3_open_v2(":memory:", &jsonDb.db,
-                        SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE, 0)!=SQLITE_OK
-    ){
-      json_db_fatal();
+    if( jsonDb.db==0 ){
+      int rc;
+      jsonDb.bOpening = 1;
+      rc = sqlite3_open_v2(":memory:", &jsonDb.db,
+                           SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE, 0);
+      jsonDb.bOpening = 0;
+      if( rc!=SQLITE_OK ) json_db_fatal();
     }
     if( sqlite3_prepare_v3(jsonDb.db, azJsonSql[eSql], -1,
                            SQLITE_PREPARE_PERSISTENT, &pStmt, 0)!=SQLITE_OK ){

@@ -1,5 +1,5 @@
-C Update\sthe\sdocumentation\sof\sthe\sJSON\sAPI:\show\sto\swrite\sJSON\swith\sthe\sfunctions\sin\ssrc/json.c,\swhich\stext\sand\snumbers\sa\sclient\scan\sexpect,\sand\swhat\sa\srequest\smust\slook\slike.\sSet\sthe\sversion\sof\sthe\sAPI\sto\stoday's\sdate.
-D 2026-12-28T23:27:05.679
+C Fix\sartifact_to_json()\sin\s"fossil\ssql",\sbroken\sby\s[7aca1fb318].\sThe\scommand\smakes\severy\snew\sdatabase\sconnection\sthe\sone\sto\sthe\srepository,\sand\sthat\sincluded\sthe\sprivate\sconnection\sof\sthe\sJSON\sfunctions.\sThe\stest\smanifest-json-all-valid\sfound\sthis.
+D 2026-12-28T23:41:24.567
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -482,7 +482,7 @@ F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880
 F src/import.c 55fee0145b5aba802c083d751dd2568673ea78343ee87aae0c65203ae39c0e4a
 F src/info.c 8a5637ae78f8589162facc03075b8faf52838991ef5559ecb58fd4692cbb546e
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
-F src/json.c 57985a5ef4d0096bff9547590fbc201762cd16fb48326032d31ba4f0f1d65f0a
+F src/json.c b4d538e1c5f98e5657168dce158725484255f3200eec00446ce4654d4a72f126
 F src/json_artifact.c 376baa604bc74a3a500627ea024d25fc270da9f3fc7f808022b4e632064c95e9
 F src/json_branch.c 8fa87de6feda21c14b49b51e95a5c2403e6251f42127b2b86746e6d99ddfbf26
 F src/json_config.c 263c0c71372f18b4a18ada5e15e5e206fd57208026b29268c24d9d3ae0e16e63
@@ -565,7 +565,7 @@ F src/sounds/c.wav 1b1a761a678c265cec670b003b810c62485b6fb78686d8fbbe23871d37df3
 F src/sounds/d.wav f0a35dc901d536a8a4e1b4809e302614a4be9a04c8b41802fc10af382616eeaa
 F src/sounds/e.wav c68cc3f4819d3fc8eaa340980f8e3748102d903b40449bc654a3ca95061929d1
 F src/sounds/f.wav be836de35a821523beac2e53168e135d5ebd725d7af421e5f736a28e8034673a
-F src/sqlcmd.c a832c3d88a596866e504a51d19edcbdd517879636f0c16b60552b9066acaa35a
+F src/sqlcmd.c 15685477f10e14caa9e280b06b093eb237914b769acdeb25cd9b6043d20e9d35
 F src/stash.c aca5efb39604ef5512e3abbbaa3b179385af0c0c5f7b8b71a0b608b979942134
 F src/stat.c deab7992665956a2d373df32a272e5a203af81d71feba1411980f5f56d972bbd
 F src/statrep.c 4ea0b2ff74520b735f3e013fa36e255100544a4ad3af894ca3f80b041d165810
@@ -1049,8 +1049,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 7aca1fb3181da772c101fa0497ad78af34d766ac4db70d8d7b1050197e19e6da
-R 302f29aed5164af5f75f97993b1d21a5
+P c5d2e1c6e86dfecb9f69c834cb810c44da8dcf7470ded2ff7281dda0f25c7756
+R cea0aff59008bcd13709985c535ca751
 U wyoung
-Z f74a7a8552bcff56c033528666c901a6
+Z 5cf9a72d6deba1da6388e611dcd0c770
 # Remove this line to create a well-formed Fossil manifest.

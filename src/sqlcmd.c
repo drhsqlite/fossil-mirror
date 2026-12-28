@@ -216,6 +216,7 @@ static int sqlcmd_autoinit(
   const sqlite3_api_routines *notUsed
 ){
   int mTrace = SQLITE_TRACE_CLOSE;
+  if( json_is_opening_db() ) return SQLITE_OK;
   add_content_sql_commands(db);
   db_add_aux_functions(db);
   re_add_sql_func(db);
