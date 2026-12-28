@@ -310,6 +310,49 @@ static int stash_create(void){
 }
 
 /*
+** Apply the stashed removal of file zName, the full path of which is zPath,
+** to check-out vid.  Return true on success.
+**
+** As "fossil update" does, if the file has local edits then keep it, report
+** a conflict, and return false.  A file which is not part of the check-out
+** is also kept, but that is not a conflict because it is not the file which
+** the stash removed.
+*/
+static int stash_apply_removal(int vid, const char *zName, const char *zPath){
+  int rid;           /* Baseline version of the file.  0 if newly added */
+  int bEdited = 0;   /* True if the file has local edits */
+
+  rid = db_int(-1, "SELECT rid FROM vfile WHERE pathname=%Q %s AND vid=%d",
+               zName, filename_collation(), vid);
+  if( rid<0 ) return 1;
+  if( rid==0 ){
+    bEdited = file_isfile_or_link(zPath);
+  }else if( file_isfile_or_link(zPath) ){
+    /* Not content_same_as_file() because that does not support symlinks */
+    Blob disk, orig;
+    blob_read_from_file(&disk, zPath, RepoFILE);
+    content_get(rid, &orig);
+    bEdited = blob_compare(&disk, &orig)!=0;
+    blob_reset(&disk);
+    blob_reset(&orig);
+  }
+  if( bEdited ){
+    fossil_print("CONFLICT %s - edited locally but deleted by stash\n", zName);
+    return 0;
+  }
+  fossil_print("DELETE %s\n", zName);
+  file_delete(zPath);
+  /* Schedule the file for removal, as "fossil rm" does.  Otherwise it
+  ** would be reported as MISSING and could not be committed. */
+  db_multi_exec(
+    "UPDATE vfile SET deleted=1 WHERE pathname=%Q %s AND vid=%d;"
+    "DELETE FROM vfile WHERE rid=0 AND deleted AND vid=%d",
+    zName, filename_collation(), vid, vid
+  );
+  return 1;
+}
+
+/*
 ** Apply a stash to the current check-out.
 */
 static void stash_apply(int stashid, int nConflict){
@@ -335,7 +378,7 @@ static void stash_apply(int stashid, int nConflict){
     char *zOPath = mprintf("%s%s", g.zLocalRoot, zOrig);
     char *zNPath = mprintf("%s%s", g.zLocalRoot, zNew);
     Blob delta;
-    undo_save(zNew);
+    undo_save(isRemoved ? zOrig : zNew);
     blob_zero(&delta);
     if( rid==0 ){
       db_multi_exec("INSERT OR IGNORE INTO sfile(pathname) VALUES(%Q)", zNew);
@@ -343,15 +386,7 @@ static void stash_apply(int stashid, int nConflict){
       blob_write_to_file(&delta, zNPath);
       file_setexe(zNPath, isExec);
     }else if( isRemoved ){
-      fossil_print("DELETE %s\n", zOrig);
-      file_delete(zOPath);
-      /* Schedule the file for removal, as "fossil rm" does.  Otherwise it
-      ** would be reported as MISSING and could not be committed. */
-      db_multi_exec(
-        "UPDATE vfile SET deleted=1 WHERE pathname=%Q %s AND vid=%d;"
-        "DELETE FROM vfile WHERE rid=0 AND deleted AND vid=%d",
-        zOrig, filename_collation(), vid, vid
-      );
+      if( !stash_apply_removal(vid, zOrig, zOPath) ) nConflict++;
     }else if( file_unsafe_in_tree_path(zNPath) ){
       /* Ignore the unsafe path */
     }else{
@@ -414,7 +449,7 @@ static void stash_apply(int stashid, int nConflict){
       blob_reset(&disk);
     }
     blob_reset(&delta);
-    if( fossil_strcmp(zOrig,zNew)!=0 ){
+    if( !isRemoved && fossil_strcmp(zOrig,zNew)!=0 ){
       undo_save(zOrig);
       file_delete(zOPath);
       db_multi_exec(
