@@ -480,6 +480,7 @@ void xsystem_unzip(int argc, char **argv){
   g.zRepositoryName = 0;
   g.zLocalDbName = 0;
   g.zConfigDbName = 0;
+  json_shutdown();
   sqlite3_shutdown();
   a[0] = argv[0];
   a[1] = (char*)zZipfile;

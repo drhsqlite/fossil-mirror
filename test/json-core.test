@@ -1,0 +1,204 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# The functions at the top of src/json.c that write and read JSON, with the
+# command test-json.
+#
+
+test_setup
+
+# Sets RESULT to the output of test-json with TEXT, which is bytes, as the
+# content of FILE.  ARGS follow the name of the file.
+#
+proc json_core {op text args} {
+  write_file json-core.txt $text
+  uplevel 1 [list fossil_raw test-json $op json-core.txt {*}$args]
+}
+
+# What test-json must write when the content of the file is TEXT.
+#
+proc json_core_want {text} {
+  set string [list string $text]
+  return [list object [list \
+    $text       {string key} \
+    string      $string \
+    missing     {literal null} \
+    format      [list string <$text>] \
+    true        {literal true} \
+    false       {literal false} \
+    null        {literal null} \
+    integers    {array {{number 0} {number -1} {number 9223372036854775807}}} \
+    reals       {array {{number 0.0} {number 0.1} {number -1.5e+300}}} \
+    empty       {object {array {array {}} object {object {}}}} \
+    json        [list array [list $string]] \
+  ]]
+}
+
+###############################################################################
+# Writing
+
+# Each byte except NUL, and each on its own.  A byte from 0x80 is not UTF-8
+# by itself, and is read as ISO 8859-1.
+set all ""
+for {set i 1} {$i < 256} {incr i} {
+  append all [format %c $i]
+}
+json_core write $all
+test_eq json-core-write-all [json_decode $RESULT] [json_core_want $all]
+foreach i {
+  1 8 9 10 12 13 27 31 34 39 47 60 92 127 128 159 160 191 192 233 255
+} {
+  set c [format %c $i]
+  json_core write $c
+  test_eq json-core-write-$i [json_decode $RESULT] [json_core_want $c]
+}
+
+# Bytes, and the characters they are read as.
+foreach {name bytes chars} [list \
+  empty          ""                  "" \
+  two            "\xc3\xa9"          "\u00e9" \
+  three          "\xe2\x82\xac"      "\u20ac" \
+  separator      "\xe2\x80\xa8"      "\u2028" \
+  bom            "\xef\xbb\xbfa"     "\ufeffa" \
+  noncharacter   "\xef\xbf\xbf"      "\uffff" \
+  truncated-two  "a\xc3"             "a\u00c3" \
+  truncated-3    "a\xe2\x82"         "a\u00e2\u0082" \
+  truncated-4    "\xf0\x9f\x98z"     "\u00f0\u009f\u0098z" \
+  overlong-two   "\xc0\x80"          "\u00c0\u0080" \
+  overlong-three "\xe0\x80\x80"      "\u00e0\u0080\u0080" \
+  overlong-four  "\xf0\x80\x80\x80"  "\u00f0\u0080\u0080\u0080" \
+  too-large      "\xf4\x90\x80\x80"  "\u00f4\u0090\u0080\u0080" \
+  surrogate      "\xed\xa0\x80"      "\ufffd" \
+  mixed          "\xc3\xa9\xe9\xc3\xa9" "\u00e9\u00e9\u00e9" \
+] {
+  json_core write $bytes
+  test_eq json-core-write-$name [json_decode $RESULT] [json_core_want $chars]
+}
+foreach {name bytes} [list first "\xf0\x90\x80\x80" \
+                         emoji "\xf0\x9f\x98\x80" last "\xf4\x8f\xbf\xbf"] {
+  json_core write $bytes
+  test_eq json-core-write-four-$name [json_decode $RESULT] \
+      [json_core_want [encoding convertfrom utf-8 $bytes]]
+}
+
+# Longer than any buffer on the way.  altjson.tcl is slow with long strings.
+set long [string repeat "\"\\\n\x01\xe9" 4000]
+json_core write $long
+test json-core-write-long {[json_decode $RESULT] eq [json_core_want $long]}
+
+# Indented, the document is the same.
+json_core write $all --indent "\t"
+test_eq json-core-indent [json_decode $RESULT] [json_core_want $all]
+test json-core-indent-lines {[string match "\{\n\t\"*\n\}\n" $RESULT]}
+json_core write a
+test json-core-no-indent {[regexp {^\{[^\n]*\}\n$} $RESULT]}
+
+# The database connection opens again after it is closed.
+json_core write $all --shutdown
+test_eq json-core-shutdown [json_decode $RESULT] [json_core_want $all]
+
+# A document that is not valid is never sent.
+foreach {name text} [list \
+  empty "" syntax "{\"a\":1" two "1 2" json5 "{a:1}" comma {[1,]} \
+  hex 0x10 quotes 'a' nan NaN control "\"\x01\"" \
+] {
+  json_core raw $text
+  test_eq json-core-raw-$name-code $CODE 1
+  test_eq json-core-raw-$name \
+      [dict get [json::values [json_decode $RESULT]] resultCode] FOSSIL-1103
+}
+json_core raw "\[[string repeat {[} 2000][string repeat {]} 2000]\]"
+test_eq json-core-raw-deep \
+    [dict get [json::values [json_decode $RESULT]] resultCode] FOSSIL-1103
+json_core raw "{\"a\" : \"\xe9\"}"
+test_eq json-core-raw-valid [json_decode $RESULT] \
+    [list object [list a [list string \u00e9]]]
+test_eq json-core-raw-valid-code $CODE 0
+
+###############################################################################
+# Reading
+
+# Types are numbered in src/json.c.
+set document {{"s":"a\"\\\/\b\f\n\r\t\u0001\u00e9\ud83d\ude00", "n":null,
+  "t":true, "f":false, "i":-12, "r":1.50, "e":1E2, "a":[1, "b"],
+  "o":{"s":2}, "":"empty", "k\u0065y":"escaped", "a.b[0]":"path", "$":"dollar",
+  "q\"q":"quote", "z":"", "d":1, "d":2, "big":123456789012345678901}}
+set emoji [encoding convertfrom utf-8 "\xf0\x9f\x98\x80"]
+foreach {key type value raw} [list \
+  s 6 "a\"\\/\b\f\n\r\t\u0001\u00e9$emoji" \
+      {"a\"\\\/\b\f\n\r\t\u0001\u00e9\ud83d\ude00"} \
+  n 1 - null \
+  t 2 1 true \
+  f 3 0 false \
+  i 4 -12 -12 \
+  r 5 1.5 1.50 \
+  e 5 100.0 1E2 \
+  a 7 {[1,"b"]} {[1,"b"]} \
+  o 8 {{"s":2}} {{"s":2}} \
+  "" 6 empty {"empty"} \
+  key 6 escaped {"escaped"} \
+  {a.b[0]} 6 path {"path"} \
+  \$ 6 dollar {"dollar"} \
+  {q"q} 6 quote {"quote"} \
+  z 6 "" {""} \
+  d 4 1 1 \
+  none 0 - - \
+] {
+  json_core read $document $key
+  set got [lindex [json_decode $RESULT] 1]
+  test_eq json-core-read-$key-type [lindex [dict get $got type] 1] $type
+  test_eq json-core-read-$key-value [expr {[dict exists $got value]
+      ? [lindex [dict get $got value] 1] : "-"}] $value
+  if {$raw eq "-"} {
+    test json-core-read-$key-raw {![dict exists $got raw]}
+  } else {
+    test_eq json-core-read-$key-raw [dict get $got raw] [json_decode $raw]
+  }
+}
+json_core read $document big
+test_match json-core-read-big-raw $RESULT {"raw":123456789012345678901\}}
+json_core read "{\"a\":\"\xe9\"}" a
+test_eq json-core-read-notutf8 \
+    [dict get [lindex [json_decode $RESULT] 1] value] [list string \u00e9]
+
+# Where the error is.
+foreach {name text want} [list \
+  start   "x"                      "line 1, column 1, byte offset 0" \
+  line    "{\n \"a\":1\n  x}"      "line 3, column 3, byte offset 11" \
+  utf8    "{\"\xc3\xa9\xe2\x82\xac\":1 x}" "line 1, column 9, byte offset 11" \
+  end     "{\"a\":1"               "line 1, column 7, byte offset 6" \
+  json5   "{a:1}"                  "this is not standard JSON" \
+  nul     "{}\0{}"                 "" \
+  empty   ""                       "" \
+] {
+  json_core read $text a
+  test_match json-core-error-$name $RESULT "JSON parse error.*$want"
+  test_eq json-core-error-$name-code $CODE 1
+}
+
+# JSONTestSuite.  Its documents whose names start with "i" are for each
+# parser to decide.  The answer must be the same as for the tests' own
+# parser, except that this one does not decide about the encoding.
+source [file join $::testfiledir corpus.tcl]
+corpus_unpack [file join $::testfiledir corpus json.pack] [pwd]
+foreach f [lsort [glob [file join jsontestsuite *]]] {
+  set name [file rootname [file tail $f]]
+  fossil_raw test-json read $f a
+  switch -glob $name {
+    y_* {test_eq json-core-suite-$name $CODE 0}
+    n_* {test_eq json-core-suite-$name $CODE 1}
+    i_* {test json-core-suite-$name {$CODE in {0 1}}}
+  }
+}
+
+test_cleanup

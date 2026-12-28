@@ -68,6 +68,7 @@ void shell_cmd(void){
     zPrompt = mprintf("fossil (no repo)> ");
   }
   db_close(0);
+  json_shutdown();
   sqlite3_shutdown();
   linenoiseSetMultiLine(1);
   while( (free(zLine), zLine = linenoise(zPrompt)) ){

@@ -473,6 +473,7 @@ void cmd_sqlite3(void){
   db_open_config(1,0);
   zConfigDb = fossil_strdup(g.zConfigDbName);
   fossil_close(1, noRepository);
+  json_shutdown();
   sqlite3_shutdown();
 #if !defined(_WIN32) && !defined(BROKEN_MINGW_CMDLINE)
   linenoiseSetMultiLine(1);

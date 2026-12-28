@@ -1,4 +1,3 @@
-#ifdef FOSSIL_ENABLE_JSON
 /*
 ** Copyright (c) 2011-2022 D. Richard Hipp
 **
@@ -16,7 +15,10 @@
 **
 *******************************************************************************
 **
-** Code for the JSON API.
+** Code to write and read JSON, and for the JSON API.
+**
+** Everything here that writes or reads JSON does so with the JSON functions
+** of SQLite.  Do not make JSON with printf():  see "Writing JSON" below.
 **
 ** The JSON API's public interface is documented at:
 **
@@ -38,6 +40,671 @@
 #include <assert.h>
 #include <time.h>
 
+/*
+** Writing JSON.
+**
+** A Json object is a JSON document that is being written, from start to end.
+** For example, this writes {"name":"...","sizes":[1,2]}:
+**
+**     Json j;
+**     json_init(&j);
+**     json_open_object(&j, 0);
+**     json_add_str(&j, "name", zName);
+**     json_open_array(&j, "sizes");
+**     json_add_int(&j, 0, 1);
+**     json_add_int(&j, 0, 2);
+**     json_close(&j);
+**     json_close(&j);
+**     json_print(&j, 0);
+**
+** The second argument of each function that adds a value is its key in the
+** object that is open.  It is 0 in an array, and for the document itself.
+** The keys of an object must differ.  Text can hold any bytes:  see
+** json_repair_utf8().
+**
+** json_finish(), which json_print() calls, is the only way to get the
+** finished text.  It checks that the text is valid JSON.
+*/
+#if INTERFACE
+#define JSON_MX_DEPTH 50      /* Limit on nested objects and arrays */
+struct Json {
+  Blob out;                   /* The text so far */
+  int nDepth;                 /* Number of objects and arrays now open */
+  char aClose[JSON_MX_DEPTH]; /* What closes each of them: '}' or ']' */
+};
+
+/*
+** The types of a JSON value
+*/
+#define JSON_TYPE_NONE    0   /* There is no such value */
+#define JSON_TYPE_NULL    1
+#define JSON_TYPE_TRUE    2
+#define JSON_TYPE_FALSE   3
+#define JSON_TYPE_INTEGER 4   /* A number without a fraction or an exponent */
+#define JSON_TYPE_REAL    5   /* Any other number */
+#define JSON_TYPE_STRING  6
+#define JSON_TYPE_ARRAY   7
+#define JSON_TYPE_OBJECT  8
+#endif
+
+/*
+** The statements that this file uses, prepared at their first use.
+*/
+#define JSON_SQL_QUOTE    0
+#define JSON_SQL_VALID    1
+#define JSON_SQL_PRETTY   2
+#define JSON_SQL_ERRPOS   3
+#define JSON_SQL_MEMBER   4
+#define JSON_SQL_RAW      5
+static const char *const azJsonSql[] = {
+  /* QUOTE  */ "SELECT json_quote(?1)",
+  /* VALID  */ "SELECT json_valid(?1,1)",
+  /* PRETTY */ "SELECT json_pretty(?1,?2)",
+  /* ERRPOS */ "SELECT json_error_position(?1)",
+  /* MEMBER */ "SELECT type, value FROM json_each(?1) WHERE key=?2 LIMIT 1",
+  /* RAW    */ "SELECT ?1 -> fullkey FROM json_each(?1) WHERE key=?2 LIMIT 1",
+};
+
+/*
+** The database connection that runs them.  It is not g.db, because Fossil
+** must be able to send a JSON error message when it has no repository, or
+** one that is locked or damaged.
+*/
+static struct {
+  sqlite3 *db;                              /* An empty in-memory database */
+  sqlite3_stmt *aStmt[count(azJsonSql)];    /* Prepared azJsonSql[] */
+} jsonDb;
+
+/*
+** Close the database connection that the JSON functions use.  This must
+** precede any call to sqlite3_shutdown().  The connection opens again if
+** it is needed again.
+*/
+void json_shutdown(void){
+  int i;
+  for(i=0; i<count(jsonDb.aStmt); i++) sqlite3_finalize(jsonDb.aStmt[i]);
+  sqlite3_close(jsonDb.db);
+  memset(&jsonDb, 0, sizeof(jsonDb));
+}
+
+/*
+** Stop because of an error in jsonDb.  The likely cause is a lack of memory,
+** or a string longer than SQLite allows.  This must not try to write JSON.
+*/
+static NORETURN void json_db_fatal(void){
+  fprintf(stderr, "%s: cannot process JSON: %s\n", g.argv[0],
+          jsonDb.db ? sqlite3_errmsg(jsonDb.db) : "out of memory");
+  fossil_exit(1);
+}
+
+/*
+** Return the statement azJsonSql[eSql], with the nText bytes at zText as its
+** first parameter.  zText must not change until json_sql_done().
+*/
+static sqlite3_stmt *json_sql(int eSql, const char *zText, int nText){
+  sqlite3_stmt *pStmt = jsonDb.aStmt[eSql];
+  if( pStmt==0 ){
+    if( jsonDb.db==0
+     && sqlite3_open_v2(":memory:", &jsonDb.db,
+                        SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE, 0)!=SQLITE_OK
+    ){
+      json_db_fatal();
+    }
+    if( sqlite3_prepare_v3(jsonDb.db, azJsonSql[eSql], -1,
+                           SQLITE_PREPARE_PERSISTENT, &pStmt, 0)!=SQLITE_OK ){
+      json_db_fatal();
+    }
+    jsonDb.aStmt[eSql] = pStmt;
+  }
+  if( sqlite3_bind_text(pStmt, 1, zText, nText, SQLITE_STATIC)!=SQLITE_OK ){
+    json_db_fatal();
+  }
+  return pStmt;
+}
+
+/*
+** Run a statement from json_sql().  Return true if it has a row.
+*/
+static int json_sql_step(sqlite3_stmt *pStmt){
+  int rc = sqlite3_step(pStmt);
+  if( rc!=SQLITE_ROW && rc!=SQLITE_DONE ) json_db_fatal();
+  return rc==SQLITE_ROW;
+}
+
+/*
+** Finish with a statement from json_sql().
+*/
+static void json_sql_done(sqlite3_stmt *pStmt){
+  sqlite3_reset(pStmt);
+  sqlite3_clear_bindings(pStmt);
+}
+
+/*
+** Append the first column of the current row to pOut.
+*/
+static void json_sql_append(Blob *pOut, sqlite3_stmt *pStmt){
+  const char *z = (const char*)sqlite3_column_text(pStmt, 0);
+  if( z==0 ) json_db_fatal();
+  blob_append(pOut, z, sqlite3_column_bytes(pStmt, 0));
+}
+
+/*
+** Return true if the text in p is valid JSON by RFC 8259.  SQLite can also
+** read JSON5, which other programs cannot.
+*/
+static int json_is_valid(Blob *p){
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_VALID, blob_str(p), blob_size(p));
+  int rc = json_sql_step(pStmt) && sqlite3_column_int(pStmt, 0);
+  json_sql_done(pStmt);
+  return rc;
+}
+
+/*
+** Return the number of bytes in the UTF-8 character at z, or 0 if what is
+** there is not valid UTF-8.  Set *pbSurrogate if it is half of a surrogate
+** pair, which old Windows programs write as if it were a character.
+*/
+static int json_utf8_size(const unsigned char *z, int n, int *pbSurrogate){
+  int i, nChar;
+  *pbSurrogate = 0;
+  if( z[0]<0x80 ) return 1;
+  if( z[0]<0xc2 || z[0]>0xf4 ) return 0;
+  nChar = z[0]<0xe0 ? 2 : z[0]<0xf0 ? 3 : 4;
+  if( nChar>n ) return 0;
+  for(i=1; i<nChar; i++){
+    if( (z[i]&0xc0)!=0x80 ) return 0;
+  }
+  if( z[0]==0xe0 && z[1]<0xa0 ) return 0;
+  if( z[0]==0xf0 && z[1]<0x90 ) return 0;
+  if( z[0]==0xf4 && z[1]>=0x90 ) return 0;
+  if( z[0]==0xed && z[1]>=0xa0 ){
+    *pbSurrogate = 1;
+    return 0;
+  }
+  return nChar;
+}
+
+/*
+** Make the text in p valid UTF-8.  Old repositories, and files, can hold
+** text in other encodings.  Read each byte that is not part of a UTF-8
+** character as ISO 8859-1, and replace half of a surrogate pair by U+FFFD.
+**
+** All of the syntax of JSON is ASCII, so this is safe for a whole document.
+*/
+static void json_repair_utf8(Blob *p){
+  const unsigned char *z = (const unsigned char*)blob_buffer(p);
+  int n = blob_size(p);
+  int i = 0;                  /* Next byte to look at */
+  int iStart = 0;             /* First byte not yet in fixed */
+  int bChanged = 0;
+  int bSurrogate;
+  Blob fixed = BLOB_INITIALIZER;
+  while( i<n ){
+    int nChar = z[i]<0x80 ? 1 : json_utf8_size(z+i, n-i, &bSurrogate);
+    if( nChar>0 ){
+      i += nChar;
+      continue;
+    }
+    bChanged = 1;
+    blob_append(&fixed, (const char*)z+iStart, i-iStart);
+    if( bSurrogate ){
+      blob_append(&fixed, "\xef\xbf\xbd", 3);
+      i += 3;
+    }else{
+      blob_append_char(&fixed, (char)(0xc0 | (z[i]>>6)));
+      blob_append_char(&fixed, (char)(0x80 | (z[i]&0x3f)));
+      i++;
+    }
+    iStart = i;
+  }
+  if( bChanged ){
+    blob_append(&fixed, (const char*)z+iStart, n-iStart);
+    blob_reset(p);
+    *p = fixed;
+  }
+}
+
+/*
+** Start a new JSON document.
+*/
+void json_init(Json *p){
+  memset(p, 0, sizeof(*p));
+  blob_init(&p->out, 0, 0);
+}
+
+/*
+** Discard a JSON document, finished or not.
+*/
+void json_reset(Json *p){
+  blob_reset(&p->out);
+  json_init(p);
+}
+
+/*
+** Return true if nothing has been written to p.
+*/
+int json_is_empty(Json *p){
+  return blob_size(&p->out)==0;
+}
+
+/*
+** Append the nText bytes at zText as a JSON string.
+*/
+static void json_append_quoted(Blob *pOut, const char *zText, int nText){
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_QUOTE, zText, nText);
+  json_sql_step(pStmt);
+  json_sql_append(pOut, pStmt);
+  json_sql_done(pStmt);
+}
+
+/*
+** Append what must precede a value: a comma, unless the value is the first
+** in its object or array, and the key zKey, unless it is 0.
+*/
+static void json_start_value(Json *p, const char *zKey){
+  int n = blob_size(&p->out);
+  if( n>0 ){
+    char c = blob_buffer(&p->out)[n-1];
+    if( c!='{' && c!='[' ) blob_append_char(&p->out, ',');
+  }
+  if( zKey ){
+    json_append_quoted(&p->out, zKey, (int)strlen(zKey));
+    blob_append_char(&p->out, ':');
+  }
+}
+
+/*
+** Open an object or an array.  What is added next goes in it, until the
+** json_close() that closes it.
+*/
+static void json_open(Json *p, const char *zKey, char cOpen, char cClose){
+  json_start_value(p, zKey);
+  if( p->nDepth>=JSON_MX_DEPTH ) fossil_panic("JSON is nested too deeply");
+  p->aClose[p->nDepth++] = cClose;
+  blob_append_char(&p->out, cOpen);
+}
+void json_open_object(Json *p, const char *zKey){
+  json_open(p, zKey, '{', '}');
+}
+void json_open_array(Json *p, const char *zKey){
+  json_open(p, zKey, '[', ']');
+}
+void json_close(Json *p){
+  assert( p->nDepth>0 );
+  blob_append_char(&p->out, p->aClose[--p->nDepth]);
+}
+
+/*
+** Add null.
+*/
+void json_add_null(Json *p, const char *zKey){
+  json_start_value(p, zKey);
+  blob_append(&p->out, "null", 4);
+}
+
+/*
+** Add the string zValue.  If zValue is 0, leave out the key as well.
+*/
+void json_add_str(Json *p, const char *zKey, const char *zValue){
+  if( zValue==0 ) return;
+  json_start_value(p, zKey);
+  json_append_quoted(&p->out, zValue, (int)strlen(zValue));
+}
+
+/*
+** Add the string zValue, or null if zValue is 0.
+*/
+void json_add_str_or_null(Json *p, const char *zKey, const char *zValue){
+  if( zValue ){
+    json_add_str(p, zKey, zValue);
+  }else{
+    json_add_null(p, zKey);
+  }
+}
+
+/*
+** Add a string that is formatted like printf().
+*/
+void json_add_strf(Json *p, const char *zKey, const char *zFormat, ...){
+  va_list ap;
+  char *z;
+  va_start(ap, zFormat);
+  z = vmprintf(zFormat, ap);
+  va_end(ap);
+  json_add_str(p, zKey, z);
+  fossil_free(z);
+}
+
+/*
+** Add true or false.
+*/
+void json_add_bool(Json *p, const char *zKey, int bValue){
+  json_start_value(p, zKey);
+  blob_append(&p->out, bValue ? "true" : "false", -1);
+}
+
+/*
+** Add an integer.
+*/
+void json_add_int(Json *p, const char *zKey, sqlite3_int64 iValue){
+  json_start_value(p, zKey);
+  blob_appendf(&p->out, "%lld", iValue);
+}
+
+/*
+** Add a number that can have a fraction.
+*/
+void json_add_double(Json *p, const char *zKey, double rValue){
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_QUOTE, 0, 0);
+  json_start_value(p, zKey);
+  if( sqlite3_bind_double(pStmt, 1, rValue)!=SQLITE_OK ) json_db_fatal();
+  json_sql_step(pStmt);
+  json_sql_append(&p->out, pStmt);
+  json_sql_done(pStmt);
+}
+
+/*
+** Add a value that is already JSON, from another Json or from a JSON
+** function in SQL.  Never pass text that this program did not make or
+** check.
+*/
+void json_add_raw(Json *p, const char *zKey, const char *zJson){
+  json_start_value(p, zKey);
+  blob_append(&p->out, zJson, -1);
+}
+
+/*
+** Add everything in pValue, which must be complete.  This leaves pValue
+** empty.  If it was empty already, leave out the key as well.
+*/
+void json_add_json(Json *p, const char *zKey, Json *pValue){
+  if( json_is_empty(pValue) ) return;
+  assert( pValue->nDepth==0 );
+  json_start_value(p, zKey);
+  blob_append(&p->out, blob_buffer(&pValue->out), blob_size(&pValue->out));
+  json_reset(pValue);
+}
+
+/*
+** Add column iCol of the current row of a query, with the type that it has
+** in the database.  A BLOB becomes a string.
+*/
+void json_add_column(
+  Json *p,
+  const char *zKey,
+  sqlite3_stmt *pStmt,
+  int iCol
+){
+  switch( sqlite3_column_type(pStmt, iCol) ){
+    case SQLITE_NULL: {
+      json_add_null(p, zKey);
+      break;
+    }
+    case SQLITE_INTEGER: {
+      json_add_int(p, zKey, sqlite3_column_int64(pStmt, iCol));
+      break;
+    }
+    case SQLITE_FLOAT: {
+      json_add_double(p, zKey, sqlite3_column_double(pStmt, iCol));
+      break;
+    }
+    default: {
+      const char *z = (const char*)sqlite3_column_text(pStmt, iCol);
+      json_add_str(p, zKey, z ? z : "");
+      break;
+    }
+  }
+}
+
+/*
+** Finish the document p, and set pOut to its text.  zIndent is the text by
+** which to indent each level, or 0 to have the document on one line.
+**
+** The text is always valid JSON in valid UTF-8.  If p is not valid, which is
+** a bug in the caller, pOut is an object with an error message in the format
+** of the JSON API, and the result is 0.  Otherwise the result is 1.
+*/
+int json_finish(Json *p, const char *zIndent, Blob *pOut){
+  int bValid;
+  json_repair_utf8(&p->out);
+  bValid = p->nDepth==0 && json_is_valid(&p->out);
+  if( !bValid ){
+    json_reset(p);
+    json_open_object(p, 0);
+    json_add_str(p, "fossil", MANIFEST_UUID);
+    json_add_int(p, "timestamp", (sqlite3_int64)time(0));
+    json_add_str(p, "resultCode", "FOSSIL-1103");
+    json_add_str(p, "resultText",
+                 "Internal error: the reply is not valid JSON");
+    json_close(p);
+    g.iResultCode = 1;
+  }
+  blob_init(pOut, 0, 0);
+  if( zIndent ){
+    sqlite3_stmt *pStmt;
+    pStmt = json_sql(JSON_SQL_PRETTY, blob_str(&p->out), blob_size(&p->out));
+    sqlite3_bind_text(pStmt, 2, zIndent, -1, SQLITE_STATIC);
+    json_sql_step(pStmt);
+    json_sql_append(pOut, pStmt);
+    json_sql_done(pStmt);
+    blob_reset(&p->out);
+  }else{
+    *pOut = p->out;
+  }
+  json_init(p);
+  return bValid;
+}
+
+/*
+** Finish the document p, and print it as the output of a command.
+*/
+void json_print(Json *p, const char *zIndent){
+  Blob out;
+  json_finish(p, zIndent, &out);
+  fossil_print("%b\n", &out);
+  blob_reset(&out);
+}
+
+/*
+** Reading JSON.
+**
+** Check text from outside with json_parse_error() before any other use.
+*/
+
+/*
+** Return 0 if the text in p is valid JSON by RFC 8259.  Otherwise return a
+** message from fossil_malloc() that says where it is not.
+*/
+char *json_parse_error(Blob *p){
+  sqlite3_stmt *pStmt;
+  const char *z;
+  int iPos, i;
+  int nLine = 1, nCol = 1;
+
+  if( strlen(blob_str(p))==blob_size(p) && json_is_valid(p) ) return 0;
+  pStmt = json_sql(JSON_SQL_ERRPOS, blob_str(p), blob_size(p));
+  iPos = json_sql_step(pStmt) ? sqlite3_column_int(pStmt, 0) : 0;
+  json_sql_done(pStmt);
+  if( iPos<=0 ){
+    /* SQLite can read it, but only as JSON5 */
+    return mprintf("JSON parse error: this is not standard JSON");
+  }
+  z = blob_str(p);
+  for(i=0; z[i] && iPos>1; i++){
+    if( (z[i+1]&0xc0)==0x80 ) continue;     /* Inside a character */
+    iPos--;
+    if( z[i]=='\n' ){
+      nLine++;
+      nCol = 1;
+    }else{
+      nCol++;
+    }
+  }
+  return mprintf("JSON parse error at line %d, column %d, byte offset %d",
+                 nLine, nCol, i);
+}
+
+/*
+** Find the member zKey of the JSON object zJson.  If there are several, find
+** the first.  Return its type, a JSON_TYPE value, or JSON_TYPE_NONE if there
+** is none.
+**
+** If pzValue is not 0, set *pzValue to the value, in memory from
+** fossil_malloc(), or to 0 if there is none or it is null.  A string is
+** without its quotes and escapes, and valid UTF-8.  A Boolean is "1" or "0".
+** Any other value is JSON.
+*/
+int json_member(const char *zJson, const char *zKey, char **pzValue){
+  static const struct {
+    const char *zType;
+    int eType;
+  } aType[] = {
+    { "null",    JSON_TYPE_NULL    },
+    { "true",    JSON_TYPE_TRUE    },
+    { "false",   JSON_TYPE_FALSE   },
+    { "integer", JSON_TYPE_INTEGER },
+    { "real",    JSON_TYPE_REAL    },
+    { "text",    JSON_TYPE_STRING  },
+    { "array",   JSON_TYPE_ARRAY   },
+    { "object",  JSON_TYPE_OBJECT  },
+  };
+  int eType = JSON_TYPE_NONE;
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_MEMBER, zJson, -1);
+  if( pzValue ) *pzValue = 0;
+  sqlite3_bind_text(pStmt, 2, zKey, -1, SQLITE_STATIC);
+  if( json_sql_step(pStmt) ){
+    const char *zType = (const char*)sqlite3_column_text(pStmt, 0);
+    int i;
+    for(i=0; i<count(aType); i++){
+      if( fossil_strcmp(zType, aType[i].zType)==0 ) eType = aType[i].eType;
+    }
+    if( pzValue && eType!=JSON_TYPE_NULL ){
+      Blob value = BLOB_INITIALIZER;
+      const char *z = (const char*)sqlite3_column_text(pStmt, 1);
+      if( z==0 ) json_db_fatal();
+      blob_append(&value, z, -1);
+      json_repair_utf8(&value);
+      *pzValue = fossil_strdup(blob_str(&value));
+      blob_reset(&value);
+    }
+  }
+  json_sql_done(pStmt);
+  return eType;
+}
+
+/*
+** Return the member zKey of the JSON object zJson as JSON, just as it is
+** written there, in memory from fossil_malloc().  Return 0 if there is none.
+** json_add_raw() can add the result to another document.
+*/
+char *json_member_raw(const char *zJson, const char *zKey){
+  char *zResult = 0;
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_RAW, zJson, -1);
+  sqlite3_bind_text(pStmt, 2, zKey, -1, SQLITE_STATIC);
+  if( json_sql_step(pStmt) ){
+    zResult = fossil_strdup((const char*)sqlite3_column_text(pStmt, 0));
+  }
+  json_sql_done(pStmt);
+  return zResult;
+}
+
+/*
+** COMMAND: test-json
+**
+** Usage: %fossil test-json write|raw FILE ?OPTIONS?
+**    or: %fossil test-json read FILE KEY
+**
+** Test the functions that write and read JSON.  FILE can be "-" for standard
+** input.
+**
+**    write     Write a document with a value of each type, in which each
+**              string and one key is the content of FILE.
+**
+**    raw       Write the content of FILE as if it were JSON, to test what
+**              happens when a document is not valid.
+**
+**    read      Check that FILE is valid JSON, and write the type and the
+**              value of its member KEY, also as JSON.
+**
+** Options:
+**    --indent TEXT        Indent each level of the output by TEXT
+**    --shutdown           Close the database connection for JSON between
+**                         the values
+*/
+void test_json_cmd(void){
+  const char *zIndent = find_option("indent", 0, 1);
+  int bShutdown = find_option("shutdown", 0, 0)!=0;
+  const char *zOp;
+  Blob in;
+  Json j;
+  verify_all_options();
+  if( g.argc<4 ) usage("write|raw|read FILE ...");
+  zOp = g.argv[2];
+  blob_read_from_file(&in, g.argv[3], ExtFILE);
+  json_init(&j);
+  if( fossil_strcmp(zOp, "write")==0 ){
+    Json inner;
+    json_open_object(&j, 0);
+    json_add_str(&j, blob_str(&in), "key");
+    json_add_str(&j, "string", blob_str(&in));
+    json_add_str(&j, "omitted", 0);
+    json_add_str_or_null(&j, "missing", 0);
+    json_add_strf(&j, "format", "<%s>", blob_str(&in));
+    if( bShutdown ) json_shutdown();
+    json_add_bool(&j, "true", 2);
+    json_add_bool(&j, "false", 0);
+    json_add_null(&j, "null");
+    json_open_array(&j, "integers");
+    json_add_int(&j, 0, 0);
+    json_add_int(&j, 0, -1);
+    json_add_int(&j, 0, (((sqlite3_int64)0x7fffffff)<<32)|0xffffffff);
+    json_close(&j);
+    json_open_array(&j, "reals");
+    json_add_double(&j, 0, 0.0);
+    json_add_double(&j, 0, 0.1);
+    json_add_double(&j, 0, -1.5e300);
+    json_close(&j);
+    json_open_object(&j, "empty");
+    json_open_array(&j, "array");
+    json_close(&j);
+    json_open_object(&j, "object");
+    json_close(&j);
+    json_close(&j);
+    json_init(&inner);
+    json_add_json(&j, "omitted", &inner);
+    json_open_array(&inner, 0);
+    json_add_str(&inner, 0, blob_str(&in));
+    json_close(&inner);
+    json_add_json(&j, "json", &inner);
+    json_close(&j);
+  }else if( fossil_strcmp(zOp, "raw")==0 ){
+    json_add_raw(&j, 0, blob_str(&in));
+  }else if( fossil_strcmp(zOp, "read")==0 && g.argc>=5 ){
+    char *zErr = json_parse_error(&in);
+    char *zValue;
+    char *zRaw;
+    int eType;
+    if( zErr ) fossil_fatal("%s", zErr);
+    eType = json_member(blob_str(&in), g.argv[4], &zValue);
+    zRaw = json_member_raw(blob_str(&in), g.argv[4]);
+    json_open_object(&j, 0);
+    json_add_int(&j, "type", eType);
+    json_add_str(&j, "value", zValue);
+    if( zRaw ) json_add_raw(&j, "raw", zRaw);
+    json_close(&j);
+    fossil_free(zValue);
+    fossil_free(zRaw);
+  }else{
+    usage("write|raw|read FILE ...");
+  }
+  json_print(&j, zIndent);
+  blob_reset(&in);
+}
+
+#ifdef FOSSIL_ENABLE_JSON
+/*
+** The JSON API.
+*/
 #if INTERFACE
 #include "json_detail.h" /* workaround for apparent enum limitation
                             in makeheaders */

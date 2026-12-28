@@ -349,7 +349,7 @@ test_eq json-hostile-query-limits \
 # JSONP, in HTTP and on the command line.
 set reply [json_hostile_http /json/version?jsonp=callback]
 test_match json-hostile-jsonp-type [reply_header $reply Content-Type] \
-    "text/javascript*"
+    ^text/javascript
 test json-hostile-jsonp {[regexp {^callback\((\{.*\})\)$} \
     [reply_body $reply] -> json] && ![catch {json_decode $json}]}
 fossil_raw json version --jsonp callback
@@ -369,7 +369,7 @@ test json-hostile-indent-cli-0 {[regexp {^\{[^\n]*\}\n$} $RESULT]}
 
 test_match json-hostile-content-type \
     [reply_header [json_hostile_http /json/version] Content-Type] \
-    application/json*
+    ^application/json
 
 unset ::env(FOSSIL_USER)
 test_cleanup
