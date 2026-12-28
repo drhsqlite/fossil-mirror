@@ -1120,6 +1120,11 @@ body.forum span.forum-status-selection {
   white-space: nowrap;
 }
 
+body.forum div.forumPosts tr.pinned > td.subject:before {
+  content: "📌 "/*this space works around an unsightly FF quirk*/;
+  font-size: 120%;
+}
+
 body.cpage-forum div.forumPosts tr[data-status] td.status {
   /* Add a gap before the "X posts spanning Y time" labels,
   ** which sometimes wrap and look odd without this gap. */

@@ -496,6 +496,23 @@ differently and predates that "status" tag support by about three years. The
 "closed" semantics cannot be trivially consolidated with those of "status"
 but we reserve the right to do so at some point.
 
+<h2 id="pinned">Pinning Threads</h2>
+
+As of version 2.29 forum threads may be "pinned", also known as
+"sticky". Pinned threads are listed before all others on the
+<tt>/forum</tt> page, most recently active first, and are marked with a
+pin. The order of other pages, such as <tt>/timeline</tt>, is not
+affected.
+
+To pin or unpin a thread, a user with [./caps/index.md|Setup
+capability] must select the first post in the thread then tap its "Pin"
+or "Unpin" button. That button requires JavaScript.
+
+This is implemented as a <tt>pinned</tt> tag on the first version of the
+thread's first post. The tag has no effect on responses. Each TR element
+for a pinned thread in the <tt>/forum</tt> list has the CSS class
+<tt>pinned</tt>, which skins may use for styling.
+
 <h2 id="attachments">Attachments</h2>
 
 As of version 2.29 users with the [./caps/index.md|'B' capability] may

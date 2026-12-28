@@ -1042,6 +1042,17 @@
             });
           });
         form
+          .querySelectorAll("input.action-pin, input.action-unpin")
+          .forEach(function(e){
+            e.classList.remove('hidden');
+            F.confirmer(e, {
+              confirmText: (e.classList.contains('action-unpin')
+                            ? "Confirm unpin"
+                            : "Confirm pin"),
+              onconfirm: ()=>deactivateButtonInFlight(e, form)
+            });
+          });
+        form
           .querySelectorAll("input.action-approve, input.action-reject")
           .forEach(function(e){
             e.type = 'button'/*do not submit form on click*/;
