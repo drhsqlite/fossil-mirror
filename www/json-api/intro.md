@@ -123,16 +123,9 @@ problem areas...
     them can support more than 32 bits. JavaScript (from which JSON
     derives) supports 53 bits of integer precision, which may affect how
     a given client-side JSON implementation sends large integers to Fossil’s JSON
-    API. Our JSON parser can cope with integers larger than 32 bits on input, and it
-    can emit them, but it requires platform support. If you’re running
-    Fossil on a 64-bit host, you should not run into problems in
-    this area, but if you’re on a legacy 32-bit only or a mixed 32/64-bit
-    system, it’s possible that some integers in the API could be
-    clipped. Realize however that this is a rare case: Fossil currently
-    cannot store files large enough to exceed a 32-bit `size_t` value,
-    and `time_t` won’t roll past 32-bit integers until 2038. We’re aware
-    of no other uses of integers in this API that could even in
-    principle exceed the range of a 32-bit integer.
+    API. Fossil reads and writes integers of up to 64 bits, on every platform.
+    We're aware of no uses of integers in this API that exceed 53 bits,
+    other than what a query sent to `/json/query` might return.
 -   **Timestamps:** For portability, this API uses UTC Unix epoch
     timestamps. (`time_t`) They are the most portable time representation out
     there, easily usable in most programming environments. (In

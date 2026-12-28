@@ -86,10 +86,7 @@ in a common request envelope with the following properties:
 - `indent`: Optionally specifies indentation for the output. 0=no
   indention. 1=a single TAB character for each level of
   indentation. >1 means that many spaces per level. e.g. indent=7
-  means to indent 7 spaces per object/array depth level. cson also
-  supports other flags for fine-tuning the output spacing, and adding
-  them to this interface might be interesting at some
-  point. e.g. whether or not to add a newline to the output.  CLI mode
+  means to indent 7 spaces per object/array depth level.  CLI mode
   adds extra indentation by default, whereas CGI/server modes produce
   unindented output by default.
 - `jsonp`: Optional String (client function name). Requests which
@@ -107,6 +104,11 @@ uses 1 cookie (the login token), and I'd prefer to keep it that way.)
 POST requests without such an envelope will be rejected, generating a
 Fossil/JSON error response (as opposed to an HTTP error response). GET
 requests, by definition, never have an envelope.
+
+The envelope must be valid JSON as defined by
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259). Extensions such as
+comments and trailing commas are refused. If a key is repeated in an
+object, the first counts.
 
 POSTed client requests *must* send a Content-Type header of either
 `application/json` , `application/javascript`, or `text/plain`, or the
@@ -285,7 +287,9 @@ the suffix "; charset=utf-8". The type application/json has none, since
 it is UTF-8 by definition.
 
 Apropos UTF-8: note that JSON is, by definition, Unicode and recommends
-UTF-8 encoding (which is what we use). That means if your console cannot
+UTF-8 encoding (which is what we use). Replies are always valid UTF-8. If
+a repository has text in another encoding, each byte that is not part of a
+UTF-8 character is read as ISO 8859-1. That means if your console cannot
 handle UTF-8 then using this API in CLI mode might (depending on the
 content) render garbage on your screen.
 
@@ -408,22 +412,12 @@ as a form of DoS, the option *might* be subject to later removal from HTTP
 mode (in CLI it's fine).
 
 In HTTP mode no trailing newline is added to the output, whereas in CLI
-mode one is normally appended (exception: in JSONP mode no newline is
-appended, to (rather pedantically and arbitraily) allow the client to
-add a semicolon at the end if he likes). There is currently no option to
-control the newline behaviour, but the underlying JSON code supports
-this option, so adding it to this API is just a matter of adding the
-CLI/HTTP args for it.
+mode one is. There is no option to control the newline behaviour.
 
 Pedantic note: internally the indention level is stored as a single
 byte, so giving large indention values will cause harmless numeric
 overflow (with only cosmetic effects), meaning, e.g., 257 will overflow
 to the value 1.
-
-Potential TODO: consider changing cson's indention mechanism to use a
-*signed* number, using negative values for tabs and positive for
-whitespace count (or the other way around). This would require more
-doc changes than code changes :/.
 
 
 <a id="jsonp"></a>

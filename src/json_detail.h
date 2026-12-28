@@ -31,7 +31,7 @@
    framework, allowing the top-level dispatching code to deal with it
    (for the most part).
 */
-#define FOSSIL_JSON_API_VERSION "20120713"
+#define FOSSIL_JSON_API_VERSION "20261228"
 
 /*
 ** Impl details for the JSON API which need to be shared

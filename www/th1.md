@@ -553,7 +553,7 @@ The possible features are:
   1. **useTclStubs** -- _Tcl stubs enabled in the Tcl headers._
   1. **tclStubs** -- _Uses Tcl stubs (i.e. linking with stubs library)._
   1. **tclPrivateStubs** -- _Uses Tcl private stubs (i.e. header-only)._
-  1. **json** -- _Support for the JSON APIs._
+  1. **json** -- _Support for the JSON APIs.  This is always true._
   1. **markdown** -- _Support for Markdown documentation format._
   1. **unicodeCmdLine** -- _The command line arguments are Unicode._
   1. **dynamicBuild** -- _Dynamically linked to libraries._

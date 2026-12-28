@@ -27,46 +27,42 @@ Because this code lives in the trunk, there are certain
 guidelines which must be followed before committing any changes:
 
 1.  Read the [checkin preparation list](/doc/trunk/www/checkin.wiki).
-2.  Changes to the files `src/json_*.*`, and its related support code
-    (e.g. `ajax/*.*`), may be made freely without affecting mainline
-    users. Changes to other files, unless they are trivial or made for
-    purposes outside the JSON API (e.g. an unrelated bug fix), must be
-    reviewed carefully before committing. When in doubt, create a branch
+2.  Clients depend on the replies as they are. Do not rename or remove a
+    key, or change the type of a value, except to correct an error. The
+    file `test/json-shape.txt` has every key of every reply, and the type
+    of its value, and `make test` compares the replies with it. See
+    [`test/README.md`](/doc/trunk/test/README.md) for how to change it.
+3.  Changes to the files `src/json_*.c` affect only the JSON API.
+    `src/json.c` also writes the JSON of other pages and commands, such as
+    `fossil timeline --json`. When in doubt, create a branch
     and post a request for a review.
-3.  The Golden Rule is: *do not break the trunk build*.
+4.  The Golden Rule is: *do not break the trunk build*.
 
 
 <a id="json-c-api"></a>
 # JSON C API
 
-libcson, the underlying JSON API, is a separate project, included in
-fossil in "amalgamation" form: see `extsrc/cson_amalgamation.[ch]`. It has
-thorough API docs and a good deal of information is in its wiki:
+All JSON in Fossil is written and read by the
+[JSON functions of SQLite](https://sqlite.org/json1.html), through a small
+set of functions at the start of [`src/json.c`](/finfo/src/json.c). *Do
+not write JSON with `printf()`-style functions, or read it with your own
+code.* That is how errors in quoting and escaping get in.
 
-[](https://fossil.wanderinghorse.net/wikis/cson/)
+The functions use a database connection of their own, not the one for the
+repository. Thus an error can be reported as JSON even if there is no
+repository, or if it is locked or damaged.
 
-In particular:
+A JSON document is written from start to end into an object of type
+`Json`. `json_finish()` and `json_print()` are the only ways to get the
+finished text. They check that it is valid JSON, and stop Fossil with an
+error if not. They also make sure that it is valid UTF-8: old repositories
+can have text in other encodings, and each byte that is not part of a
+UTF-8 character is read as ISO 8859-1.
 
-[](https://fossil.wanderinghorse.net/wikis/cson/?page=CsonArchitecture)
-
-gives an overview of its architecture. Occasionally new versions of it
-are pulled into the Fossil tree, but other developers generally need not
-concern themselves with that.
-
-(Trivia: the cson wiki's back-end is fossil using this very JSON API,
-living on top of a custom JavaScript+HTML5 application.)
-
-Only a small handful of low-level fossil routines actually input or
-output JSON text (only for reading in POST data and sending the
-response). In the C code we work with the higher-level JSON value
-abstractions provided by cson (conceptually similar to an XML DOM). All
-of the JSON-defined data types are supported, and we can construct JSON
-output of near arbitrary complexity with the caveat that *cyclic data
-structures are strictly forbidden*, and *will* cause memory corruption,
-crashes, double free()'s, or other undefined behaviour. Because JSON
-cannot, without client-specific semantic extensions to JSON, represent
-cyclic structures, it is not anticipated that this will be a
-problem/limitation when generating output for fossil.
+Input must be JSON as defined by RFC 8259. JSON5, which SQLite can also
+read, is refused. `json_members()` gives the members of an object as a
+list of `JsonMember`, with the type of each value. If a key is repeated in
+the input, the first counts.
 
 
 
@@ -88,11 +84,10 @@ The top-level "json" command/path uses its own dispatching mechanism
 which uses either the path (in HTTP mode) or CLI positional arguments to
 dispatch commands (stopping at the first "flag option" (e.g. -foo) in
 CLI mode). The command handlers are simply callback functions which
-return a cson\_value pointer (the C representation of an arbitrary JSON
-value), representing the "payload" of the response (or NULL - not all
-responses need a payload). On error these callbacks set the internal
-JSON error state (detailed in a subsection below) and return NULL. The
-top-level dispatcher then creates a response envelope and returns the
+get a `Json` and write the "payload" of the response to it. If they write
+nothing then the response has no payload. On error these callbacks set the
+internal JSON error state (detailed in a subsection below) and return. The
+top-level dispatcher then creates a response envelope and sends it with the
 "payload" from the command (if any) to the caller. If a callback sets
 the error state, the top-level dispatcher takes care to set the error
 information in the response envelope. In summary:
@@ -107,7 +102,7 @@ information in the response envelope. In summary:
     implement the `fossil_json_f()` callback interface (see
     [`src/json_detail.h`](/finfo/src/json_detail.h)). They are
     responsible for permissions checking, setting any error state, and
-    passing back a payload (if needed - not all commands return a
+    writing a payload (if needed - not all commands have a
     payload). It is strictly forbidden for these callbacks to produce
     any output on stdout/stderr, and doing so effectively corrupts the
     out-bound JSON and HTTP headers.
@@ -128,50 +123,8 @@ _not_ generate any extra output and will `exit()` the app. In the JSON
 API, as a rule of thumb, `fossil_exit()` is only used when we *want* a
 failed request to cause an HTTP 500 error, and it is reserved for
 allocation errors and similar truly catastrophic failures. That said...
-libcson has been hacked to use `fossil_alloc()` and friends for memory
-management, and those routines exit on error, so alloc error handling in
-the JSON command handler code can afford to be a little lax (the
-majority of *potential* errors clients get from the cson API have
-allocation failure as their root cause).
-
-As a side-note: the vast majority (if not all) of the cson API calls are
-"NULL-safe", meaning that will return an error code (or be a no-op) if
-passed NULL arguments. e.g. the following chain of calls will not crash
-if the value we're looking for does not exist, is-not-a String (see
-`cson_value_get_string()` for important details), or if `myObj` is NULL:
-
-```c
-const char * str =
- cson_string_cstr( // get the C-string form of a cson_string
-   cson_value_get_string( // get its cson_string form
-     cson_object_get(myObj,"foo") // search for key in an Object
-   )
- );
-```
-
-If `"foo"` is not found in `myObj` (or if `myObj` is NULL) then v will be
-NULL, as opposed to stepping on a NULL pointer somewhere in that call
-chain.
-
-Note that all cson JSON values except Arrays and Objects are *immutable*
-- you cannot change a string's or number's value, for example. They also
-use reference counting to manage ownership, as documented and
-demonstrated on this page:
-
-[](https://fossil.wanderinghorse.net/wikis/cson/?page=TipsAndTricks)
-
-In short, after creating a new value you must eventually *either* add it
-to a container (Object or Array) to transfer ownership *or* call
-`cson_value_free()` to clean it up (exception: the Fossil/JSON command
-callbacks *return* a value to transfer ownership to the dispatcher).
-Sometimes it's more complex than that, but not normally. Any given value
-may legally be stored in any number of containers (or multiple times
-within one container), as long as *no cycles* are introduced (cycles
-*will* cause undefined behaviour). Ownership is shared using reference
-counting and the value will eventually be freed up when its last
-remaining reference is freed (e.g. when the last container holding it is
-cleaned up). For many examples of using cson in the context of fossil,
-see the existing `json_page_xxx()` functions in `json_*.c`.
+the functions that write JSON exit on such errors themselves, so the
+command handlers need not check for them.
 
 <a id="reporting-errors"></a>
 # Reporting Errors
@@ -184,15 +137,15 @@ To report an error from a command callback, one abstractly needs to:
     error string to be sent to the client. If no error string is set
     then a standard/generic string is used for the given error code.
 -   Clean up any resources created so far by the handler.
--   Return NULL. If it returns non-NULL, the dispatcher will destroy the
-    value and not include it in the error response.
+-   Return. The dispatcher discards whatever was written to the payload,
+    even if it is incomplete, and does not include it in the error response.
 
 That normally looks something like this:
 
 ```
 if(!g.perm.Read){
   json_set_err(FSL_JSON_E_DENIED, "Requires 'o' permissions.");
-  return NULL;
+  return;
 }
 ```
 
@@ -233,7 +186,7 @@ HTTP: `/json/a/b/c`
 HTTP POST or CLI with `--json-input`: /json with POSTed envelope
 `{"command": "a/b/c" …}`
 
-Those will have identical "command paths," and `json_command_path(2)`
+Those will have identical "command paths," and `json_command_arg(2)`
 would return the "b" part.
 
 Caveat: a limitation of this support is that all CLI flags must come
@@ -275,69 +228,68 @@ For example code: the existing command callbacks demonstrate all kinds
 of uses and the various styles of parameter/option inspection. Check out
 any of the functions named `json_page_SOMETHING()`.
 
-<a href="creating-json"></a>
+<a id="creating-json"></a>
 # Creating JSON Data
 
-<a href="creating-json-values"></a>
+<a id="creating-json-values"></a>
 ## Creating JSON Values
 
-cson has a fairly rich API for creating and manipulating the various
-JSON-defined value types. For a detailed overview and demonstration I
-recommend reading:
+This handler writes the payload
+`{"name":"trunk","isLeaf":true,"counts":[1,2]}`:
 
-[](https://fossil.wanderinghorse.net/wikis/cson/?page=HowTo)
+```c
+static void json_page_example(Json *pPay){
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", "trunk");
+  json_add_bool(pPay, "isLeaf", 1);
+  json_open_array(pPay, "counts");
+  json_add_int(pPay, 0, 1);
+  json_add_int(pPay, 0, 2);
+  json_close(pPay);
+  json_close(pPay);
+}
+```
 
-That said, the Fossil/JSON API has several convenience wrappers to save
-a few bytes of typing:
+The second argument is the key. It is 0 for an element of an array, and
+for the document itself. The keys of an object must differ.
 
--   `json_new_string("foo")` is easier to use than
-    `cson_value_new_string("foo", 3)`, and
-    `json_new_string_f("%s","foo")` is more flexible.
--   `json_new_int()` is easier to type than `cson_value_new_integer()`.
--   `cson_output_Blob()` and `cson_parse_Blob()` can write/read JSON
-    to/from fossil `Blob`-type objects.
+-   `json_add_str()` *omits the key* if the string is NULL. Use
+    `json_add_str_or_null()` to get `null` instead.
+-   `json_add_strf()` takes a format and arguments, as `mprintf()` does. Do
+    not give `json_add_str()` text that is a format, or `json_add_strf()`
+    text that is not.
+-   Use `json_add_bool()` for Booleans. SQLite has no Boolean type, so a
+    Boolean column of a query would otherwise become 0 or 1.
+-   `json_add_int()` takes 64-bit integers. JavaScript only has 53 bits of
+    precision.
+-   `json_add_json()` adds another `Json` as a value.
 
-It also provides several lower-level JSON features which aren't of
-general utility but provide necessary functionality for some of the
-framework-level code (e.g. `cson_data_dest_cgi()`), which is only used
-by the deepest of the JSON internals).
+A command other than `fossil json` uses `json_init()` first, and
+`json_print()` last. There are no error codes for it: it calls
+`fossil_fatal()` as usual, before it prints anything.
 
 
-<a href="query-to-json"></a>
+<a id="query-to-json"></a>
 ## Converting SQL Query Results to JSON
 
-The `cson_sqlite3_xxx()` family of functions convert `sqlite3_stmt` rows
-to Arrays or Objects, or convert single columns to a JSON-compatible
-form. See `json_stmt_to_array_of_obj()`,
-`json_stmt_to_array_of_array()` (both in `src/json.c`), and
-`cson_sqlite3_column_to_value()` and friends (in
-`extsrc/cson_amalgamation.h`). They work in an intuitive way for numeric
-types, but they optimistically/naively *assume* that any fields of type
-TEXT or BLOB are actually UTF8 data, and treat them as such. cson's
-string class only handles UTF8 data and it is semantically illegal to
-feed them anything but UTF8. Violating this will likely result in
-down-stream errors (e.g. when emitting the JSON string output). **The
-moral of this story is:** *do not use these APIs to fetch binary data*.
-JSON doesn't do binary and the `cson_string` class does not
-protect itself against clients feeding it non-UTF8 data.
-
-Here's a basic example of using these features:
+`json_add_rows()` runs a query and adds its result as an array, with an
+object for each row:
 
 ```c
 Stmt q = empty_Stmt;
-cson_value * rows = NULL;
 db_prepare(&q, "SELECT a AS a, b AS b, c AS c FROM foo");
-rows = json_stmt_to_array_of_obj( &sql, NULL );
+json_add_rows(pPay, "rows", &q);
 db_finalize(&q);
 // side note: if db_prepare()/finalize() fail (==they exit())
 // then a JSON-format error reponse will be generated.
 ```
 
-On success (and if there were results), `rows` is now an Array value,
-each entry of which contains an Object containing the fields (key/value
-pairs) of each row. `json_stmt_to_array_of_array()` returns each row
-as an Array containing the column values (with no column name
-information).
+`json_add_row()` adds the current row as an object, and
+`json_add_row_array()` as an array, without the names of the columns.
+`json_add_column()` adds a single column. Numbers stay numbers, and NULL
+becomes `null`. A BLOB is read as text, up to its first zero byte. **The
+moral of this story is:** *do not use these functions to fetch binary
+data*. JSON doesn't do binary.
 
 **Note the seemingly superfluous use of the "AS" clause in the above
 SQL.** Having them is actually significant! If a query does *not* use AS
@@ -347,7 +299,4 @@ Because the JSON API needs to return stable field names, we need to use
 AS clauses to be guaranteed that the db driver will return the column
 names we want. Note that the AS clause is often used to translate column
 names into something more JSON-conventional or user-friendly, e.g.
-"SELECT cap AS capabilities...". Alternately, we can convert the
-individual `sqlite3_stmt` column values to JSON using
-`cson_sqlite3_column_to_value()`, without referring directly to the
-db-reported column name.
+"SELECT cap AS capabilities...".

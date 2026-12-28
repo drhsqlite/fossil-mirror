@@ -51,6 +51,9 @@ Returns information about checkin artifacts (commits).
 }
 ```
 
+A file that the checkin removed has the state "removed" and neither a
+"uuid" nor a "downloadPath".
+
 The "parents" property lists the parent hashes of the checkin. The
 "parent" property of file entries refers to the parent hash of that
 file. In the case of a merge there may be essentially an arbitrary
