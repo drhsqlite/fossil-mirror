@@ -19,7 +19,6 @@
 */
 
 #if !defined(_RC_COMPILE_)
-#include "cson_amalgamation.h"
 #endif /* !defined(_RC_COMPILE_) */
 
 /**
@@ -185,11 +184,6 @@ typedef struct JsonPageDef{
   ** the standard value.
   */
   int runMode;
-  /*
-  ** TEMPORARY, until all pages write to a Json: if func is NULL, the
-  ** function that returns the payload as a cson value.
-  */
-  cson_value *(*xCson)(void);
 } JsonPageDef;
 
 /*
@@ -227,24 +221,6 @@ extern const FossilJsonKeys_ FossilJsonKeys;
 ** the dispatch chain).
 */
 void json_page_dispatch_helper(JsonPageDef const *pages, struct Json *pPay);
-
-/*
-** Convenience wrapper around cson_value_new_string().
-** Returns NULL if str is NULL or on allocation error.
-*/
-cson_value * json_new_string( char const * str );
-
-/*
-** Similar to json_new_string(), but takes a printf()-style format
-** specifiers. Supports the printf extensions supported by fossil's
-** mprintf().  Returns NULL if str is NULL or on allocation error.
-**
-** Maintenance note: json_new_string() is NOT variadic because by the
-** time the variadic form was introduced we already had use cases
-** which segfaulted via json_new_string() because they contain printf
-** markup (e.g. wiki content). Been there, debugged that.
-*/
-cson_value * json_new_string_f( char const * fmt, ... );
 
 /*
 ** Returns true if fossil is running in JSON mode and we are either

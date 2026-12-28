@@ -23,23 +23,23 @@
 #include "json_detail.h"
 #endif
 
-static cson_value * json_wiki_create(void);
-static cson_value * json_wiki_get(void);
-static cson_value * json_wiki_list(void);
-static cson_value * json_wiki_preview(void);
-static cson_value * json_wiki_save(void);
-static cson_value * json_wiki_diff(void);
+static void json_wiki_create(Json *pPay);
+static void json_wiki_get(Json *pPay);
+static void json_wiki_list(Json *pPay);
+static void json_wiki_preview(Json *pPay);
+static void json_wiki_save(Json *pPay);
+static void json_wiki_diff(Json *pPay);
 /*
 ** Mapping of /json/wiki/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Wiki[] = {
-{"create", 0, 0, json_wiki_create},
-{"diff", 0, 0, json_wiki_diff},
-{"get", 0, 0, json_wiki_get},
-{"list", 0, 0, json_wiki_list},
-{"preview", 0, 0, json_wiki_preview},
-{"save", 0, 0, json_wiki_save},
-{"timeline", 0, 0, json_timeline_wiki},
+{"create", json_wiki_create, 0},
+{"diff", json_wiki_diff, 0},
+{"get", json_wiki_get, 0},
+{"list", json_wiki_list, 0},
+{"preview", json_wiki_preview, 0},
+{"save", json_wiki_save, 0},
+{"timeline", json_timeline_wiki, 0},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -70,105 +70,87 @@ char * json_wiki_get_uuid_for_rid( int rid )
 }
 
 /*
-** Tries to load a wiki page from the given rid creates a JSON object
-** representation of it. If the page is not found then NULL is
-** returned. If contentFormat is positive then the page content
+** Tries to load a wiki page from the given rid and adds a JSON object
+** representation of it. If contentFormat is positive then the page content
 ** is HTML-ized using fossil's conventional wiki format, if it is
 ** negative then no parsing is performed, if it is 0 then the content
 ** is not returned in the response. If contentFormat is 0 then the
 ** contentSize reflects the number of bytes, not characters, stored in
 ** the page.
 **
-** The returned value, if not NULL, is-a JSON Object owned by the
-** caller. If it returns NULL then it may set g.json's error state.
+** Returns 1 on success. On error, adds nothing, sets g.json's error
+** state and returns 0.
 */
-cson_value * json_get_wiki_page_by_rid(int rid, int contentFormat){
-  Manifest * pWiki = NULL;
-  if( NULL == (pWiki = manifest_get(rid, CFTYPE_WIKI, 0)) ){
+int json_add_wiki_page(Json *p, const char *zKey, int rid, int contentFormat){
+  Manifest *pWiki = manifest_get(rid, CFTYPE_WIKI, 0);
+  Blob content = empty_blob;
+  const char *zBody;
+  char *zUuid;
+  if( pWiki==0 ){
     json_set_err( FSL_JSON_E_UNKNOWN,
                   "Error reading wiki page from manifest (rid=%d).",
                   rid );
-    return NULL;
-  }else{
-    unsigned int len = 0;
-    cson_object * pay = cson_new_object();
-    char const * zBody = pWiki->zWiki;
-    char const * zFormat = NULL;
-    char * zUuid = json_wiki_get_uuid_for_rid(rid);
-    cson_object_set(pay,"name",json_new_string(pWiki->zWikiTitle));
-    cson_object_set(pay,"uuid",json_new_string(zUuid));
-    free(zUuid);
-    zUuid = NULL;
-    if( pWiki->nParent > 0 ){
-      cson_object_set( pay, "parent", json_new_string(pWiki->azParent[0]) )
-        /* Reminder: wiki pages do not branch and have only one parent
-           (except for the initial version, which has no parents). */;
-    }
-    /*cson_object_set(pay,"rid",json_new_int((cson_int_t)rid));*/
-    cson_object_set(pay,"user",json_new_string(pWiki->zUser));
-    cson_object_set(pay,FossilJsonKeys.timestamp,
-                    json_julian_to_timestamp(pWiki->rDate));
-    if(0 == contentFormat){
-      cson_object_set(pay,"size",
-                      json_new_int((cson_int_t)(zBody?strlen(zBody):0)));
-    }else{
-      if( contentFormat>0 ){/*HTML-ize it*/
-        Blob content = empty_blob;
-        Blob raw = empty_blob;
-        zFormat = "html";
-        if(zBody && *zBody){
-          const char *zMimetype = pWiki->zMimetype;
-          if( zMimetype==0 ) zMimetype = "text/x-fossil-wiki";
-          zMimetype = wiki_filter_mimetypes(zMimetype);
-          blob_append(&raw,zBody,-1);
-          if( fossil_strcmp(zMimetype, "text/x-fossil-wiki")==0 ){
-            wiki_convert(&raw,&content,0);
-          }else if( fossil_strcmp(zMimetype, "text/x-markdown")==0 ){
-            markdown_to_html(&raw,0,&content);
-            safe_html_context(DOCSRC_WIKI);
-            safe_html(&content);
-          }else if( fossil_strcmp(zMimetype, "text/plain")==0 ){
-            htmlize_to_blob(&content,blob_str(&raw),blob_size(&raw));
-          }else{
-            json_set_err( FSL_JSON_E_UNKNOWN,
-                          "Unsupported MIME type '%s' for wiki page '%s'.",
-                          zMimetype, pWiki->zWikiTitle );
-            blob_reset(&content);
-            blob_reset(&raw);
-            cson_free_object(pay);
-            manifest_destroy(pWiki);
-            return NULL;
-          }
-          len = (unsigned int)blob_size(&content);
-        }
-        cson_object_set(pay,"size",json_new_int((cson_int_t)len));
-        cson_object_set(pay,"content",
-                        cson_value_new_string(blob_buffer(&content),len));
-        blob_reset(&content);
-        blob_reset(&raw);
-      }else{/*raw format*/
-        zFormat = "raw";
-        len = zBody ? strlen(zBody) : 0;
-        cson_object_set(pay,"size",json_new_int((cson_int_t)len));
-        cson_object_set(pay,"content",cson_value_new_string(zBody,len));
-      }
-      cson_object_set(pay,"contentFormat",json_new_string(zFormat));
-
-    }
-    /*TODO: add 'T' (tag) fields*/
-    /*TODO: add the 'A' card (file attachment) entries?*/
-    manifest_destroy(pWiki);
-    return cson_object_value(pay);
+    return 0;
   }
+  zBody = pWiki->zWiki ? pWiki->zWiki : "";
+  if( contentFormat<=0 || zBody[0]==0 ){
+    blob_append(&content, zBody, -1);
+  }else{/*HTML-ize it*/
+    Blob raw = empty_blob;
+    const char *zMimetype = pWiki->zMimetype;
+    if( zMimetype==0 ) zMimetype = "text/x-fossil-wiki";
+    zMimetype = wiki_filter_mimetypes(zMimetype);
+    blob_append(&raw,zBody,-1);
+    if( fossil_strcmp(zMimetype, "text/x-fossil-wiki")==0 ){
+      wiki_convert(&raw,&content,0);
+    }else if( fossil_strcmp(zMimetype, "text/x-markdown")==0 ){
+      markdown_to_html(&raw,0,&content);
+      safe_html_context(DOCSRC_WIKI);
+      safe_html(&content);
+    }else if( fossil_strcmp(zMimetype, "text/plain")==0 ){
+      htmlize_to_blob(&content,blob_str(&raw),blob_size(&raw));
+    }else{
+      json_set_err( FSL_JSON_E_UNKNOWN,
+                    "Unsupported MIME type '%s' for wiki page '%s'.",
+                    zMimetype, pWiki->zWikiTitle );
+      blob_reset(&raw);
+      manifest_destroy(pWiki);
+      return 0;
+    }
+    blob_reset(&raw);
+  }
+  json_open_object(p, zKey);
+  json_add_str(p, "name", pWiki->zWikiTitle);
+  zUuid = json_wiki_get_uuid_for_rid(rid);
+  json_add_str(p, "uuid", zUuid);
+  free(zUuid);
+  if( pWiki->nParent > 0 ){
+    json_add_str(p, "parent", pWiki->azParent[0])
+      /* Reminder: wiki pages do not branch and have only one parent
+         (except for the initial version, which has no parents). */;
+  }
+  json_add_str(p, "user", pWiki->zUser);
+  json_add_julian(p, FossilJsonKeys.timestamp, pWiki->rDate);
+  json_add_int(p, "size", blob_size(&content));
+  if( contentFormat!=0 ){
+    json_add_str(p, "content", blob_str(&content));
+    json_add_str(p, "contentFormat", contentFormat>0 ? "html" : "raw");
+  }
+  /*TODO: add 'T' (tag) fields*/
+  /*TODO: add the 'A' card (file attachment) entries?*/
+  json_close(p);
+  blob_reset(&content);
+  manifest_destroy(pWiki);
+  return 1;
 }
 
 /*
 ** Searches for the latest version of a wiki page with the given
-** name. If found it behaves like json_get_wiki_page_by_rid(theRid,
-** contentFormat), else it returns NULL.
+** name. If found it behaves like json_add_wiki_page() with its rid,
+** else it sets g.json's error state and returns 0.
 */
-cson_value * json_get_wiki_page_by_name(char const * zPageName,
-                                        int contentFormat){
+static int json_add_wiki_page_by_name(Json *p, const char *zPageName,
+                                      int contentFormat){
   int rid;
   rid = db_int(0,
                "SELECT x.rid FROM tag t, tagxref x, blob b"
@@ -180,9 +162,9 @@ cson_value * json_get_wiki_page_by_name(char const * zPageName,
   if( 0==rid ){
     json_set_err( FSL_JSON_E_RESOURCE_NOT_FOUND, "Wiki page not found: %s",
                   zPageName );
-    return NULL;
+    return 0;
   }
-  return json_get_wiki_page_by_rid(rid, contentFormat);
+  return json_add_wiki_page(p, 0, rid, contentFormat);
 }
 
 
@@ -196,7 +178,7 @@ cson_value * json_get_wiki_page_by_name(char const * zPageName,
 ** [r]aw = -1
 **
 ** The return value is intended for use with
-** json_get_wiki_page_by_rid() and friends.
+** json_add_wiki_page() and friends.
 */
 int json_wiki_get_content_format_flag( int defaultValue ){
   int contentFormat = defaultValue;
@@ -220,27 +202,24 @@ int json_wiki_get_content_format_flag( int defaultValue ){
 ** Helper for /json/wiki/get and /json/wiki/preview. At least one of
 ** zPageName (wiki page name) or zSymname must be set to a
 ** non-empty/non-NULL value. zSymname takes precedence.  On success
-** the result of one of json_get_wiki_page_by_rid() or
-** json_get_wiki_page_by_name() will be returned (owned by the
-** caller). On error g.json's error state is set and NULL is returned.
+** the page is the payload. On error g.json's error state is set.
 */
-static cson_value * json_wiki_get_by_name_or_symname(char const * zPageName,
-                                                     char const * zSymname,
-                                                     int contentFormat ){
+static void json_wiki_get_by_name_or_symname(Json *pPay,
+                                             char const * zPageName,
+                                             char const * zSymname,
+                                             int contentFormat ){
   if(!zSymname || !*zSymname){
-    return json_get_wiki_page_by_name(zPageName, contentFormat);
+    json_add_wiki_page_by_name(pPay, zPageName, contentFormat);
   }else{
     int rid = symbolic_name_to_rid( zSymname ? zSymname : zPageName, "w" );
     if(rid<0){
       json_set_err(FSL_JSON_E_AMBIGUOUS_UUID,
                    "UUID [%s] is ambiguous.", zSymname);
-      return NULL;
     }else if(rid==0){
       json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,
                    "UUID [%s] does not resolve to a wiki page.", zSymname);
-      return NULL;
     }else{
-      return json_get_wiki_page_by_rid(rid, contentFormat);
+      json_add_wiki_page(pPay, 0, rid, contentFormat);
     }
   }
 }
@@ -249,14 +228,14 @@ static cson_value * json_wiki_get_by_name_or_symname(char const * zPageName,
 ** Implementation of /json/wiki/get.
 **
 */
-static cson_value * json_wiki_get(void){
+static void json_wiki_get(Json *pPay){
   char const * zPageName;
   char const * zSymName = NULL;
   int contentFormat = -1;
   if( !g.perm.RdWiki && !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' or 'j' access.");
-    return NULL;
+    return;
   }
   zPageName = json_find_option_cstr2("name",NULL,"n",g.json.dispatchDepth+1);
 
@@ -265,7 +244,7 @@ static cson_value * json_wiki_get(void){
   if((!zPageName||!*zPageName) && (!zSymName || !*zSymName)){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
             "At least one of the 'name' or 'uuid' arguments must be provided.");
-    return NULL;
+    return;
   }
 
   /* TODO: see if we have a page named zPageName. If not, try to resolve
@@ -273,22 +252,21 @@ static cson_value * json_wiki_get(void){
   */
 
   contentFormat = json_wiki_get_content_format_flag(contentFormat);
-  return json_wiki_get_by_name_or_symname( zPageName, zSymName, contentFormat );
+  json_wiki_get_by_name_or_symname(pPay, zPageName, zSymName, contentFormat);
 }
 
 /*
 ** Implementation of /json/wiki/preview.
 */
-static cson_value * json_wiki_preview(void){
+static void json_wiki_preview(Json *pPay){
   char const * zContent = NULL;
   char const * zMime = NULL;
-  cson_value * pay = NULL;
   Blob contentOrig = empty_blob;
   Blob contentHtml = empty_blob;
   if( !g.perm.WrWiki ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'k' access.");
-    return NULL;
+    return;
   }
 
   if( g.json.ePayload==JSON_TYPE_OBJECT ){
@@ -302,7 +280,7 @@ static cson_value * json_wiki_preview(void){
                 "The 'payload' property must be either a string containing the "
                 "Fossil wiki code to preview or an object with body + mimetype "
                 "properties.");
-    return NULL;
+    return;
   }
   blob_append(&contentOrig, zContent, -1);
   zMime = wiki_filter_mimetypes(zMime);
@@ -318,10 +296,8 @@ static cson_value * json_wiki_preview(void){
     wiki_convert( &contentOrig, &contentHtml, 0 );
   }
   blob_reset( &contentOrig );
-  pay = cson_value_new_string( blob_str(&contentHtml),
-                               (unsigned int)blob_size(&contentHtml));
+  json_add_str(pPay, 0, blob_str(&contentHtml));
   blob_reset( &contentHtml );
-  return pay;
 }
 
 
@@ -342,13 +318,12 @@ static cson_value * json_wiki_preview(void){
 ** If allowCreateIfNotExists is true then this function will allow a new
 ** page to be created even if createMode is false.
 */
-static cson_value * json_wiki_create_or_save(char createMode,
-                                             char allowCreateIfNotExists){
+static void json_wiki_create_or_save(Json *pPay, char createMode,
+                                     char allowCreateIfNotExists){
   Blob content = empty_blob;  /* wiki  page content */
   JsonMember *pName;          /* wiki page name */
   char const * zPageName;     /* its text */
   JsonMember *pContent;       /* passed-in content */
-  cson_value * payV = NULL;   /* payload/return value */
   char const * zMimeType = 0;
   int rid;
   if( (createMode && !g.perm.NewWiki)
@@ -356,19 +331,19 @@ static cson_value * json_wiki_create_or_save(char createMode,
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires '%c' permissions.",
                  (createMode ? 'f' : 'k'));
-    return NULL;
+    return;
   }
   pName = json_req_payload_get("name");
   if( pName==0 ){
     json_set_err( FSL_JSON_E_MISSING_ARGS,
                   "'name' parameter is missing.");
-    return NULL;
+    return;
   }
   zPageName = json_member_str(pName);
   if(!zPageName || !*zPageName){
     json_set_err(FSL_JSON_E_INVALID_ARGS,
                  "'name' parameter must be a non-empty string.");
-    return NULL;
+    return;
   }
   rid = db_int(0,
      "SELECT x.rid FROM tag t, tagxref x"
@@ -382,13 +357,13 @@ static cson_value * json_wiki_create_or_save(char createMode,
       json_set_err(FSL_JSON_E_RESOURCE_ALREADY_EXISTS,
                    "Wiki page '%s' already exists.",
                    zPageName);
-      goto error;
+      return;
     }
   }else if(!createMode && !allowCreateIfNotExists){
     json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,
                  "Wiki page '%s' not found.",
                  zPageName);
-    goto error;
+    return;
   }
 
   pContent = json_req_payload_get("content");
@@ -396,12 +371,12 @@ static cson_value * json_wiki_create_or_save(char createMode,
     if( !createMode && (rid || !allowCreateIfNotExists) ){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'content' parameter is missing.");
-      goto error;
+      return;
     }
   }else if( pContent->eType!=JSON_TYPE_STRING ){
     json_set_err(FSL_JSON_E_INVALID_ARGS,
                  "'content' parameter must be a string.");
-    goto error;
+    return;
   }else{
     blob_append(&content, pContent->zValue, -1);
   }
@@ -414,47 +389,40 @@ static cson_value * json_wiki_create_or_save(char createMode,
   /*
     Our return value here has a race condition: if this operation
     is called concurrently for the same wiki page via two requests,
-    payV could reflect the results of the other save operation.
+    pPay could reflect the results of the other save operation.
   */
-  payV = json_get_wiki_page_by_name(zPageName, 0);
-  return payV;
-
-error:
-  assert( 0 != g.json.resultCode );
-  return NULL;
+  json_add_wiki_page_by_name(pPay, zPageName, 0);
 }
 
 /*
 ** Implementation of /json/wiki/create.
 */
-static cson_value * json_wiki_create(void){
-  return json_wiki_create_or_save(1,0);
+static void json_wiki_create(Json *pPay){
+  json_wiki_create_or_save(pPay, 1, 0);
 }
 
 /*
 ** Implementation of /json/wiki/save.
 */
-static cson_value * json_wiki_save(void){
+static void json_wiki_save(Json *pPay){
   char const createIfNotExists = json_getenv_bool("createIfNotExists",0);
-  return json_wiki_create_or_save(0,createIfNotExists);
+  json_wiki_create_or_save(pPay, 0, createIfNotExists);
 }
 
 /*
 ** Implementation of /json/wiki/list.
 */
-static cson_value * json_wiki_list(void){
-  cson_value * listV = NULL;
-  cson_array * list = NULL;
+static void json_wiki_list(Json *pPay){
   char const * zGlob = NULL;
   Stmt q = empty_Stmt;
   Blob sql = empty_blob;
   char const verbose = json_find_option_bool("verbose",NULL,"v",0);
-  char fInvert = json_find_option_bool("invert",NULL,"i",0);;
+  char fInvert = json_find_option_bool("invert",NULL,"i",0);
 
   if( !g.perm.RdWiki && !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'j' or 'o' permissions.");
-    return NULL;
+    return;
   }
   blob_append(&sql,"SELECT"
               " DISTINCT substr(tagname,6) as name"
@@ -477,42 +445,23 @@ static cson_value * json_wiki_list(void){
   blob_append(&sql," ORDER BY lower(name)", -1);
   db_prepare(&q,"%s", blob_sql_text(&sql));
   blob_reset(&sql);
-  listV = cson_value_new_array();
-  list = cson_value_get_array(listV);
+  json_open_array(pPay, 0);
   while( SQLITE_ROW == db_step(&q) ){
-    cson_value * v;
-    if( verbose ){
-      char const * name = db_column_text(&q,0);
-      v = json_get_wiki_page_by_name(name,0);
-    }else{
-      v = cson_sqlite3_column_to_value(q.pStmt,0);
-    }
-    if(!v){
+    if( !verbose ){
+      json_add_column(pPay, 0, q.pStmt, 0);
+    }else if( !json_add_wiki_page_by_name(pPay, db_column_text(&q,0), 0) ){
       json_set_err(FSL_JSON_E_UNKNOWN,
                    "Could not convert wiki name column to JSON.");
-      goto error;
-    }else if( 0 != cson_array_append( list, v ) ){
-      cson_value_free(v);
-      json_set_err(FSL_JSON_E_ALLOC,"Could not append wiki page name to array.")
-        /* OOM (or maybe numeric overflow) are the only realistic
-           error codes for that particular failure.*/;
-      goto error;
+      break;
     }
   }
-  goto end;
-  error:
-  assert(0 != g.json.resultCode);
-  cson_value_free(listV);
-  listV = NULL;
-  end:
+  json_close(pPay);
   db_finalize(&q);
-  return listV;
 }
 
-static cson_value * json_wiki_diff(void){
+static void json_wiki_diff(Json *pPay){
   char const * zV1 = NULL;
   char const * zV2 = NULL;
-  cson_object * pay = NULL;
   int argPos = g.json.dispatchDepth;
   int r1 = 0, r2 = 0;
   Manifest * pW1 = NULL, *pW2 = NULL;
@@ -523,7 +472,7 @@ static cson_value * json_wiki_diff(void){
   if( !g.perm.Hyperlink ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'h' permissions.");
-    return NULL;
+    return;
   }
 
 
@@ -532,7 +481,7 @@ static cson_value * json_wiki_diff(void){
   if(!zV1 || !*zV1 || !zV2 || !*zV2) {
     json_set_err(FSL_JSON_E_INVALID_ARGS,
                  "Requires both 'v1' and 'v2' arguments.");
-    return NULL;
+    return;
   }
 
   r1 = symbolic_name_to_rid( zV1, "w" );
@@ -571,44 +520,38 @@ static cson_value * json_wiki_diff(void){
   blob_reset(&w1);
   blob_reset(&w2);
 
-  pay = cson_new_object();
+  json_open_object(pPay, 0);
 
   zUuid = json_wiki_get_uuid_for_rid( pW1->rid );
-  cson_object_set(pay, "v1", json_new_string(zUuid) );
+  json_add_str(pPay, "v1", zUuid);
   free(zUuid);
   zUuid = json_wiki_get_uuid_for_rid( pW2->rid );
-  cson_object_set(pay, "v2", json_new_string(zUuid) );
+  json_add_str(pPay, "v2", zUuid);
   free(zUuid);
   zUuid = NULL;
 
   manifest_destroy(pW1);
   manifest_destroy(pW2);
 
-  cson_object_set(pay, "diff",
-                  cson_value_new_string( blob_str(&d),
-                                         (unsigned int)blob_size(&d)));
+  json_add_str(pPay, "diff", blob_str(&d));
+  json_close(pPay);
+  blob_reset(&d);
+  return;
 
-  return cson_object_value(pay);
-
-  manifest:
+manifest:
   json_set_err(FSL_JSON_E_UNKNOWN,
                "Could not load wiki manifest for UUID [%s].",
                zErrTag);
-  goto end;
+  return;
 
-  ambiguous:
+ambiguous:
   json_set_err(FSL_JSON_E_AMBIGUOUS_UUID,
                "UUID [%s] is ambiguous.", zErrTag);
-  goto end;
+  return;
 
-  invalid:
+invalid:
   json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,
                "UUID [%s] not found.", zErrTag);
-  goto end;
-
-  end:
-  cson_free_object(pay);
-  return NULL;
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

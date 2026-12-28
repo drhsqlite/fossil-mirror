@@ -1,5 +1,5 @@
-C Write\sthe\sreplies\sof\sthe\sJSON\spages\sfor\sbranches,\sconfiguration,\sdiffs,\sdirectories,\sfile\shistory,\sstatus\sand\stags\swith\sthe\sfunctions\sof\sSQLite.\sThe\soutput\sis\sthe\ssame.
-D 2026-12-28T22:57:52.943
+C Write\sthe\sreplies\sof\sthe\sJSON\spages\sfor\sartifacts,\stimelines\sand\swiki\spages\swith\sthe\sfunctions\sof\sSQLite,\swhich\swas\sthe\slast\suse\sof\scson\sin\sthe\sJSON\sAPI.\sThe\soutput\sis\sthe\ssame.\sRemove\sthe\sfunctions\swhich\sadapted\scson\svalues\sto\sthe\snew\sframework.
+D 2026-12-28T23:03:02.346
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -484,11 +484,11 @@ F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880
 F src/import.c 55fee0145b5aba802c083d751dd2568673ea78343ee87aae0c65203ae39c0e4a
 F src/info.c 8a5637ae78f8589162facc03075b8faf52838991ef5559ecb58fd4692cbb546e
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
-F src/json.c 96a10bba9d90315a31f74cc12a8efe0a0693552f9a54dc3b4a9d94b13ce2d149
-F src/json_artifact.c 9d58433638bf8a8ad18894b50f66c7f0ab15423f2989cad5696ae989541d2f3d
+F src/json.c 79d55312f4d51be3b51a069b685cbebacf0f0fdcfb304426f8d2a7a5e3bef500
+F src/json_artifact.c 0dd7dc499c55c1ce5b5c92f001dbe7365cd7aa32146ac459bf8bb25a5b9cd24d
 F src/json_branch.c 0970ed655b2ab5cf5665329f8f9868895cb0dcefcc06da0d98d8af120b1fb508
 F src/json_config.c b5aac7dc44a561f74c0a7059c2864524d7f62003c5169094c8c950b7b93d4156
-F src/json_detail.h 6436758328f13f998e5348ff1b7328f910bea2ee2994f920570d41ff58267577
+F src/json_detail.h 62419ce00bb0138f65d0598188e4cc4a0a665c025af079977d4d5fb18b23051d
 F src/json_diff.c a104f4075cff8c45de4e5860030f95ffeb9957699781d7ce5abddade830844c4
 F src/json_dir.c 8705b98ef11a9cc7cf66b23064047f09cc24c05cc85057e805c0ffb7cd3959fb
 F src/json_finfo.c d5bd0dda741853dd40d8e001720f4682df719f9ab113559580f3f72fcaa65009
@@ -497,9 +497,9 @@ F src/json_query.c 10dce33d0e9a085466f76816cfd05cd6dc5af1752c971122f73b25f83cbf3
 F src/json_report.c cd3619f9f9df3f0f640665367aee23dcce342bef3187c9d8e4e5b86d1b3ddb40
 F src/json_status.c 49bd12551e9ded75ca1fda4a914a7becc5f04b10df7cf0877884c5466a6cb26e
 F src/json_tag.c 93108790785dff2a0e1d05a57cc596ed7316b3e6f276b7bee95c3f4b6100e1ad
-F src/json_timeline.c c2f6cd4021135dab3bcbee86c255cc8bfad4031e894ef6dbdb92317b507dcffe
+F src/json_timeline.c 109edd9e4644401d27fb4d38366776362255fe661bd5142504c75398e138e269
 F src/json_user.c fed4b6f24b8ea2e5acbb569e199f8092095f8ff562d6015f8c1270c03ae88097
-F src/json_wiki.c 42acbb003329f69af5b4a1f17093cc8ee0784e6a93b0f59a5663c00b2c700754
+F src/json_wiki.c 913066b5314a13c6ac64ad77af81701559760d224381bcabf2e13eac63989d8c
 F src/leaf.c 9a8dfd1a8ac01f2e3a30434890b0bc1389b73821010adc4650f895d7f48def68
 F src/loadctrl.c 79cb05feae5af9a190f129e3d5b3c86135f76ec74d114dc7f06f408bfdb41f66
 F src/login.c f818438cda813d45744edc15719a7d4c4446a85d5ca375a9c0ac8c5693bfd02f
@@ -1050,8 +1050,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 3ac77b129b3dfc85d4ab1eebfda8e83863769d8df434dbec83fd28cb7a11ac3c
-R 5d4eaaaf4b1779a96b0329b113643435
+P 380724ff6cc6144807f535af3e77b15a991883caee75f227bf0be56ab7058311
+R ee41594cf3a6cb0c64e16de3f44dd315
 U wyoung
-Z be066ba5d8348acb620ba346dad4ad78
+Z b897b4256e6dfac84362b49221f9935f
 # Remove this line to create a well-formed Fossil manifest.

@@ -26,17 +26,20 @@
 /*
 ** Internal callback for /json/artifact handlers. rid refers to
 ** the rid of a given type of artifact, and each callback is
-** specialized to return a JSON form of one type of artifact.
+** specialized to write a JSON form of one type of artifact.
 **
 ** Implementations may assert() that rid refers to requested artifact
 ** type, since mismatches in the artifact types come from
 ** json_page_artifact() as opposed to client data.
 **
-** The pParent parameter points to the response payload object.  It
-** _may_ be used to populate "top-level" information in the response
-** payload, but normally this is neither necessary nor desired.
+** pPay is the response payload object, which is open. The callback
+** adds the properties to it, except for "type" and "uuid", which come
+** after them, and for the artifact object, which comes last. If the
+** callback has that object, it writes it to pArtifact.
+**
+** Returns 0 if there is no such artifact. It may set g.json's error state.
 */
-typedef cson_value * (*artifact_f)( cson_object * pParent, int rid );
+typedef int (*artifact_f)(Json *pPay, Json *pArtifact, int rid);
 
 /*
 ** Internal per-artifact-type dispatching helper.
@@ -56,37 +59,31 @@ typedef struct ArtifactDispatchEntry {
 
 
 /*
-** Generates a JSON Array reference holding the parent UUIDs (as strings).
-** If it finds no matches then it returns NULL (OOM is a fatal error).
-**
-** Returned value is NULL or an Array owned by the caller.
+** Adds an array holding the parent UUIDs (as strings) of the check-in
+** rid, unless it has none.
 */
-cson_value * json_parent_uuids_for_ci( int rid ){
+static void json_add_parents(Json *p, const char *zKey, int rid){
   Stmt q = empty_Stmt;
-  cson_array * pParents = NULL;
+  int n;
   db_prepare( &q,
               "SELECT uuid FROM plink, blob"
               " WHERE plink.cid=%d AND blob.rid=plink.pid"
               " ORDER BY plink.isprim DESC",
               rid );
-  while( SQLITE_ROW==db_step(&q) ){
-    if(!pParents) {
-      pParents = cson_new_array();
-    }
-    cson_array_append( pParents, cson_sqlite3_column_to_value( q.pStmt, 0 ) );
+  for(n=0; SQLITE_ROW==db_step(&q); n++){
+    if( n==0 ) json_open_array(p, zKey);
+    json_add_column(p, 0, q.pStmt, 0);
   }
+  if( n>0 ) json_close(p);
   db_finalize(&q);
-  return cson_array_value(pParents);
 }
 
 /*
-** Generates an artifact Object for the given rid,
-** which must refer to a Check-in.
-**
-** Returned value is NULL or an Object owned by the caller.
+** Adds an artifact Object for the given rid, which must refer to a
+** Check-in. Returns 0 if there is no such check-in, else 1.
 */
-cson_value * json_artifact_for_ci( int rid, char showFiles ){
-  cson_value * v = NULL;
+int json_add_checkin(Json *p, const char *zKey, int rid, int showFiles){
+  int found = 0;
   Stmt q = empty_Stmt;
 
   db_prepare(&q,
@@ -101,25 +98,22 @@ cson_value * json_artifact_for_ci( int rid, char showFiles ){
              rid, rid
              );
   if( db_step(&q)==SQLITE_ROW ){
-    cson_object * o;
-    cson_value * tmpV = NULL;
     const char *zUuid = db_column_text(&q, 0);
     const char *zUser;
     const char *zComment;
     char * zEUser, * zEComment;
     i64 mtime, omtime;
-    v = cson_value_new_object();
-    o = cson_value_get_object(v);
-#define SET(K,V) cson_object_set(o,(K), (V))
-    SET("type", json_new_string("checkin") );
-    SET("uuid",json_new_string(zUuid));
-    SET("isLeaf", cson_value_new_bool(is_a_leaf(rid)));
+    found = 1;
+    json_open_object(p, zKey);
+    json_add_str(p, "type", "checkin");
+    json_add_str(p, "uuid", zUuid);
+    json_add_bool(p, "isLeaf", is_a_leaf(rid));
 
     mtime = db_column_int64(&q,1);
-    SET("timestamp",json_new_int(mtime));
+    json_add_int(p, "timestamp", mtime);
     omtime = db_column_int64(&q,2);
     if(omtime && (omtime!=mtime)){
-      SET("originTime",json_new_int(omtime));
+      json_add_int(p, "originTime", omtime);
     }
 
     zUser = db_column_text(&q,3);
@@ -127,13 +121,13 @@ cson_value * json_artifact_for_ci( int rid, char showFiles ){
                    "SELECT value FROM tagxref WHERE tagid=%d AND rid=%d",
                    TAG_USER, rid);
     if(zEUser){
-      SET("user", json_new_string(zEUser));
+      json_add_str(p, "user", zEUser);
       if(0!=fossil_strcmp(zEUser,zUser)){
-        SET("originUser",json_new_string(zUser));
+        json_add_str(p, "originUser", zUser);
       }
       free(zEUser);
     }else{
-      SET("user",json_new_string(zUser));
+      json_add_str(p, "user", zUser);
     }
 
     zComment = db_column_text(&q,4);
@@ -141,95 +135,51 @@ cson_value * json_artifact_for_ci( int rid, char showFiles ){
                    "SELECT value FROM tagxref WHERE tagid=%d AND rid=%d",
                    TAG_COMMENT, rid);
     if(zEComment){
-      SET("comment",json_new_string(zEComment));
+      json_add_str(p, "comment", zEComment);
       if(0 != fossil_strcmp(zEComment,zComment)){
-        SET("originComment", json_new_string(zComment));
+        json_add_str(p, "originComment", zComment);
       }
       free(zEComment);
     }else{
-      SET("comment",json_new_string(zComment));
+      json_add_str(p, "comment", zComment);
     }
 
-    tmpV = json_parent_uuids_for_ci(rid);
-    if(tmpV){
-      SET("parents", tmpV);
-    }
-
-    tmpV = json_tags_for_checkin_rid(rid,0);
-    if(tmpV){
-      SET("tags",tmpV);
-    }
-
+    json_add_parents(p, "parents", rid);
+    json_add_tags(p, "tags", rid);
     if( showFiles ){
-      tmpV = json_get_changed_files(rid, 1);
-      if(tmpV){
-        SET("files",tmpV);
-      }
+      json_add_changed_files(p, "files", rid,
+                             json_get_changed_files_ELIDE_PARENT);
     }
-
-#undef SET
+    json_close(p);
   }
   db_finalize(&q);
-  return v;
+  return found;
 }
 
 /*
 ** Very incomplete/incorrect impl of /json/artifact/TICKET_ID.
 */
-cson_value * json_artifact_ticket( cson_object * zParent, int rid ){
-  cson_object * pay = NULL;
+static int json_artifact_ticket(Json *pPay, Json *pArtifact, int rid){
   Manifest *pTktChng = NULL;
   if(! g.perm.RdTkt ){
     g.json.resultCode = FSL_JSON_E_DENIED;
-    return NULL;
+    return 0;
   }
 
   pTktChng = manifest_get(rid, CFTYPE_TICKET, 0);
   if( pTktChng==0 ){
     g.json.resultCode = FSL_JSON_E_MANIFEST_READ_FAILED;
-    return NULL;
+    return 0;
   }
-  pay = cson_new_object();
-  cson_object_set(pay, "eventType", json_new_string("ticket"));
-  cson_object_set(pay, "uuid", json_new_string(pTktChng->zTicketUuid));
-  cson_object_set(pay, "user", json_new_string(pTktChng->zUser));
-  cson_object_set(pay, "timestamp", json_julian_to_timestamp(pTktChng->rDate));
+  json_open_object(pArtifact, 0);
+  json_add_str(pArtifact, "eventType", "ticket");
+  json_add_str(pArtifact, "uuid", pTktChng->zTicketUuid);
+  json_add_str(pArtifact, "user", pTktChng->zUser);
+  json_add_julian(pArtifact, "timestamp", pTktChng->rDate);
+  json_close(pArtifact);
   manifest_destroy(pTktChng);
-  return cson_object_value(pay);
+  return 1;
 }
-
-/*
-** Sub-impl of /json/artifact for check-ins.
-*/
-static cson_value * json_artifact_ci( cson_object * zParent, int rid ){
-  if(!g.perm.Read){
-    json_set_err( FSL_JSON_E_DENIED,
-                  "Viewing check-ins requires 'o' privileges." );
-    return NULL;
-  }else{
-    cson_value * artV = json_artifact_for_ci(rid, 1);
-    cson_object * art = cson_value_get_object(artV);
-    if(art){
-      cson_object_merge( zParent, art, CSON_MERGE_REPLACE );
-      cson_free_object(art);
-    }
-    return cson_object_value(zParent);
-  }
-}
-
-/*
-** Internal mapping of /json/artifact/FOO commands/callbacks.
-*/
-static ArtifactDispatchEntry ArtifactDispatchList[] = {
-{"checkin", json_artifact_ci},
-{"file", json_artifact_file},
-/*{"tag", NULL}, //impl missing */
-/*{"technote", NULL}, //impl missing */
-{"ticket", json_artifact_ticket},
-{"wiki", json_artifact_wiki},
-/* Final entry MUST have a NULL name. */
-{NULL,NULL}
-};
 
 /*
 ** Internal helper which returns:
@@ -249,18 +199,17 @@ static int json_artifact_get_content_format_flag(void){
   return contentFormat;
 }
 
-extern int json_wiki_get_content_format_flag(int defaultValue) /* json_wiki.c*/;
-
-cson_value * json_artifact_wiki(cson_object * zParent, int rid){
+/*
+** Sub-impl of /json/artifact for wiki pages.
+*/
+static int json_artifact_wiki(Json *pPay, Json *pArtifact, int rid){
   if( ! g.perm.RdWiki ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'j' privileges.");
-    return NULL;
-  }else{
-    enum { MagicValue = -9 };
-    int const contentFormat = json_artifact_get_content_format_flag();
-    return json_get_wiki_page_by_rid(rid, contentFormat);
+    return 0;
   }
+  return json_add_wiki_page(pArtifact, 0, rid,
+                            json_artifact_get_content_format_flag());
 }
 
 /*
@@ -280,20 +229,19 @@ char const * json_artifact_status_to_string( char isNew, char isDel ){
        : "modified");
 }
 
-cson_value * json_artifact_file(cson_object * zParent, int rid){
-  cson_object * pay = NULL;
+/*
+** Sub-impl of /json/artifact for files.
+*/
+static int json_artifact_file(Json *pPay, Json *pArtifact, int rid){
   Stmt q = empty_Stmt;
-  cson_array * checkin_arr = NULL;
   int contentFormat;
   i64 contentSize = -1;
   char * parentUuid;
   if( ! g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' privileges.");
-    return NULL;
+    return 0;
   }
-
-  pay = zParent;
 
   contentFormat = json_artifact_get_content_format_flag();
   if( 0 != contentFormat ){
@@ -302,8 +250,7 @@ cson_value * json_artifact_file(cson_object * zParent, int rid){
     char const * zFormat = (contentFormat<1) ? "raw" : "html";
     content_get(rid, &content);
     zMime = mimetype_from_content(&content);
-    cson_object_set(zParent, "contentType",
-                    json_new_string(zMime ? zMime : "text/plain"));
+    json_add_str(pPay, "contentType", zMime ? zMime : "text/plain");
     if(!zMime){/* text/plain */
       if(0 < blob_size(&content)){
         if( 0 < contentFormat ){/*HTML-size it*/
@@ -315,18 +262,16 @@ cson_value * json_artifact_file(cson_object * zParent, int rid){
           blob_reset( &html );
         }/*else as-is*/
       }
-      cson_object_set(zParent, "content",
-                      cson_value_new_string(blob_str(&content),
-                                            (unsigned int)blob_size(&content)));
+      json_add_str(pPay, "content", blob_str(&content));
     }/*else binary: ignore*/
     contentSize = blob_size(&content);
-    cson_object_set(zParent, "contentSize", json_new_int(contentSize) );
-    cson_object_set(zParent, "contentFormat", json_new_string(zFormat) );
+    json_add_int(pPay, "contentSize", contentSize);
+    json_add_str(pPay, "contentFormat", zFormat);
     blob_reset(&content);
   }
   contentSize = db_int64(-1, "SELECT size FROM blob WHERE rid=%d", rid);
   assert( -1 < contentSize );
-  cson_object_set(zParent, "size", json_new_int(contentSize) );
+  json_add_int(pPay, "size", contentSize);
 
   parentUuid = db_text(NULL,
                        "SELECT DISTINCT p.uuid "
@@ -337,28 +282,22 @@ cson_value * json_artifact_file(cson_object * zParent, int rid){
                        rid
                        );
   if(parentUuid){
-    cson_object_set( zParent, "parent", json_new_string(parentUuid) );
+    json_add_str(pPay, "parent", parentUuid);
     fossil_free(parentUuid);
   }
 
   /* Find check-ins associated with this file... */
   db_prepare(&q,
       "SELECT filename.name AS name, "
-      "  (mlink.pid==0) AS isNew,"
-      "  (mlink.fid==0) AS isDel,"
       "  cast(strftime('%%s',event.mtime) as int) AS timestamp,"
       "  coalesce(event.ecomment,event.comment) as comment,"
       "  coalesce(event.euser,event.user) as user,"
-#if 0
-      "  a.size AS size," /* same for all check-ins. */
-#endif
       "  b.uuid as checkin, "
-#if 0
-      "  mlink.mperm as mperm,"
-#endif
       "  coalesce((SELECT value FROM tagxref"
                       "  WHERE tagid=%d AND tagtype>0 AND "
-                      " rid=mlink.mid),'trunk') as branch"
+                      " rid=mlink.mid),'trunk') as branch,"
+      "  (mlink.pid==0) AS isNew,"
+      "  (mlink.fid==0) AS isDel"
       "  FROM mlink, filename, event, blob a, blob b"
       " WHERE filename.fnid=mlink.fnid"
       "   AND event.objid=mlink.mid"
@@ -368,37 +307,47 @@ cson_value * json_artifact_file(cson_object * zParent, int rid){
       "   ORDER BY filename.name, event.mtime",
       TAG_BRANCH, rid
     );
-  /* TODO: add a "state" flag for the file in each check-in,
-     e.g. "modified", "new", "deleted".
-   */
-  checkin_arr = cson_new_array();
-  cson_object_set(pay, "checkins", cson_array_value(checkin_arr));
-  while( (SQLITE_ROW==db_step(&q) ) ){
-    cson_object * row = cson_value_get_object(
-                           cson_sqlite3_row_to_object(q.pStmt));
-    /* FIXME: move this isNew/isDel stuff into an SQL CASE statement. */
-    char const isNew = cson_value_get_bool(cson_object_get(row,"isNew"));
-    char const isDel = cson_value_get_bool(cson_object_get(row,"isDel"));
-    cson_object_set(row, "isNew", NULL);
-    cson_object_set(row, "isDel", NULL);
-    cson_object_set(row, "state", json_new_string(
-                            json_artifact_status_to_string(isNew, isDel)));
-    cson_array_append( checkin_arr, cson_object_value(row) );
+  json_open_array(pPay, "checkins");
+  while( SQLITE_ROW==db_step(&q) ){
+    json_open_object(pPay, 0);
+    json_add_column(pPay, "name", q.pStmt, 0);
+    json_add_column(pPay, "timestamp", q.pStmt, 1);
+    json_add_column(pPay, "comment", q.pStmt, 2);
+    json_add_column(pPay, "user", q.pStmt, 3);
+    json_add_column(pPay, "checkin", q.pStmt, 4);
+    json_add_column(pPay, "branch", q.pStmt, 5);
+    json_add_str(pPay, "state",
+                 json_artifact_status_to_string(db_column_int(&q, 6),
+                                                db_column_int(&q, 7)));
+    json_close(pPay);
   }
+  json_close(pPay);
   db_finalize(&q);
-  return cson_object_value(pay);
+  return 1;
 }
+
+/*
+** Internal mapping of /json/artifact/FOO commands/callbacks, except for
+** check-ins.
+*/
+static const ArtifactDispatchEntry ArtifactDispatchList[] = {
+{"file", json_artifact_file},
+/*{"tag", NULL}, //impl missing */
+/*{"technote", NULL}, //impl missing */
+{"ticket", json_artifact_ticket},
+{"wiki", json_artifact_wiki},
+/* Final entry MUST have a NULL name. */
+{NULL,NULL}
+};
 
 /*
 ** Impl of /json/artifact. This basically just determines the type of
 ** an artifact and forwards the real work to another function.
 */
-cson_value * json_page_artifact(void){
-  cson_object * pay = NULL;
+void json_page_artifact(Json *pPay){
   char const * zName = NULL;
   char const * zType = NULL;
   char const * zUuid = NULL;
-  cson_value * entry = NULL;
   Blob uuid = empty_blob;
   int rc;
   int rid = 0;
@@ -407,7 +356,7 @@ cson_value * json_page_artifact(void){
   if(!zName || !*zName) {
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "Missing 'name' argument.");
-    return NULL;
+    return;
   }
 
   if( validate16(zName, strlen(zName)) ){
@@ -425,16 +374,16 @@ cson_value * json_page_artifact(void){
   /* FIXME: check for a filename if all else fails. */
   if(1==rc){
     g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND;
-    goto error;
+    goto end;
   }else if(2==rc){
     g.json.resultCode = FSL_JSON_E_AMBIGUOUS_UUID;
-    goto error;
+    goto end;
   }
   zUuid = blob_str(&uuid);
   rid = db_int(0, "SELECT rid FROM blob WHERE uuid=%Q", zUuid);
   if(0==rid){
     g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND;
-    goto error;
+    goto end;
   }
 
   if( db_exists("SELECT 1 FROM mlink WHERE mid=%d", rid)
@@ -455,50 +404,42 @@ cson_value * json_page_artifact(void){
     goto handle_entry;
   }else{
     g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND;
-    goto error;
+    goto end;
   }
 
-  error:
-  assert( 0 != g.json.resultCode );
-  goto veryend;
-
-  handle_entry:
-  pay = cson_new_object();
-  assert( (NULL != zType) && "Internal dispatching error." );
-  for( ; dispatcher->name; ++dispatcher ){
-    if(0!=fossil_strcmp(dispatcher->name, zType)){
-      continue;
-    }else{
-      entry = (*dispatcher->func)(pay, rid);
-      break;
+handle_entry:
+  if( fossil_strcmp(zType, "checkin")==0 ){
+    if(!g.perm.Read){
+      json_set_err( FSL_JSON_E_DENIED,
+                    "Viewing check-ins requires 'o' privileges." );
+    }else if( !json_add_checkin(pPay, 0, rid, 1) ){
+      json_open_object(pPay, 0);
+      json_add_str(pPay, "type", zType);
+      json_add_str(pPay, "uuid", zUuid);
+      json_close(pPay);
     }
-  }
-  if(entry==0){
-    g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND
-      /* This is not quite right. We need a new result code
-         for this case. */;
-    g.zErrMsg = mprintf("Missing implementation for "
-                        "artifacts of this type.");
-    goto error;
-  }
-  if(!g.json.resultCode){
-    assert( NULL != entry );
-    assert( NULL != zType );
-    cson_object_set( pay, "type", json_new_string(zType) );
-    cson_object_set( pay, "uuid", json_new_string(zUuid) );
-    /*cson_object_set( pay, "name", json_new_string(zName ? zName : zUuid) );*/
-    /*cson_object_set( pay, "rid", cson_value_new_integer(rid) );*/
-    if(cson_value_is_object(entry) && (cson_value_get_object(entry) != pay)){
-      cson_object_set(pay, "artifact", entry);
+  }else{
+    Json artifact;
+    json_init(&artifact);
+    json_open_object(pPay, 0);
+    while( dispatcher->name && fossil_strcmp(dispatcher->name, zType)!=0 ){
+      dispatcher++;
     }
+    if( dispatcher->name==0 || !dispatcher->func(pPay, &artifact, rid) ){
+      g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND
+        /* This is not quite right. We need a new result code
+           for this case. */;
+      fossil_free(g.zErrMsg);
+      g.zErrMsg = mprintf("Missing implementation for "
+                          "artifacts of this type.");
+    }
+    json_add_str(pPay, "type", zType);
+    json_add_str(pPay, "uuid", zUuid);
+    json_add_json(pPay, "artifact", &artifact);
+    json_close(pPay);
   }
-  veryend:
+end:
   blob_reset(&uuid);
-  if(g.json.resultCode && pay){
-    cson_free_object(pay);
-    pay = NULL;
-  }
-  return cson_object_value(pay);
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

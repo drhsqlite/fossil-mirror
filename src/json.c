@@ -2282,218 +2282,11 @@ void json_add_tags(Json *p, const char *zKey, int rid){
 }
 
 /*
-** TEMPORARY, until all pages write to a Json: the functions which the
-** other pages use to make their payloads with cson.
+** Adds a Julian day as a Unix Epoch timestamp.
 */
-
-/*
-** Implements the cson_data_dest_f() interface and outputs the data to
-** a fossil Blob object.  pState must be-a initialized (Blob*), to
-** which n bytes of src will be appended.
-**/
-int cson_data_dest_Blob(void * pState, void const * src, unsigned int n){
-  Blob * b = (Blob*)pState;
-  blob_append( b, (char const *)src, (int)n ) /* will die on OOM */;
-  return 0;
-}
-
-cson_value * json_new_string( char const * str ){
-  return str
-    ? cson_value_new_string(str,strlen(str))
-    : NULL;
-}
-
-cson_value * json_new_string_f( char const * fmt, ... ){
-  cson_value * v;
-  char * zStr;
-  va_list vargs;
-  va_start(vargs,fmt);
-  zStr = vmprintf(fmt,vargs);
-  va_end(vargs);
-  v = cson_value_new_string(zStr, strlen(zStr));
-  fossil_free(zStr);
-  return v;
-}
-
-cson_value * json_new_int( i64 v ){
-  return cson_value_new_integer((cson_int_t)v);
-}
-
-/*
-** Convenience routine which converts a Julian time value into a Unix
-** Epoch timestamp. Requires the db, so this cannot be used before the
-** repo is opened (will trigger a fatal error in db_xxx()). The returned
-** value is owned by the caller.
-*/
-cson_value * json_julian_to_timestamp(double j){
-  return cson_value_new_integer((cson_int_t)
-           db_int64(0,"SELECT cast(strftime('%%s',%lf) as int)",j)
-                                );
-}
-
-/*
-** Iterates through a prepared SELECT statement and converts each row
-** to a JSON object. If pTgt is not NULL then this function will
-** append the results to pTgt and return cson_array_value(pTgt). If
-** pTgt is NULL then a new Array object is created and returned (owned
-** by the caller). Each row of pStmt is converted to an Object and
-** appended to the array. If the result set has no rows AND pTgt is
-** NULL then NULL (not an empty array) is returned.
-*/
-cson_value * json_stmt_to_array_of_obj(Stmt *pStmt,
-                                       cson_array * pTgt){
-  cson_array * a = pTgt;
-  char const * warnMsg = NULL;
-  cson_value * colNamesV = NULL;
-  cson_array * colNames = NULL;
-  while( (SQLITE_ROW==db_step(pStmt)) ){
-    cson_value * row = NULL;
-    if(!a){
-      a = cson_new_array();
-      assert(NULL!=a);
-    }
-    if(!colNames){
-      colNamesV = cson_sqlite3_column_names(pStmt->pStmt);
-      assert(NULL != colNamesV);
-      /*Why? cson_value_add_reference(colNamesV) avoids an ownership problem*/;
-      colNames = cson_value_get_array(colNamesV);
-      assert(NULL != colNames);
-    }
-    row = cson_sqlite3_row_to_object2(pStmt->pStmt, colNames);
-    if(!row && !warnMsg){
-      warnMsg = "Could not convert at least one result row to JSON.";
-      continue;
-    }
-    if( 0 != cson_array_append(a, row) ){
-      cson_value_free(row);
-      if(pTgt != a) {
-        cson_free_array(a);
-      }
-      assert( 0 && "Alloc error.");
-      return NULL;
-    }
-  }
-  cson_value_free(colNamesV);
-  if(warnMsg){
-    json_warn( FSL_JSON_W_ROW_TO_JSON_FAILED, "%s", warnMsg );
-  }
-  return cson_array_value(a);
-}
-
-/*
-** Works just like json_stmt_to_array_of_obj(), but each row in the
-** result set is represented as an Array of values instead of an
-** Object (key/value pairs). If pTgt is NULL and the statement
-** has no results then NULL is returned, not an empty array.
-*/
-cson_value * json_stmt_to_array_of_array(Stmt *pStmt,
-                                         cson_array * pTgt){
-  cson_array * a = pTgt;
-  while( (SQLITE_ROW==db_step(pStmt)) ){
-    cson_value * row = NULL;
-    if(!a){
-      a = cson_new_array();
-      assert(NULL!=a);
-    }
-    row = cson_sqlite3_row_to_array(pStmt->pStmt);
-    cson_array_append(a, row);
-  }
-  return cson_array_value(a);
-}
-
-cson_value * json_stmt_to_array_of_values(Stmt *pStmt,
-                                          int resultColumn,
-                                          cson_array * pTgt){
-  cson_array * a = pTgt;
-  while( (SQLITE_ROW==db_step(pStmt)) ){
-    cson_value * row = cson_sqlite3_column_to_value(pStmt->pStmt,
-                                                    resultColumn);
-    if(row){
-      if(!a){
-        a = cson_new_array();
-        assert(NULL!=a);
-      }
-      cson_array_append(a, row);
-    }
-  }
-  return cson_array_value(a);
-}
-
-/*
-** Executes the given SQL and runs it through
-** json_stmt_to_array_of_obj(), returning the result of that
-** function. If resetBlob is true then blob_reset(pSql) is called
-** after preparing the query.
-**
-** pTgt has the same semantics as described for
-** json_stmt_to_array_of_obj().
-**
-** FIXME: change this to take a (char const *) instead of a blob,
-** to simplify the trivial use-cases (which don't need a Blob).
-*/
-cson_value * json_sql_to_array_of_obj(Blob * pSql, cson_array * pTgt,
-                                      int resetBlob){
-  Stmt q = empty_Stmt;
-  cson_value * pay = NULL;
-  assert( blob_size(pSql) > 0 );
-  db_prepare(&q, "%s", blob_str(pSql) /*safe-for-%s*/);
-  if(resetBlob){
-    blob_reset(pSql);
-  }
-  pay = json_stmt_to_array_of_obj(&q, pTgt);
-  db_finalize(&q);
-  return pay;
-
-}
-
-/*
-** Returns an array of the tags in the list z, or NULL if there are none.
-*/
-static cson_value *json_tags_to_cson(const char *z){
-  cson_array *a = 0;
-  char *zTag;
-  while( (zTag = json_next_token(&z, ','))!=0 ){
-    if( a==0 ) a = cson_new_array();
-    cson_array_append(a, json_new_string(zTag));
-    fossil_free(zTag);
-  }
-  return a ? cson_array_value(a) : 0;
-}
-
-/*
-** If the given COMMIT rid has any tags associated with it, this
-** function returns a JSON Array containing the tag names (owned by
-** the caller), else it returns NULL.
-**
-** See info_tags_of_checkin() for more details (this is simply a JSON
-** wrapper for that function).
-**
-** If there are no tags then this function returns NULL, not an empty
-** Array.
-*/
-cson_value * json_tags_for_checkin_rid(int rid, int propagatingOnly){
-  cson_value * v = NULL;
-  char * tags = info_tags_of_checkin(rid, propagatingOnly);
-  if(tags){
-    if(*tags){
-      v = json_tags_to_cson(tags);
-    }
-    fossil_free(tags);
-  }
-  return v;
-}
-
-/*
- ** Returns a "new" value representing the boolean value of zVal
- ** (false if zVal is NULL). Note that cson does not really allocate
- ** any memory for boolean values, but they "should" (for reasons of
- ** style and philosophy) be cleaned up like any other values (but
- ** it's a no-op for bools).
- */
-cson_value * json_value_to_bool(cson_value const * zVal){
-  return cson_value_get_bool(zVal)
-    ? cson_value_true()
-    : cson_value_false();
+void json_add_julian(Json *p, const char *zKey, double rDate){
+  json_add_int(p, zKey,
+      db_int64(0,"SELECT cast(strftime('%%s',%lf) as int)", rDate));
 }
 
 /*
@@ -2774,47 +2567,6 @@ void json_dispatch_missing_args_err( JsonPageDef const * pCommands,
 }
 
 /*
-** TEMPORARY, until all pages write to a Json: add the value v from cson,
-** and free it.
-**
-** A control character can only be in a string there, where it must have
-** an escape. cson does not see to that.
-*/
-static void json_add_cson(Json *p, const char *zKey, cson_value *v){
-  cson_output_opt opt = cson_output_opt_empty;
-  Blob raw = empty_blob;
-  Blob json = empty_blob;
-  const char *z;
-  int i, n;
-  if( v==0 ) return;
-  cson_output(v, cson_data_dest_Blob, &raw, &opt);
-  z = blob_buffer(&raw);
-  n = blob_size(&raw);
-  for(i=0; i<n; i++){
-    if( (unsigned char)z[i]<0x20 ){
-      blob_appendf(&json, "\\u%04x", z[i]);
-    }else{
-      blob_append_char(&json, z[i]);
-    }
-  }
-  json_add_raw(p, zKey, blob_str(&json));
-  blob_reset(&raw);
-  blob_reset(&json);
-  cson_value_free(v);
-}
-
-/*
-** Runs the page pDef, which writes its payload to pPay.
-*/
-static void json_run_page(const JsonPageDef *pDef, Json *pPay){
-  if( pDef->func ){
-    pDef->func(pPay);
-  }else{
-    json_add_cson(pPay, 0, pDef->xCson());
-  }
-}
-
-/*
 ** Runs the page in the list "pages" with the name that is next in the
 ** command path.
 */
@@ -2835,7 +2587,7 @@ void json_page_dispatch_helper(JsonPageDef const * pages, Json *pPay){
     return;
   }
   ++g.json.dispatchDepth;
-  json_run_page(def, pPay);
+  def->func(pPay);
 }
 
 
@@ -2883,7 +2635,7 @@ static const JsonPageDef JsonPageDefs[] = {
 /* please keep alphabetically sorted (case-insensitive)
    for maintenance reasons. */
 {"anonymousPassword", json_page_anon_password, 0},
-{"artifact", 0, 0, json_page_artifact},
+{"artifact", json_page_artifact, 0},
 {"branch", json_page_branch,0},
 {"cap", json_page_cap, 0},
 {"config", json_page_config, 0 },
@@ -2941,7 +2693,7 @@ static int json_dispatch_root_command( char const * zCommand ){
   else{
     rc = 0;
     g.json.dispatchDepth = 1;
-    json_run_page(pageDef, &payload);
+    pageDef->func(&payload);
   }
   json_create_response(&response, rc, NULL, &payload);
   json_send_response(&response);
