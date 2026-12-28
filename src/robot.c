@@ -683,7 +683,7 @@ void tokens_page(void){
     db_unprotect(PROTECT_CONFIG);
     db_multi_exec(
       "INSERT INTO config(name,value,mtime)"
-      "VALUES('token-%q','{user:%!j}',now())",
+      "VALUES('token-%q',json_object('user',%Q),now())",
       zMyToken, g.zLogin
     );
     db_protect_pop();
@@ -735,7 +735,7 @@ void tokens_page(void){
     db_finalize(&s);
     if( nTok==0 ){
       @ <hr>
-      @ <p>There are access tokens defined for this repository.
+      @ <p>There are no access tokens defined for this repository.
     }else{
       @ </table>
     }
