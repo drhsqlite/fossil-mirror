@@ -1173,8 +1173,8 @@ int json_getenv_int(const char *zKey, int dflt){
 ** Wrapper around json_getenv() which tries to evaluate a payload/env
 ** value as a boolean. Uses mostly the same logic as
 ** json_getenv_int(), with the addition that string values which
-** either start with a digit 1..9 or the letters [tTyY] are considered
-** to be true. If this function cannot find a matching key/value then
+** either start with a digit 1..9 or the letters [tTyY], or are "on",
+** are considered to be true. If this function cannot find a matching key/value then
 ** dflt is returned. e.g. if it finds the key but the value is-a
 ** Object then dftl is returned.
 **
@@ -1195,7 +1195,8 @@ int json_getenv_bool(const char *zKey, int dflt){
       return json_member_int64(p)!=0;
     case JSON_TYPE_STRING: {
       char c = p->zValue[0];
-      return (c>='1' && c<='9') || c=='t' || c=='T' || c=='y' || c=='Y';
+      return (c>='1' && c<='9') || c=='t' || c=='T' || c=='y' || c=='Y'
+          || fossil_stricmp(p->zValue, "on")==0;
     }
     default:
       return dflt;

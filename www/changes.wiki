@@ -104,6 +104,8 @@
            omitted for a file that the check-in removed.
       <li> On the command line, options taken from environment variables work
            if the value is a number.
+      <li> The value "on" of a parameter such as "verbose" means true, as it
+           does elsewhere in Fossil.
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only

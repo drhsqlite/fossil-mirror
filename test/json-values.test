@@ -161,5 +161,17 @@ foreach {name value want} {number 2 2 text 2x 2 none "" -} {
 }
 
 ###############################################################################
+# Booleans in a query string
+
+foreach {value want} {
+  1 1  9 1  true 1  T 1  yes 1  Y 1  on 1  ON 1
+  0 0  false 0  no 0  off 0  o 0  only 0
+} {
+  set row [lindex [dict get [json_payload_get \
+      /json/timeline/checkin?limit=1&files=$value] timeline] 0]
+  test_eq json-values-boolean-$value [dict exists $row files] $want
+}
+
+###############################################################################
 
 test_cleanup

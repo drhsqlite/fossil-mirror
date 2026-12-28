@@ -188,7 +188,7 @@ require no string-to-bool conversion. e.g.
 
 Those which arrive as strings via **GET parameters** treat any of the
 following as true: a string starting with a character in the set
-`[1-9tT]`. All other string values are considered to be false for this
+`[1-9tTyY]`, or the word `on` in upper or lower case. All other string values are considered to be false for this
 purpose.
 
 Those which are part of the **POST data** are normally (but not always -
