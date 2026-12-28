@@ -30,6 +30,7 @@ enum {
   CB_EDITED , CB_UPDATED , CB_CHANGED, CB_MISSING  , CB_ADDED, CB_DELETED,
   CB_RENAMED, CB_CONFLICT, CB_META   , CB_UNCHANGED, CB_EXTRA, CB_MERGE  ,
   CB_RELPATH, CB_CLASSIFY, CB_MTIME  , CB_SIZE     , CB_FATAL, CB_COMMENT,
+  CB_JSON,
 
   /* Bitmask values. */
   C_EDITED    = 1 << CB_EDITED,     /* Edited, merged, and conflicted files. */
@@ -56,6 +57,7 @@ enum {
   C_SIZE      = 1 << CB_SIZE,       /* Show file size in bytes. */
   C_FATAL     = 1 << CB_FATAL,      /* Fail on MISSING/NOT_A_FILE. */
   C_COMMENT   = 1 << CB_COMMENT,    /* Precede each line with "# ". */
+  C_JSON      = 1 << CB_JSON,       /* Output members of a JSON object. */
 };
 
 /*
@@ -115,6 +117,10 @@ static void locate_unmanaged_files(
 /*
 ** Generate text describing all changes.
 **
+** If flags contains C_JSON, the output is the "changes" and "merges" members
+** of a JSON object, without the enclosing braces, and the flags that select
+** optional columns are ignored.
+**
 ** We assume that vfile_check_signature has been run.
 */
 static void status_report(
@@ -127,6 +133,12 @@ static void status_report(
   Blob sql = BLOB_INITIALIZER, where = BLOB_INITIALIZER;
   const char *zName;
   int i;
+  int nJson = 0;          /* Number of JSON array elements output */
+
+  if( flags & C_JSON ){
+    flags &= ~(C_MTIME|C_SIZE|C_COMMENT|C_CLASSIFY);
+    blob_append(report, "\"changes\":[", -1);
+  }
 
   /* Skip the file report if no files are requested at all. */
   if( !(flags & (C_ALL | C_EXTRA)) ){
@@ -316,10 +328,19 @@ static void status_report(
           }
         }
       }
-      if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
-        blob_appendf(report, "%s  ->  ", zOrigName);
+      if( flags & C_JSON ){
+        blob_appendf(report, "%s\n{\"change\":%!j,\"name\":%!j",
+                     nJson++ ? "," : "", zClass, zPathname);
+        if( zOrigName ){
+          blob_appendf(report, ",\"oldName\":%!j", zOrigName);
+        }
+        blob_append_char(report, '}');
+      }else{
+        if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
+          blob_appendf(report, "%s  ->  ", zOrigName);
+        }
+        blob_appendf(report, "%s\n", zPathname);
       }
-      blob_appendf(report, "%s\n", zPathname);
     }
     free(zFullName);
   }
@@ -329,19 +350,28 @@ static void status_report(
 
   /* If C_MERGE, put merge contributors at the end of the report. */
 skipFiles:
+  if( flags & C_JSON ){
+    blob_append(report, "],\n\"merges\":[", -1);
+    nJson = 0;
+  }
   if( flags & C_MERGE ){
     db_prepare(&q, "SELECT mhash, id FROM vmerge WHERE id<=0" );
     while( db_step(&q)==SQLITE_ROW ){
       if( flags & C_COMMENT ){
         blob_append(report, "# ", 2);
       }
-      if( flags & C_CLASSIFY ){
+      if( flags & (C_CLASSIFY|C_JSON) ){
         const char *zClass;
         switch( db_column_int(&q, 1) ){
           case -1: zClass = "CHERRYPICK" ; break;
           case -2: zClass = "BACKOUT"    ; break;
           case -4: zClass = "INTEGRATE"  ; break;
           default: zClass = "MERGED_WITH"; break;
+        }
+        if( flags & C_JSON ){
+          blob_appendf(report, "%s\n{\"type\":%!j,\"hash\":%!j}",
+                       nJson++ ? "," : "", zClass, db_column_text(&q, 0));
+          continue;
         }
         blob_appendf(report, "%-10s ", zClass);
       }
@@ -350,6 +380,7 @@ skipFiles:
     }
     db_finalize(&q);
   }
+  if( flags & C_JSON ) blob_append_char(report, ']');
   if( nErr ){
     fossil_fatal("aborting due to prior errors");
   }
@@ -440,6 +471,10 @@ static int determine_cwd_relative_option()
 **    --case-sensitive BOOL  Override case-sensitive setting
 **    --dotfiles        Include unmanaged files beginning with a dot
 **    --ignore <CSG>    Ignore unmanaged files matching CSG glob patterns
+**    --json            Output a JSON object.  Files are in its "changes"
+**                      member and merge contributors are in "merges".  For
+**                      the status command, "autosync" tells whether a commit
+**                      would "pull" from and "push" to the remote repository.
 **
 ** Options specific to the changes command:
 **    --header          Identify the repository if report is non-empty
@@ -490,6 +525,7 @@ void status_cmd(void){
   int useHash = find_option("hash",0,0)!=0 || find_option("sha1sum",0,0)!=0;
   int showHdr = command==CHANGES && find_option("header", 0, 0);
   int verboseFlag = command==CHANGES && find_option("verbose", "v", 0);
+  int bJson = 0;
   const char *zIgnoreFlag = find_option("ignore", 0, 1);
   unsigned scanFlags = 0;
   unsigned flags = 0;
@@ -534,6 +570,8 @@ void status_cmd(void){
     }
     return;
   }
+
+  bJson = find_option("json",0,0)!=0;
 
   /* Load affirmative flag options. */
   for( i=0; i<count(flagDefs); ++i ){
@@ -598,6 +636,21 @@ void status_cmd(void){
     Glob *pIgnore = glob_create(zIgnoreFlag);
     locate_unmanaged_files(g.argc-2, g.argv+2, scanFlags, pIgnore);
     glob_free(pIgnore);
+  }
+
+  if( bJson ){
+    blob_init(&report, 0, 0);
+    blob_append_char(&report, '{');
+    if( command==STATUS ){
+      status_json_header(&report, vid);
+      db_record_repository_filename(0);
+      blob_append(&report, ",\n", 2);
+    }
+    status_report(&report, flags | C_JSON);
+    blob_append(&report, "}\n", 2);
+    blob_write_to_file(&report, "-");
+    blob_reset(&report);
+    return;
   }
 
   /* The status command prints general information before the change list. */

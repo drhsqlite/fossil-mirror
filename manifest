@@ -1,5 +1,5 @@
-C Make\sthe\s--no-prompt\sflag\sglobal\sand\sadd\sFOSSIL_NO_PROMPT\senv\svar\sas\san\salternative,\sthe\svalue\sof\swhich\sis\sinterpreted\sas\sfor\sis_false().\sWith\s--no-prompt,\sa\scommand\swhich\srequests\sa\sprompt\sor\sneeds\sto\slaunch\san\sinteractive\seditor\sbut\scannot\sserve\sone\s(e.g.\sno\sterminal)\sfails\sfatally.\sExceptions:\scommit/clean\skeep\stheir\s'assume\sno'\sbehavior.\sThis\sstops\sscripted\suses\sfrom\shanging\swhile\swaiting\son\s$EDITOR\sor\spassword\sprompts\sand\sthe\slike,\sas\sthose\scommands\sinstead\sdie\swith\sthis\sflag.
-D 2026-12-28T17:11:52.738
+C Add\s--json\sflag\sto\s(status,\schanges,\stimeline,\sinfo)\scommands.\sInclude\ssome\snot-interesting-for-humans\sinfo\sin\sthe\soutput\sbecause\san\sLLM\sassures\sme\sthat\sit\swould\sbe\shelpful\sto\sthem.
+D 2026-12-28T17:34:53.488
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -408,7 +408,7 @@ F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5c
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
 F src/cgi.c 829d36cf172baac537c717005c34a2d1461645216b19dcebe97c562d03b772f4
 F src/chat.c b889e65a4a7f956b35860b0efb517d536da3b2dc51f28143e74872cbbfcc0964
-F src/checkin.c ab434f7d2d26a7fe146bc4c9f5f531bafd511aeb87afaad7898f5c938254ef8d
+F src/checkin.c d1f34cc2aa3871205edddd1422559a15e94b08c036b390bc4728e70614184445
 F src/checkout.c 3e90f8d7b197c50953fe6e618160029de360fcb92eca8e1bf58988ec6343069e
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
 F src/clearsign.c 80c05a678f508479fd70dea31706e7263b0c14b4238bacbaec14660ab7859697
@@ -482,7 +482,7 @@ F src/http_socket.c d2ce2d6a398530b4aa3c48ffe5a52afb8f663931847f4b58ded42d63b01a
 F src/http_ssl.c 9f3f683568d4c7540fb6eff73b024990d63df005bd72d8cfa9fbae1fd29d5b82
 F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880216b51c
 F src/import.c 55fee0145b5aba802c083d751dd2568673ea78343ee87aae0c65203ae39c0e4a
-F src/info.c 2bd7595aa119e5199e5fec81b03c9c160e3ed0f941b5a3d5b1e93e0abaa5fe2b
+F src/info.c aee80df5e21634be57d86b777bfd7d089d08c1db7c19f023672509c89af2439e
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
 F src/json.c 78b657bfd351f9662b39eacfb8a868d2d357ef5a455916fca3ecd5702e60d18f
 F src/json_artifact.c 239cfef38a1d17ed174670c6cd2f0bb8990de5eb4ce05ce52377fdabbbf56ae5
@@ -579,7 +579,7 @@ F src/style.forum.css c113bdf0dfdbc643321d14c795bcfb804ae3fe40b66c2153527b328a3a
 F src/style.pikchrshow.css 46046a8efd847b778e44e5f31ea05bfbe70a80592f33c0f8ef9a2673e5c0d3bb
 F src/style.uvlist.css 7b6a497b7e816461e6aa47210fa03c7ab8b618a93d8bc005d029636f12099fbe
 F src/style.wikiedit.css 83243f9873a70e0e1b940b57789aad76b84dc222300b1203a9ffb0f88d807587
-F src/sync.c 29975061e4b7ad86d4cc4a706f44a81b694d17307df85bccc78241dea4253cb2
+F src/sync.c 84ca5219b3f2f8f4343d28def6440a45522b07e84d01d2600a82e134b425103b
 F src/tag.c f95a37f3a3ebf41b2e3e220c14ac6b09e31e2af2a48a17bdf01a1a07fdfb5b86
 F src/tar.c 2112ebb63894e07891bd3bd502f3a396156a5067d17a4cc9d1338f9303691604
 F src/terminal.c 1f497ac2f122d3fc856aac9386c064c10e10bf148467986ef73c7562f9379872
@@ -588,7 +588,7 @@ F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 3696e3c0fae6ee0296e499ab4ee715c4ddea3dd0234e0dfae9acc493ded65334
 F src/th_tcl.c 7a562869f2a90ecb5ec13be32c82aa5618ec413bc32409cff52d290e28b01afc
-F src/timeline.c b4236bfa471923fe314611c271a0b4129be2f52bac19a201ce6fd138b5a4f855
+F src/timeline.c b70c2c1d236d124c9bb24af59d1e36129fbb3e7a78079112f8049f48c1dede14
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
 F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 30d75d11c39dc1c015becf319c56afed57e961fb240dab5c924e128179e24066
-R f2f044579d4e440c92604724f6318ba8
+P 0922cf131309989209b73c6c5fb14ad96b49c5a23e97c8859144feaaba8037c4
+R 8630e01726c2a54dc47c34302ebdfa4c
 U stephan
-Z 8b1f86a8dcb2f6e60929a7b566a97aeb
+Z f792a4a8c809a4b56337243ea54869cb
 # Remove this line to create a well-formed Fossil manifest.

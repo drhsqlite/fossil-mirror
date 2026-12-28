@@ -3888,6 +3888,120 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
 }
 
 /*
+** Append to pOut a JSON object that describes artifact rid, for use by the
+** --json option of commands such as "timeline", "info", and "status".  If
+** bFiles is true then include the list of files changed by a check-in.
+**
+** Every object has a "hash".  If the artifact appears on the timeline then
+** there is also a "type" (one of the values for the --type option of the
+** "timeline" command, or "g" for tags, or "a" for attachments), "date",
+** "user", "comment", and "tags".  The comment is unformatted source text.
+**
+** Check-ins, meaning type "ci", additionally have:
+**
+**    branch                    Name of the branch
+**    parent                    Primary parent.  Omitted if there is none.
+**    mergedFrom                Array of other parents
+**    children                  Array of check-ins for which this is "parent"
+**    mergedInto                Array of other children
+**    leaf, closed, private     Booleans
+**    current                   True if this is the current check-out
+**    files                     Array of changes, if bFiles is true.  Each has
+**                              a "change" and "name", and an "oldName" if the
+**                              file was renamed.
+*/
+void timeline_entry_json(Blob *pOut, int rid, int bFiles){
+  static Stmt q;
+  db_static_prepare(&q,
+    "SELECT json_patch(json_patch(json_patch("
+    "  json_object('hash',blob.uuid),"
+    "  CASE WHEN event.type IS NULL THEN '{}' ELSE json_object("
+    "    'type',event.type,"
+    "    'date',strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',event.mtime),"
+    "    'user',coalesce(euser,user),"
+    "    'comment',coalesce(ecomment,comment),"
+    "    'tags',json((SELECT json_group_array(substr(tagname,5))"
+    "                   FROM tagxref JOIN tag USING(tagid)"
+    "                  WHERE tagxref.rid=blob.rid AND tagtype>0"
+    "                    AND tagname GLOB 'sym-*'))"
+    "  ) END),"
+    "  CASE WHEN event.type IS NOT 'ci' THEN '{}' ELSE json_object("
+    "    'branch',(SELECT value FROM tagxref"
+    "               WHERE tagid=%d AND rid=blob.rid AND tagtype>0),"
+    "    'parent',(SELECT uuid FROM plink, blob AS B"
+    "               WHERE cid=blob.rid AND isprim AND B.rid=pid),"
+    "    'mergedFrom',json((SELECT json_group_array(uuid ORDER BY mtime)"
+    "                         FROM plink, blob AS B"
+    "                        WHERE cid=blob.rid AND NOT isprim"
+    "                          AND B.rid=pid)),"
+    "    'children',json((SELECT json_group_array(uuid ORDER BY mtime)"
+    "                       FROM plink, blob AS B"
+    "                      WHERE pid=blob.rid AND isprim AND B.rid=cid)),"
+    "    'mergedInto',json((SELECT json_group_array(uuid ORDER BY mtime)"
+    "                         FROM plink, blob AS B"
+    "                        WHERE pid=blob.rid AND NOT isprim"
+    "                          AND B.rid=cid)),"
+    "    'leaf',json(iif(blob.rid IN leaf,'true','false')),"
+    "    'closed',json(iif(EXISTS(SELECT 1 FROM tagxref WHERE tagid=%d"
+    "                      AND rid=blob.rid AND tagtype>0),'true','false')),"
+    "    'private',json(iif(blob.rid IN private,'true','false')),"
+    "    'current',json(iif(blob.rid=:vid,'true','false'))"
+    "  ) END),"
+    "  CASE WHEN event.type IS NOT 'ci' OR NOT :files THEN '{}'"
+    "  ELSE json_object('files',json((SELECT json_group_array("
+    "    CASE WHEN oldnm IS NULL"
+    "         THEN json_object('change',chng,'name',name)"
+    "         ELSE json_object('change',chng,'name',name,'oldName',oldnm)"
+    "    END ORDER BY name)"
+    "    FROM (SELECT CASE WHEN pid<=0 THEN 'ADDED'"
+    "                      WHEN fid==0 THEN 'DELETED'"
+    "                      WHEN pid==fid THEN 'RENAMED'"
+    "                      ELSE 'EDITED' END AS chng,"
+    "            (SELECT name FROM filename WHERE fnid=mlink.fnid) AS name,"
+    "            CASE WHEN pid>0 AND fid>0 THEN"
+    "              (SELECT name FROM filename"
+    "                WHERE fnid=mlink.pfnid AND fnid!=mlink.fnid) END AS oldnm"
+    "       FROM mlink"
+    "      WHERE mid=blob.rid AND NOT mlink.isaux"
+    "        AND (pid!=fid OR (pfnid>0 AND pfnid!=fnid))"
+    /*       Omit the deletion of the old name of a renamed file */
+    "        AND (fid>0 OR fnid NOT IN"
+    "              (SELECT pfnid FROM mlink"
+    "                WHERE mid=blob.rid AND pfnid>0 AND NOT isaux))"
+    "    )))) END)"
+    " FROM blob LEFT JOIN event ON event.objid=blob.rid"
+    " WHERE blob.rid=:rid",
+    TAG_BRANCH, TAG_CLOSED
+  );
+  db_bind_int(&q, ":rid", rid);
+  db_bind_int(&q, ":files", bFiles);
+  db_bind_int(&q, ":vid", g.localOpen ? db_lget_int("checkout",0) : 0);
+  if( db_step(&q)==SQLITE_ROW ){
+    blob_append(pOut, db_column_text(&q, 0), -1);
+  }
+  db_reset(&q);
+}
+
+/*
+** Print the results of a query based on timeline_query_for_tty() as a JSON
+** array of timeline_entry_json() objects, one per line.  Show at most
+** nLimit entries, or all of them if nLimit is zero.
+*/
+static void print_timeline_json(Stmt *q, int nLimit, int bFiles){
+  int nEntry = 0;
+  Blob entry;
+  blob_init(&entry, 0, 0);
+  fossil_print("[");
+  while( (nLimit==0 || nEntry<nLimit) && db_step(q)==SQLITE_ROW ){
+    blob_reset(&entry);
+    timeline_entry_json(&entry, db_column_int(q, 0), bFiles);
+    fossil_print("%s\n%b", nEntry++ ? "," : "", &entry);
+  }
+  fossil_print("%s]\n", nEntry ? "\n" : "");
+  blob_reset(&entry);
+}
+
+/*
 **    wiki_to_text(TEXT)
 **
 ** Return a text rendering of Fossil-Wiki TEXT, intended for display
@@ -4030,6 +4144,10 @@ static int fossil_is_julianday(const char *zDate){
 **                            %t  tags
 **                            %p  phase: zero or more of *CURRENT*, *MERGE*,
 **                                      *FORK*, *UNPUBLISHED*, *LEAF*, *BRANCH*
+**   --json               Output a JSON array with one object per entry.
+**                        The -n option always counts entries, dates are UTC,
+**                        and comments are unformatted.  Use -v to include the
+**                        changed files.
 **   --oneline            Show only short hash and comment for each entry
 **   --medium             Medium-verbose entry formatting
 **   --full               Extra verbose entry formatting
@@ -4082,6 +4200,7 @@ void timeline_cmd(void){
   const char *zBr = 0;
   Blob treeName;
   int showSql = 0;
+  int bJson = 0;
   int bCommentGitStyle = 0;
   int oldComFmtFlags = get_comment_format();
 
@@ -4119,6 +4238,7 @@ void timeline_cmd(void){
     zFormat = TIMELINE_FMT_FULL;
   }
   showSql = find_option("sql",0,0)!=0;
+  bJson = find_option("json",0,0)!=0;
 
   if( !zLimit ){
     zLimit = find_option("count",0,1);
@@ -4311,7 +4431,11 @@ void timeline_cmd(void){
   }
   db_prepare_blob(&q, &sql);
   blob_reset(&sql);
-  print_timeline(&q, n, width, zFormat, verboseFlag);
+  if( bJson ){
+    print_timeline_json(&q, n<0 ? -n : n, verboseFlag);
+  }else{
+    print_timeline(&q, n, width, zFormat, verboseFlag);
+  }
   db_finalize(&q);
   g.comFmtFlags = oldComFmtFlags;
 }
