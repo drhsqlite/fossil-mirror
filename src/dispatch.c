@@ -1486,6 +1486,7 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **   *  Set the environment variable FOSSIL_NO_PROMPT=1, or use the
 **      --no-prompt option, so that no command waits for input or starts a
 **      text editor.  A command which needs an answer then fails instead.
+**      If each of your commands runs in a new shell, set it every time.
 **
 **   *  Run "fossil status".  With --json, "autosync" tells whether a commit
 **      will be pushed to a remote repository.
@@ -1537,6 +1538,10 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **   *  The local repository has the complete history, usually including wiki,
 **      tickets, and forum.  There is no need to use the network.
 **
+**   *  Most commands which only read the repository, including "sql",
+**      "timeline", and "forum", accept "-R REPOSITORY-FILE", so they can be
+**      used from outside of a checkout of that repository.
+**
 **   *  These have a --json option: changes, diff, forum list, forum show,
 **      info, status, timeline.  Dates in their output are UTC.  Use -v with
 **      "timeline" to list the changed files.
@@ -1546,8 +1551,9 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      The most common main branch name is "trunk".
 **
 **   *  "fossil cat FILE -r VERSION" shows an old version of a file.
-**      "fossil finfo FILE" shows its history, and "fossil annotate FILE"
-**      shows where each line came from.
+**      "fossil finfo FILE" shows its history, on all branches, and "fossil
+**      annotate FILE" shows where each line came from.  Use "-n N" with
+**      "finfo" and "timeline" to limit the amount of output.
 **
 **   *  "fossil forum list" and "fossil forum show" read the forum.  Prefer
 **      them to "fossil artifact" for copying code out of a post: posts often
