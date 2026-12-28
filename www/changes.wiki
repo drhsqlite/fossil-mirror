@@ -94,6 +94,10 @@
        Its replies are now checked by SQLite, so that they are valid JSON in
        valid UTF-8 no matter what text is in the repository.  Numbers from SQL
        queries in them are no longer rounded to six decimal places.
+       Also:<ol type="a">
+      <li> /json/report/get gives the time of every report.  It was null for
+           reports made or edited in the UI.
+      </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
        in ASCII A-Z case. Before open, update, or merge writes files,

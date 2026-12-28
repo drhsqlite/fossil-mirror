@@ -976,7 +976,7 @@ payload.columns string
 payload.owner string
 payload.report integer
 payload.sqlCode string
-payload.timestamp null
+payload.timestamp integer
 payload.title string
 procTimeMs integer
 procTimeUs integer

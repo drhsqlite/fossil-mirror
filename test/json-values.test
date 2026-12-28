@@ -1,0 +1,85 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Values in the replies of the JSON API which were once wrong.
+#
+# json-shape.test checks which keys a reply has, and json-hostile.test that
+# text comes through unchanged.
+#
+
+require_no_open_checkout
+
+set ::env(FOSSIL_USER) values
+test_setup
+
+# Runs "fossil json" with ARGS, and returns the payload of the reply.
+#
+proc json_payload {args} {
+  fossil_raw json {*}$args
+  return [dict get [json::values [json_decode $::RESULT]] payload]
+}
+
+# Does the same with a GET request for PATH.
+#
+proc json_payload_get {path} {
+  set reply [reply_body [fossil_http .rep.fossil [request_get $path] \
+                             --ipaddr 127.0.0.1 --localauth]]
+  return [dict get [json::values [json_decode $reply]] payload]
+}
+
+# The values of KEYS in the dict DATA, with "-" for a key that is not there.
+#
+proc json_pick {data args} {
+  return [lmap key $args {
+    expr {[dict exists $data $key] ? [dict get $data $key] : "-"}
+  }]
+}
+
+proc json_values_commit {message args} {
+  fossil commit --no-warnings -m $message {*}$args
+}
+
+write_file a.txt "a\n"
+write_file gone.txt "gone\n"
+fossil add a.txt gone.txt
+json_values_commit first
+write_file a.txt "a2\n"
+fossil rm --hard gone.txt
+json_values_commit second
+write_file side.txt "side\n"
+fossil add side.txt
+json_values_commit side --branch side
+fossil update trunk
+write_file a.txt "a3\n"
+json_values_commit third
+fossil merge side
+json_values_commit merged
+
+###############################################################################
+# Reports made in the UI have a Unix time, and the first one a Julian day.
+
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode) VALUES
+    (50,'values','Unix',1700000000,'','SELECT 1'),
+    (51,'values','Julian',julianday('2023-11-14 22:13:20'),'','SELECT 1');
+}
+test_eq json-values-report-unix \
+    [json_pick [json_payload report get 50] title timestamp] \
+    {Unix 1700000000}
+test_eq json-values-report-julian \
+    [json_pick [json_payload report get 51] title timestamp] \
+    {Julian 1700000000}
+
+###############################################################################
+
+test_cleanup

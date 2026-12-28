@@ -97,7 +97,8 @@ static void json_report_get(Json *pPay){
   db_prepare(&q,"SELECT rn AS report,"
              " owner AS owner,"
              " title AS title,"
-             " cast(strftime('%%s',mtime) as int) as timestamp,"
+             /* A Unix time, but a Julian day in the built-in report. */
+             " cast(strftime('%%s',mtime,'auto') as int) as timestamp,"
              " cols as columns,"
              " sqlcode as sqlCode"
              " FROM reportfmt"
