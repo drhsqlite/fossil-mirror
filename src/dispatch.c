@@ -1555,6 +1555,13 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      annotate FILE" shows where each line came from.  Use "-n N" with
 **      "finfo" and "timeline" to limit the amount of output.
 **
+**   *  "fossil timeline -t ci -b BRANCH -p PATH" lists only the check-ins on
+**      one branch which changed one file or directory.
+**
+**   *  "fossil search" searches check-in comments, the forum, and more, but
+**      only those which the repository's administrator has enabled.  If it
+**      reports that a search is disabled, use SQL, as shown below.
+**
 **   *  "fossil forum list" and "fossil forum show" read the forum.  Prefer
 **      them to "fossil artifact" for copying code out of a post: posts often
 **      have CRLF line endings, which "forum show" converts to LF.
