@@ -151,5 +151,15 @@ test_eq json-values-download-removed [lmap file \
     {{a.txt modified 1} {gone.txt removed 0}}
 
 ###############################################################################
+# On the command line, options can also come from the environment.
+
+foreach {name value want} {number 2 2 text 2x 2 none "" -} {
+  if {$value ne ""} {set ::env(limit) $value}
+  test_eq json-values-environment-$name \
+      [json_pick [json_payload finfo a.txt] limit] $want
+  unset -nocomplain ::env(limit)
+}
+
+###############################################################################
 
 test_cleanup

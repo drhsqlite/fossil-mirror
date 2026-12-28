@@ -1139,18 +1139,9 @@ JsonMember *json_getenv(const char *zKey){
     */
     zVal = fossil_getenv(zKey);
   }
-  if( zVal ){
-    /* Keep it for later use, as an integer if it looks like one. */
-    int iVal = -1;
-    char cExtra;
-    if( sscanf(zVal, "%d%c", &iVal, &cExtra)==1 ){
-      char zInt[20];
-      sqlite3_snprintf(sizeof(zInt), zInt, "%d", iVal);
-      json_setenv(zKey, JSON_TYPE_INTEGER, zInt);
-      return 0;
-    }
-    return json_setenv(zKey, JSON_TYPE_STRING, zVal);
-  }
+  /* Keep it for later use. It is a string even if it looks like a number,
+  ** just as parameters in a query string are. */
+  if( zVal ) return json_setenv(zKey, JSON_TYPE_STRING, zVal);
   return 0;
 }
 

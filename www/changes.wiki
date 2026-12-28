@@ -102,6 +102,8 @@
       <li> /json/finfo also lists the check-ins which removed the file.
       <li> The "downloadPath" of a file is encoded for use in a URL, and is
            omitted for a file that the check-in removed.
+      <li> On the command line, options taken from environment variables work
+           if the value is a number.
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
