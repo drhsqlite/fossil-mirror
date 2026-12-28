@@ -367,6 +367,26 @@ fossil_raw json stat
 test_eq json-hostile-project-code [dict get [json::values \
     [json_decode $RESULT]] payload projectCode] 100%n%s
 
+# Pages that are not part of the JSON API but reply with JSON, or put it into
+# a script, use the format %j of printf().  Its strings are valid UTF-8, and
+# have no "<" in them, which could end the script.
+set wikiText "</script>&'\" \\ \u00e9 \x01\x1f\t\x7f"
+write_file hostile.wiki [encoding convertto utf-8 $wikiText]
+fossil wiki create Hostile hostile.wiki --mimetype text/plain
+fossil user capabilities nobody jo
+set reply [reply_body [json_hostile_http /wikiajax/fetch?page=Hostile]]
+json_hostile_check percent-j $reply $wikiText
+test json-hostile-percent-j-tag {[string first < $reply] < 0}
+fossil_raw sql "CREATE TEMP TABLE x(y); SELECT artifact_to_json(objid)\
+    FROM event WHERE type='w' ORDER BY mtime DESC LIMIT 1"
+test json-hostile-percent-j-artifact {[string first </script> $RESULT] < 0}
+
+# A file in another encoding, in "diff --json".
+write_file latin1-1.txt "caf\xe9\n"
+write_file latin1-2.txt "caf\xe9 cr\xe8me \xc3\xa9\n"
+fossil_raw test-diff --json latin1-1.txt latin1-2.txt
+json_hostile_check diff-latin1 $RESULT " cr\u00e8me \u00e9"
+
 # JSONP, in HTTP and on the command line.
 set reply [json_hostile_http /json/version?jsonp=callback]
 test_match json-hostile-jsonp-type [reply_header $reply Content-Type] \

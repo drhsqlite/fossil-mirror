@@ -590,65 +590,16 @@ void unicode_casefold_sqlfunc(
 */
 char *encode_json_string_literal(const char *zStr, int fAddQuotes,
                                  int * nOut){
-  const unsigned char *z;
-  char *zOut;
-  u32 c;
-  int n, i, j;
-  z = (const unsigned char*)zStr;
-  n = 0;
-  while( (c = *(z++))!=0 ){
-    if( c=='\\' || c=='"' ){
-      n += 2;
-    }else if( c<' ' || c=='<' ){
-      if( c=='\n' || c=='\r' ){
-        n += 2;
-      }else{
-        n += 6;
-      }
-    }else{
-      n++;
-    }
+  Blob out = BLOB_INITIALIZER;
+  json_append_string(&out, zStr, (int)strlen(zStr), 1);
+  if( !fAddQuotes ){
+    char *z = fossil_strndup(blob_buffer(&out)+1, blob_size(&out)-2);
+    if( nOut!=0 ) *nOut = blob_size(&out)-2;
+    blob_reset(&out);
+    return z;
   }
-  if(fAddQuotes){
-    n += 2;
-  }
-  zOut = fossil_malloc(n+1);
-  if( zOut==0 ) return 0;
-  z = (const unsigned char*)zStr;
-  i = 0;
-  if(fAddQuotes){
-    zOut[i++] = '"';
-  }
-  while( (c = *(z++))!=0 ){
-    if( c=='\\' || c=='"' ){
-      zOut[i++] = '\\';
-      zOut[i++] = c;
-    }else if( c<' ' || c=='<' ){
-      zOut[i++] = '\\';
-      if( c=='\n' ){
-        zOut[i++] = 'n';
-      }else if( c=='\r' ){
-        zOut[i++] = 'r';
-      }else{
-        zOut[i++] = 'u';
-        for(j=3; j>=0; j--){
-          zOut[i+j] = "0123456789abcdef"[c&0xf];
-          c >>= 4;
-        }
-        i += 4;
-      }
-    }else{
-      zOut[i++] = c;
-    }
-  }
-  if(fAddQuotes){
-    zOut[i++] = '"';
-  }
-  zOut[i] = 0;
-  if(nOut!=0){
-    *nOut = i;
-  }
-  return zOut;
+  if( nOut!=0 ) *nOut = blob_size(&out);
+  return blob_str(&out);  /* The caller frees it */
 }
 
 /*

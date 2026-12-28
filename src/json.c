@@ -321,6 +321,33 @@ static void json_append_quoted(Blob *pOut, const char *zText, int nText){
 }
 
 /*
+** Append the nText bytes at zText as a JSON string in valid UTF-8, for code
+** that writes JSON without using a Json. If bNoTag is true then "<" is
+** written as an escape sequence, so that the string can go inside a <script>
+** in HTML, even if it holds "</script>".
+*/
+void json_append_string(Blob *pOut, const char *zText, int nText, int bNoTag){
+  Blob str = BLOB_INITIALIZER;
+  json_append_quoted(&str, zText, nText);
+  json_repair_utf8(&str);
+  if( bNoTag && memchr(blob_buffer(&str), '<', blob_size(&str))!=0 ){
+    const char *z = blob_buffer(&str);
+    int n = blob_size(&str);
+    int i, iStart;
+    for(i=iStart=0; i<n; i++){
+      if( z[i]!='<' ) continue;
+      blob_append(pOut, z+iStart, i-iStart);
+      blob_append(pOut, "\\u003c", 6);
+      iStart = i+1;
+    }
+    blob_append(pOut, z+iStart, n-iStart);
+  }else{
+    blob_append(pOut, blob_buffer(&str), blob_size(&str));
+  }
+  blob_reset(&str);
+}
+
+/*
 ** Append what must precede a value: a comma, unless the value is the first
 ** in its object or array, and the key zKey, unless it is 0.
 */
