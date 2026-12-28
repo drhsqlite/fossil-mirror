@@ -49,5 +49,8 @@ Options:
 }
 ```
 
+A check-in that removed the file has the state `"removed"`, and no `uuid`
+or `size`. (Before Fossil 2.29 such check-ins were not listed.)
+
 **FIXME:** there is a semantic discrepancy between `/json/artifact`'s
 `payload.checkins[N].uuid` and this command's.

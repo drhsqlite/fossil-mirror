@@ -98,5 +98,19 @@ test_eq json-values-merge-artifact [lmap row \
     {{side added} {merged added}}
 
 ###############################################################################
+# The history of a file has its deletion, which has no content.
+
+test_eq json-values-finfo-removed [lmap row \
+    [dict get [json_payload finfo gone.txt] checkins] {
+      set hash [json_pick $row uuid]
+      if {[string length $hash] == 64} {set hash hash}
+      concat [json_pick $row comment state size] $hash
+    }] \
+    {{second removed - -} {first added 5 hash}}
+test_eq json-values-finfo-limit [lmap row \
+    [dict get [json_payload finfo gone.txt --limit 1] checkins] \
+    {json_pick $row state}] removed
+
+###############################################################################
 
 test_cleanup

@@ -822,11 +822,11 @@ payload.checkins array
 payload.checkins[] object
 payload.checkins[].checkin string
 payload.checkins[].comment string
-payload.checkins[].size integer
+payload.checkins[].size? integer
 payload.checkins[].state string
 payload.checkins[].timestamp integer
 payload.checkins[].user string
-payload.checkins[].uuid string
+payload.checkins[].uuid? string
 payload.name string
 procTimeMs integer
 procTimeUs integer

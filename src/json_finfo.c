@@ -75,10 +75,12 @@ void json_page_finfo(Json *pPay){
 /*8*/   " b.size,"
 /*9*/   " (mlink.pid<=0) AS isNew,"
 /*10*/  " (mlink.fid==0) AS isDel"
-        "  FROM mlink, blob b, event, blob ci, filename"
+        "  FROM filename, event, blob ci,"
+        "       mlink LEFT JOIN blob b ON b.rid=mlink.fid"
         " WHERE filename.name=%Q"
         "   AND mlink.fnid=filename.fnid"
-        "   AND b.rid=mlink.fid"
+        /* A deletion, but not one relative to the other parent of a merge */
+        "   AND (b.rid IS NOT NULL OR (mlink.fid=0 AND NOT mlink.isaux))"
         "   AND event.objid=mlink.mid"
         "   AND event.objid=ci.rid",
         zFilename
@@ -127,7 +129,7 @@ void json_page_finfo(Json *pPay){
     json_add_int(pPay, "timestamp", db_column_int64(&q,3));
     json_add_str(pPay, "user", db_column_text(&q,4));
     json_add_str(pPay, "comment", db_column_text(&q,5));
-    json_add_int(pPay, "size", db_column_int64(&q,8));
+    if( !isDel ) json_add_int(pPay, "size", db_column_int64(&q,8));
     json_add_str(pPay, "state", json_artifact_status_to_string(isNew, isDel));
     json_close(pPay);
     if( (0 < limit) && (++currentRow >= limit) ){
