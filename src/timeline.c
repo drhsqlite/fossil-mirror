@@ -1142,7 +1142,7 @@ void timeline_output_graph_javascript(
     for(pRow=pGraph->pFirst; pRow; pRow=pRow->pNext){
       int k = 0;
       cgi_printf("{\"id\":%d,",     pRow->idx);
-      cgi_printf("\"bg\":\"%s\",",  pRow->zBgClr);
+      cgi_printf("\"bg\":\"%j\",",  pRow->zBgClr);
       if( bNoGraph ){
         cgi_printf("\"r\":0,");  /* Chng to ":-1" to omit node circles */
       }else{
@@ -1186,7 +1186,7 @@ void timeline_output_graph_javascript(
         cgi_printf("],");
       }
       if( colorGraph && pRow->zBgClr[0]=='#' ){
-        cgi_printf("\"fg\":\"%s\",", bg_to_fg(pRow->zBgClr));
+        cgi_printf("\"fg\":\"%j\",", bg_to_fg(pRow->zBgClr));
       }
       /* mi */
       for(i=k=0; i<GR_MAX_RAIL; i++){

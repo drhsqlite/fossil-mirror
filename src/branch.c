@@ -894,7 +894,7 @@ static void new_brlist_page(void){
       }
     }
     if( zBgClr && zBgClr[0] && show_colors ){
-      @ <tr style="background-color:%s(zBgClr)">
+      @ <tr style="background-color:%h(zBgClr)">
     }else{
       @ <tr>
     }

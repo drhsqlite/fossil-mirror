@@ -1,5 +1,5 @@
-C Improved\scombined\sJSON\s+\sSQL\squoting\sin\sthe\srobot\sdefenses.\s\sIt\swas\nusing\s`%!j`\sfor\sthe\sfirst,\sbut\sthis\soccurred\sinside\sa\sSQL\sstring,\nallowing\sa\suser\sname\swith\sthe\smatching\squote\stype\sto\sbreak\sout.\nThis\scannot\soccur\swithout\sthe\sadmin\suser\saiming\sthe\sfootgun\svia\na\smanual\suser\saddition\sof\se.g.\s"Mallory\sO'Badman"\sas\sa\suser.\n(Bonus:\sminor\sgrammar\sfix\sin\sthe\soutput\sHTML.)
-D 2026-12-28T20:11:04.693
+C Fixed\squoting\sbugs\swhere\suse\sof\s`raw-bgcolor`\scould\sallow\sanyone\swho\scan\nset\sa\scolor\sstring\sto\sinclude\s`</script>`.\sAs\sthat\spoint,\syou're\sdown\sto\none\slayer\sof\sprotection,\sthe\sCSP,\swhich\sseems\sa\slikely\sthing\sto\sdisable\nin\sa\srepo\swhere\sthe\sinitial\s"let\sme\sdo\swhat\sI\swant\sand\sstop\nsecond-guessing\sme"\sconditions\spertain.
+D 2026-12-28T20:20:17.027
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -399,7 +399,7 @@ F src/backoffice.c 22a08c67dd8ac11fe67514820accbfdf2fd222ce70c3f13adf9f922f8c207
 F src/bag.c 4e12068e095a8ce749c62ce89414a29fcacbf962453f76ccda8db9b5928ab281
 F src/bisect.c 8a3df0598feb500028ab44923cffb29c8cfad6d85f96a10f0585fa7552e629bc
 F src/blob.c 0db6072f88b07c68e6e33320575717770ddfa995ec447f0ced0bd3aff49be930
-F src/branch.c 62393ce42c11adb75b7c3468c853a4f093d806b6b03af82d32e2c04a3585cae1
+F src/branch.c 499632cf69428d63489c71862e9fad004909a3574ab131218a68acf43e27a736
 F src/browse.c a0ff8e6a87321663e4ebb223373aa7c9d9b4007c2e930327f48c94f4d0753234
 F src/builtin.c e0542610008a36413541d513f975d6410a9523395d0cbbf471d81d81cfae4265
 F src/bundle.c 3e335aeab5387e4e83ed0ac9f49940eee160775a0a3c8e3a47eecea0b8aed5f5
@@ -413,7 +413,7 @@ F src/checkout.c 3e90f8d7b197c50953fe6e618160029de360fcb92eca8e1bf58988ec6343069
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
 F src/clearsign.c 80c05a678f508479fd70dea31706e7263b0c14b4238bacbaec14660ab7859697
 F src/clone.c f2d90c4085f51ce4f85a8a3eceb9b72445d76abdfb2d18f0642a0ae28bbed52b
-F src/color.c dbea75182cd46c3ed261229766a710df6414aafd8de8e3505621c9109904cad0
+F src/color.c 564fcfa6161b611d45be88b98435e99ff79bb8d70318c91197801581a3b37f4c
 F src/comformat.c 7c13708fbafa03a92d63baee15178f00175fd7add64f918f7e406badae628e69
 F src/config.h 0ed672f15c096edbea44b24657bd91e3acb8bcd5827c62df9f8635abe1da7c21
 F src/configure.c 02a1c93ab59c8650fc4a3cddc42a9e20108c04922d817e4a05903bbdcb0b7408
@@ -588,7 +588,7 @@ F src/th.h 549dd1af2f4b241ede68fadbf426a7707ae9657292b7914a20a3c401513b25a0
 F src/th_lang.c c59bbad1fefb0af72cadd3f32f7c8845b339bf8471640d737b0d4499b787589b
 F src/th_main.c 3696e3c0fae6ee0296e499ab4ee715c4ddea3dd0234e0dfae9acc493ded65334
 F src/th_tcl.c 7a562869f2a90ecb5ec13be32c82aa5618ec413bc32409cff52d290e28b01afc
-F src/timeline.c b4236bfa471923fe314611c271a0b4129be2f52bac19a201ce6fd138b5a4f855
+F src/timeline.c 7a9d0587cc9c3419997f2a5306f8f6627dfe29b0c8302c8d0eb33e1221b2e2d5
 F src/tkt.c b2dc917e7885d338e7b81400436c4cfca5e03bc85ffcd06bdcd348eb04b1c8dd
 F src/tktsetup.c 22e7338e93a4e54d0e91acd0bf0e80dbdfe4c2958638e163a89239391d6cb8b9
 F src/tree.js 85fc4dc5ecaf2bf2b26f294eaf8dbb9aca5966492cf9ff0d8edfba5835c14f0c
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 98dee42cd194eedd8ee775d3b1605f918f42e2121107f7fc64fe0f39579c12f3
-R ad0b33834344bd1422642c68011cf1b7
+P 04ade9c8801005da629036f932a2c9ed59492230f7fce65499d4ae63001a9b12
+R 23001d092f97170ed77ad8c0a9e7a2f4
 U wyoung
-Z 0edabe45b07b76391c334c646053af85
+Z fdeb7ef25bb9c51ce094c50155f016e0
 # Remove this line to create a well-formed Fossil manifest.

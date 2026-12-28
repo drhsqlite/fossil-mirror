@@ -514,7 +514,7 @@ void test_bgcolor_page(void){
       @ <tr><td style='color:%h(zFg);background-color:%h(zReq);'>\
       @ Requested color "%h(zReq)" (%h(zReqRGB))</td>
     }else{
-      @ <tr><td style='color:%h(zFg);background-color:%s(zReq);'>\
+      @ <tr><td style='color:%h(zFg);background-color:%h(zReq);'>\
       @ Requested color "%h(zReq)"</td>
     }
     zBg1 = reasonable_bg_color(zReq,1);
