@@ -343,7 +343,9 @@ void json_add_changed_files(Json *p, const char *zKey, int rid, int flags){
     json_add_int(p, "size", db_column_int(&q,5));
     json_add_str(p, "state", json_artifact_status_to_string(isNew,isDel));
     /* reminder: g.zBaseURL is of course not set for CLI mode. */
-    json_add_strf(p, "downloadPath", "/raw/%s?name=%s", zName, zUuid);
+    if( !isDel ){
+      json_add_strf(p, "downloadPath", "/raw/%T?name=%s", zName, zUuid);
+    }
     json_close(p);
   }
   if( n>0 ) json_close(p);

@@ -112,5 +112,44 @@ test_eq json-values-finfo-limit [lmap row \
     {json_pick $row state}] removed
 
 ###############################################################################
+# The path to download a file works for every name, and a file that is
+# deleted has none.
+
+if {$tcl_platform(platform) eq "windows"} {
+  set jsonNames {"100%41 #1.txt" "plus+and&.txt"}
+} else {
+  set jsonNames {"100%41 #1.txt" "plus+and&.txt" "what?.txt"}
+}
+foreach name $jsonNames {write_file $name "content of $name\n"}
+fossil add {*}$jsonNames
+file mkdir sub
+write_file sub/x.txt "content of sub/x.txt\n"
+fossil add sub/x.txt
+json_values_commit names
+set jsonFiles [dict get [json_payload artifact tip] files]
+test_eq json-values-download-count \
+    [llength $jsonFiles] [expr {[llength $jsonNames] + 1}]
+foreach file $jsonFiles {
+  set name [dict get $file name]
+  set path [dict get $file downloadPath]
+  set reply [fossil_http .rep.fossil [request_get $path] \
+                 --ipaddr 127.0.0.1 --localauth]
+  test_eq json-values-download-$name [reply_body $reply] "content of $name\n"
+}
+foreach file $jsonFiles {
+  if {[dict get $file name] ne "sub/x.txt"} continue
+  test_eq json-values-download-plain [dict get $file downloadPath] \
+      "/raw/sub/x.txt?name=[dict get $file uuid]"
+}
+foreach row [dict get [json_payload timeline checkin] timeline] {
+  if {[dict get $row comment] eq "second"} {set jsonSecond [dict get $row uuid]}
+}
+test_eq json-values-download-removed [lmap file \
+    [dict get [json_payload artifact $jsonSecond] files] \
+    {concat [json_pick $file name state] \
+         [expr {[json_pick $file downloadPath] ne "-"}]}] \
+    {{a.txt modified 1} {gone.txt removed 0}}
+
+###############################################################################
 
 test_cleanup

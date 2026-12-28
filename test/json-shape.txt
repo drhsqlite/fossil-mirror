@@ -303,7 +303,6 @@ payload object
 payload.comment string
 payload.files array
 payload.files[] object
-payload.files[].downloadPath string
 payload.files[].name string
 payload.files[].parent string
 payload.files[].size integer
@@ -328,7 +327,7 @@ payload object
 payload.comment string
 payload.files array
 payload.files[] object
-payload.files[].downloadPath string
+payload.files[].downloadPath? string
 payload.files[].name string
 payload.files[].parent? string
 payload.files[].size integer
@@ -1256,7 +1255,7 @@ payload.timeline[] object
 payload.timeline[].comment string
 payload.timeline[].files? array
 payload.timeline[].files[] object
-payload.timeline[].files[].downloadPath string
+payload.timeline[].files[].downloadPath? string
 payload.timeline[].files[].name string
 payload.timeline[].files[].parent? string
 payload.timeline[].files[].size integer
@@ -1644,7 +1643,7 @@ payload.timeline[] object
 payload.timeline[].comment string
 payload.timeline[].files array
 payload.timeline[].files[] object
-payload.timeline[].files[].downloadPath string
+payload.timeline[].files[].downloadPath? string
 payload.timeline[].files[].name string
 payload.timeline[].files[].parent? string
 payload.timeline[].files[].size integer
