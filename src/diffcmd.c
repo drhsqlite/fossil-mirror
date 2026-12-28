@@ -838,7 +838,7 @@ void diff_version_to_checkout(
       " WHERE v1.pathname=v2.pathname AND v1.vid=%d AND v2.vid=%d"
       "   AND (v2.deleted OR v2.chnged OR v1.mrid!=v2.rid)"
       "UNION "
-      "SELECT pathname, 1, 0, 0, 0, islink"
+      "SELECT pathname, 1, 0, 0, rid, islink"
       "  FROM vfile v1"
       " WHERE v1.vid=%d"
       "   AND NOT EXISTS(SELECT 1 FROM vfile v2"
