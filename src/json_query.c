@@ -40,16 +40,14 @@
 ** TODO: in CLI mode (only) use -S FILENAME to read the sql
 ** from a file.
 */
-cson_value * json_page_query(void){
+void json_page_query(Json *pPay){
   char const * zSql = NULL;
-  cson_value * payV;
   char const * zFmt;
   Stmt q = empty_Stmt;
-  int check;
   if(!g.perm.Admin && !g.perm.Setup){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'a' or 's' privileges.");
-    return NULL;
+    return;
   }
 
   zSql = json_req_payload_str();
@@ -58,7 +56,7 @@ cson_value * json_page_query(void){
   if(!zSql || !*zSql){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "'sql' (-s) argument is missing.");
-    return NULL;
+    return;
   }
 
   zFmt = json_find_option_cstr2("format",NULL,"f",3);
@@ -69,25 +67,21 @@ cson_value * json_page_query(void){
                    "Input query has no result columns. "
                    "Only SELECT-like queries are supported.");
       db_finalize(&q);
-      return NULL;
+      return;
   }
-  switch(*zFmt){
-    case 'a':
-      check = cson_sqlite3_stmt_to_json(q.pStmt, &payV, 0);
-      break;
-    case 'o':
-    default:
-      check = cson_sqlite3_stmt_to_json(q.pStmt, &payV, 1);
-  };
+  json_open_object(pPay, 0);
+  json_add_column_names(pPay, "columns", &q);
+  json_open_array(pPay, "rows");
+  while( db_step(&q)==SQLITE_ROW ){
+    if( zFmt[0]=='a' ){
+      json_add_row_array(pPay, 0, &q);
+    }else{
+      json_add_row(pPay, 0, &q);
+    }
+  }
+  json_close(pPay);
+  json_close(pPay);
   db_finalize(&q);
-  if(0 != check){
-    json_set_err(FSL_JSON_E_UNKNOWN,
-                 "Conversion to JSON failed with cson code #%d (%s).",
-                 check, cson_rc_string(check));
-    assert(NULL==payV);
-  }
-  return payV;
-
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

@@ -23,17 +23,17 @@
 #include "json_detail.h"
 #endif
 
-static cson_value * json_user_get(void);
-static cson_value * json_user_list(void);
-static cson_value * json_user_save(void);
+static void json_user_get(Json *pPay);
+static void json_user_list(Json *pPay);
+static void json_user_save(Json *pPay);
 
 /*
 ** Mapping of /json/user/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_User[] = {
-{"save", 0, 0, json_user_save},
-{"get", 0, 0, json_user_get},
-{"list", 0, 0, json_user_list},
+{"save", json_user_save, 0},
+{"get", json_user_get, 0},
+{"list", json_user_list, 0},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -49,99 +49,67 @@ void json_page_user(Json *pPay){
 
 
 /*
+** The columns of the user table, as in the replies.
+*/
+#define JSON_USER_COLUMNS \
+  " uid AS uid, login AS name, cap AS capabilities, info AS info," \
+  " mtime AS timestamp"
+
+/*
 ** Impl of /json/user/list. Requires admin/setup rights.
 */
-static cson_value * json_user_list(void){
-  cson_value * payV = NULL;
+static void json_user_list(Json *pPay){
   Stmt q;
   if(!g.perm.Admin && !g.perm.Setup){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'a' or 's' privileges.");
-    return NULL;
+    return;
   }
-  db_prepare(&q,"SELECT uid AS uid,"
-             " login AS name,"
-             " cap AS capabilities,"
-             " info AS info,"
-             " mtime AS timestamp"
-             " FROM user ORDER BY login");
-  payV = json_stmt_to_array_of_obj(&q, NULL);
-  db_finalize(&q);
-  if(NULL == payV){
+  db_prepare(&q, "SELECT" JSON_USER_COLUMNS " FROM user ORDER BY login");
+  if( json_add_rows(pPay, 0, &q)==0 ){
     json_set_err(FSL_JSON_E_UNKNOWN,
                  "Could not convert user list to JSON.");
   }
-  return payV;
+  db_finalize(&q);
 }
 
-/*
-** Creates a new JSON Object based on the db state of
-** the given user name. On error (no record found)
-** it returns NULL, else the caller owns the returned
-** object.
-*/
-static cson_value * json_load_user_by_name(char const * zName){
-  cson_value * u = NULL;
-  Stmt q;
-  db_prepare(&q,"SELECT uid AS uid,"
-             " login AS name,"
-             " cap AS capabilities,"
-             " info AS info,"
-             " mtime AS timestamp"
-             " FROM user"
-             " WHERE login=%Q",
-             zName);
-  if( (SQLITE_ROW == db_step(&q)) ){
-    u = cson_sqlite3_row_to_object(q.pStmt);
-  }
-  db_finalize(&q);
-  return u;
-}
 
 /*
-** Identical to json_load_user_by_name(), but expects a user ID.  Returns
-** NULL if no user found with that ID.
+** Writes an object for the user with the given ID. Returns 0 if there
+** is no such user.
 */
-static cson_value * json_load_user_by_id(int uid){
-  cson_value * u = NULL;
+static int json_add_user(Json *p, int uid){
+  int found = 0;
   Stmt q;
-  db_prepare(&q,"SELECT uid AS uid,"
-             " login AS name,"
-             " cap AS capabilities,"
-             " info AS info,"
-             " mtime AS timestamp"
-             " FROM user"
-             " WHERE uid=%d",
-             uid);
-  if( (SQLITE_ROW == db_step(&q)) ){
-    u = cson_sqlite3_row_to_object(q.pStmt);
+  db_prepare(&q, "SELECT" JSON_USER_COLUMNS " FROM user WHERE uid=%d", uid);
+  if( SQLITE_ROW == db_step(&q) ){
+    json_add_row(p, 0, &q);
+    found = 1;
   }
   db_finalize(&q);
-  return u;
+  return found;
 }
 
 
 /*
 ** Impl of /json/user/get. Requires admin or setup rights.
 */
-static cson_value * json_user_get(void){
-  cson_value * payV = NULL;
+static void json_user_get(Json *pPay){
   char const * pUser = NULL;
   if(!g.perm.Admin && !g.perm.Setup){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'a' or 's' privileges.");
-    return NULL;
+    return;
   }
   pUser = json_find_option_cstr2("name", NULL, NULL, g.json.dispatchDepth+1);
   if(!pUser || !*pUser){
     json_set_err(FSL_JSON_E_MISSING_ARGS,"Missing 'name' property.");
-    return NULL;
+    return;
   }
-  payV = json_load_user_by_name(pUser);
-  if(!payV){
+  if( !json_add_user(pPay, db_int(0, "SELECT uid FROM user WHERE login=%Q",
+                                  pUser)) ){
     json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,"User not found.");
   }
-  return payV;
 }
 
 /*
@@ -399,13 +367,12 @@ static int json_user_update_from_json(JsonMember **ppUser){
 /*
 ** Impl of /json/user/save.
 */
-static cson_value * json_user_save(void){
+static void json_user_save(Json *pPay){
   static const char *const azKey[] = {
     "name", "password", "info", "capabilities", "forceLogout", "uid"
   };
   JsonMember *pUser = 0;
   const char *z;
-  cson_value * payload = NULL;
   int i;
   /* Try to get user info from GET/CLI args. */
 #define PROP(LK,SK) z = json_find_option_cstr(LK,NULL,SK); \
@@ -429,9 +396,8 @@ static cson_value * json_user_save(void){
   if(!g.json.resultCode){
     int uid = (int)json_member_int64(json_find_member(pUser, "uid"));
     assert((uid>0) && "Something went wrong in json_user_update_from_json()");
-    payload = json_load_user_by_id(uid);
+    json_add_user(pPay, uid);
   }
   json_free_members(pUser);
-  return payload;
 }
 #endif /* FOSSIL_ENABLE_JSON */

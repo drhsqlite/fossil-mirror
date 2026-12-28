@@ -489,6 +489,65 @@ void json_add_column(
 }
 
 /*
+** Add an array with the names of the columns of pStmt.
+*/
+void json_add_column_names(Json *p, const char *zKey, Stmt *pStmt){
+  int i;
+  json_open_array(p, zKey);
+  for(i=0; i<db_column_count(pStmt); i++){
+    json_add_str(p, 0, db_column_name(pStmt, i));
+  }
+  json_close(p);
+}
+
+/*
+** Add an object for the current row of pStmt.  Its keys are the names of the
+** columns.  If several columns have the same name, then only the value of the
+** last of them is there.
+*/
+void json_add_row(Json *p, const char *zKey, Stmt *pStmt){
+  int n = db_column_count(pStmt);
+  int i, j;
+  json_open_object(p, zKey);
+  for(i=0; i<n; i++){
+    const char *zName = db_column_name(pStmt, i);
+    int iValue = i;
+    for(j=0; j<n; j++){
+      if( j!=i && fossil_strcmp(db_column_name(pStmt, j), zName)==0 ){
+        if( j<i ) break;
+        iValue = j;
+      }
+    }
+    if( j==n ) json_add_column(p, zName, pStmt->pStmt, iValue);
+  }
+  json_close(p);
+}
+
+/*
+** Add an array for the current row of pStmt.
+*/
+void json_add_row_array(Json *p, const char *zKey, Stmt *pStmt){
+  int i;
+  json_open_array(p, zKey);
+  for(i=0; i<db_column_count(pStmt); i++){
+    json_add_column(p, 0, pStmt->pStmt, i);
+  }
+  json_close(p);
+}
+
+/*
+** Run pStmt, and add an array with an object for each row.  Return the
+** number of rows.
+*/
+int json_add_rows(Json *p, const char *zKey, Stmt *pStmt){
+  int n;
+  json_open_array(p, zKey);
+  for(n=0; db_step(pStmt)==SQLITE_ROW; n++) json_add_row(p, 0, pStmt);
+  json_close(p);
+  return n;
+}
+
+/*
 ** Finish the document p, and set pOut to its text.  zIndent is the text by
 ** which to indent each level, or 0 to have the document on one line.
 **
@@ -2817,7 +2876,7 @@ static const JsonPageDef JsonPageDefs[] = {
 {"HAI",json_page_version,0},
 {"login",json_page_login,0},
 {"logout",json_page_logout,0},
-{"query", 0, 0, json_page_query},
+{"query", json_page_query, 0},
 {"rebuild",json_page_rebuild,0},
 {"report", json_page_report, 0},
 {"resultCodes", json_page_resultCodes,0},
