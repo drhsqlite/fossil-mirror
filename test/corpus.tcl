@@ -92,6 +92,12 @@
 # takes a second or two, because every operation is a separate run of
 # fossil.  An input is named for what it tests.
 #
+# jsontestsuite: these are in a pack of their own, corpus/json.pack, and
+# are not inputs to a fuzz target.  Each is a document that a JSON parser
+# must accept, must reject or may do either with, as the first letter of
+# its name says: y, n or i.  They are the work of another project, whose
+# license is at the top of the pack, so do not add to them.
+#
 
 # Write every record of the pack PACK as a file DIR/TYPE/NAME and return
 # the list of TYPE directories made, sorted.  A malformed pack is an
@@ -137,10 +143,28 @@ proc corpus_unpack {pack dir} {
   return [lsort $types]
 }
 
+# The comment lines at the top of the pack PACK, or an empty string if
+# there is no such file.
+#
+proc corpus_comments {pack} {
+  if {![file exists $pack]} { return "" }
+  set fd [open $pack rb]
+  set comments ""
+  while {[gets $fd line] >= 0 && [string index $line 0] eq "#"} {
+    append comments $line \n
+  }
+  close $fd
+  return $comments
+}
+
 # Pack every file DIR/TYPE/NAME into the pack PACK.  Files directly in
-# DIR are not packed.
+# DIR are not packed.  If PACK exists, its comment lines are kept.
 #
 proc corpus_pack {dir pack} {
+  set comments [corpus_comments $pack]
+  if {$comments eq ""} {
+    set comments "# Packed by corpus.tcl.  See it for the format.\n"
+  }
   set records {}
   foreach typeDir [glob -nocomplain -types d [file join $dir *]] {
     foreach f [glob -nocomplain -types f [file join $typeDir *]] {
@@ -148,8 +172,7 @@ proc corpus_pack {dir pack} {
     }
   }
   set out [open $pack wb]
-  puts -nonewline $out "# Inputs for fuzz.test and scenario.test, packed by corpus.tcl.\n"
-  puts -nonewline $out "# See corpus.tcl for the format and for what each type holds.\n"
+  puts -nonewline $out $comments
   foreach r [lsort -index 0 $records] {
     lassign $r key f
     set fd [open $f rb]

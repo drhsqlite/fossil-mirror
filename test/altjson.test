@@ -1,0 +1,101 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Check json_decode, with which other tests read the JSON that Fossil
+# writes.  These tests do not run fossil.  JSONTestSuite says which
+# documents a parser must accept and reject, and the tests after it check
+# the values and types that the parser returns.
+#
+
+require_no_open_checkout
+
+test_setup
+
+source [file join $::testfiledir corpus.tcl]
+corpus_unpack [file join $::testfiledir corpus json.pack] [pwd]
+
+# The files of JSONTestSuite whose names begin with LETTER.
+#
+proc altjson_files {letter} {
+  return [lsort [glob [file join jsontestsuite ${letter}_*]]]
+}
+
+# These counts show that the whole suite was read.
+test_eq altjson-suite-valid-count [llength [altjson_files y]] 95
+test_eq altjson-suite-invalid-count [llength [altjson_files n]] 186
+
+foreach f [altjson_files y] {
+  set rejected [catch {json_decode [read_file $f]} message]
+  test_eq altjson-[file rootname [file tail $f]] \
+      [expr {$rejected ? $message : "accepted"}] accepted
+}
+foreach f [altjson_files n] {
+  test altjson-[file rootname [file tail $f]] \
+      {[catch {json_decode [read_file $f]}]}
+}
+
+# The value of the JSON string whose text between the quotes is BYTES.
+#
+proc altjson_string {bytes} {
+  lassign [json_decode "\"$bytes\""] type value
+  if {$type ne "string"} {error "type is $type"}
+  return $value
+}
+
+# An escape and the character itself must give the same string.
+foreach {name escaped bytes} {
+  latin     {\u00e9}               "\xc3\xa9"
+  euro      {\u20AC}               "\xe2\x82\xac"
+  emoji     {\ud83d\ude00}         "\xf0\x9f\x98\x80"
+  uppercase {\uD83D\uDE00}         "\xf0\x9f\x98\x80"
+  first     {\ud800\udc00}         "\xf0\x90\x80\x80"
+  last      {\udbff\udfff}         "\xf4\x8f\xbf\xbf"
+  between   {a\ud834\udd1eb}       "a\xf0\x9d\x84\x9eb"
+  adjacent  {\ud83d\ude00\ud83d\ude01}
+            "\xf0\x9f\x98\x80\xf0\x9f\x98\x81"
+} {
+  test_eq altjson-escape-$name \
+      [encoding convertto utf-8 [altjson_string $escaped]] $bytes
+  test altjson-raw-$name \
+      {[altjson_string $escaped] eq [altjson_string $bytes]}
+}
+test_eq altjson-escape-short [altjson_string {\"\\\/\b\f\n\r\t}] \
+    "\"\\/\b\f\n\r\t"
+test_eq altjson-escape-backslash-u [altjson_string {\\u0041\u0041}] {\u0041A}
+test_eq altjson-no-substitution [altjson_string {$x [y] {z}}] {$x [y] {z}}
+
+# Every control character must be escaped.
+for {set i 0} {$i < 32} {incr i} {
+  set code [format %02x $i]
+  test altjson-control-raw-$code \
+      {[catch {altjson_string "a[format %c $i]b"}]}
+  test altjson-control-escaped-$code \
+      {[altjson_string "a\\u00${code}b"] eq "a[format %c $i]b"}
+}
+
+# A value keeps its type, and a repeated key is kept.
+set document {{"t":true,"s":"true","n":1,"q":"1","z":null,"a":[],"o":{}}}
+test_eq altjson-types [json_decode $document] [list object [list \
+    t {literal true} s {string true} n {number 1} q {string 1} \
+    z {literal null} a {array {}} o {object {}}]]
+test_eq altjson-schema [json::schema [json_decode $document]] \
+    [list object [list t literal s string n number q string z literal \
+    a {array {}} o {object {}}]]
+test_eq altjson-values [json::values [json_decode $document]] \
+    {t true s true n 1 q 1 z null a {} o {}}
+test_eq altjson-repeated-key [json_decode {{"a":1,"a":2}}] \
+    {object {a {number 1} a {number 2}}}
+test_eq altjson-number-text [json_decode {[1.50,-0,1E3]}] \
+    {array {{number 1.50} {number -0} {number 1E3}}}
+
+test_cleanup

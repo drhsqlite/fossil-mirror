@@ -183,6 +183,7 @@ means every run, and `ci` means `ci` and `stress`.
 | TH1 scripting | `th1`, `th1-docs`, `th1-hooks`, `th1-repo`, `th1-taint`, `th1-tcl` | `smoke` |
 | Fossil's own TH1 commands and the template renderer | `th1main` | `smoke` for the first sections, and the rest at `stress` |
 | JSON API | `json` | `smoke` |
+| The JSON parser that the tests use, `altjson.tcl`, against the documents of [JSONTestSuite](https://github.com/nst/JSONTestSuite) in `corpus/json.pack` | `altjson` | `smoke` |
 | Parsing and file utilities | `cmdline`, `contains-selector`, `file1`, `glob`, `reserved-names`, `utf` | `smoke` |
 
 ## Fuzz inputs and run-time checking
@@ -198,7 +199,11 @@ tclsh corpus.tcl unpack corpus/corpus.pack DIR
 tclsh corpus.tcl pack DIR corpus/corpus.pack
 ```
 
-`corpus.tcl` describes the format and each type of input.
+`corpus.tcl` describes the format and each type of input. Packing keeps the
+comment lines at the top of a pack that exists.
+
+`corpus/json.pack` is in the same format, but its inputs come from another
+project, JSONTestSuite, and its license is at the top of the pack.
 
 A build with ASan and UBSan reports memory errors and undefined behavior that a normal build does not detect. `tools/testbuild.sh asan DIR` makes such a build in `DIR`, and `make test` there runs the whole suite against it. `tools/testbuild.sh cov DIR` makes a build that records coverage, and `tools/testbuild.sh report DIR` then prints the branch coverage of each source file.
 
@@ -263,6 +268,8 @@ a comment saying what it does. There are helpers for these jobs:
 * hashing a file or a string: `sha3_file`, `sha3_text` and the `sha1`
   pair
 * checking output for several strings at once: `holds_strings`
+* reading JSON with its types: `json_decode`, then `json::values` or
+  `json::schema`
 * starting and stopping `fossil server`: `test_start_server` and
   `test_stop_server`
 

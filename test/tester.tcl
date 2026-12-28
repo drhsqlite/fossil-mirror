@@ -585,6 +585,30 @@ proc reply_body {reply} {
   return [string range $reply $end+4 end]
 }
 
+# Returns 1 if the string of bytes BYTES is valid UTF-8, and 0 otherwise.
+# Tcl 8.6 has no "encoding convertfrom -profile strict".
+#
+proc is_utf8 {bytes} {
+  return [regexp [string cat {^(?:[\x00-\x7f]|[\xc2-\xdf][\x80-\xbf]} \
+      {|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]{2}} \
+      {|\xed[\x80-\x9f][\x80-\xbf]|\xf0[\x90-\xbf][\x80-\xbf]{2}} \
+      {|[\xf1-\xf3][\x80-\xbf]{3}|\xf4[\x80-\x8f][\x80-\xbf]{2})*$}] $bytes]
+}
+
+# Decodes the JSON document BYTES, a string of bytes such as fossil_raw
+# and reply_body give.  Returns a list of the type and the value, as
+# json::decode in altjson.tcl does: json::values gives the values alone,
+# and json::schema the types.  Raises an error if BYTES is not valid
+# UTF-8 or not exactly one JSON document.
+#
+source [file join $testfiledir altjson.tcl]
+proc json_decode {bytes} {
+  if {![is_utf8 $bytes]} {error "JSON is not valid UTF-8"}
+  set decoded [json::decode [encoding convertfrom utf-8 $bytes]]
+  if {![llength $decoded]} {error "no JSON"}
+  return $decoded
+}
+
 # Listens on a port on 127.0.0.1 that the system chooses, and returns
 # the port.  Calls HANDLER with each connection and the request on it,
 # once the whole request has arrived or the client has closed its side,
