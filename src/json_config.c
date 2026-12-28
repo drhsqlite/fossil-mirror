@@ -23,27 +23,26 @@
 #include "json_detail.h"
 #endif
 
-static cson_value * json_config_get(void);
-static cson_value * json_config_save(void);
+static void json_config_get(Json *pPay);
 
 /*
 ** Mapping of /json/config/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Config[] = {
-{"get", 0, 0, json_config_get},
-{"save", 0, 0, json_config_save},
+{"get", json_config_get, 0},
+{"save", json_page_nyi, 0},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
 
-static cson_value * json_settings_get(void);
-static cson_value * json_settings_set(void);
+static void json_settings_get(Json *pPay);
+static void json_settings_set(Json *pPay);
 /*
 ** Mapping of /json/settings/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Settings[] = {
-{"get", 0, 0, json_settings_get},
-{"set", 0, 0, json_settings_set},
+{"get", json_settings_get, 0},
+{"set", json_settings_set, 0},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -149,8 +148,7 @@ static const struct JsonConfigProperty {
 ** Impl of /json/config/get. Requires setup rights.
 **
 */
-static cson_value * json_config_get(void){
-  cson_object * pay = NULL;
+static void json_config_get(Json *pPay){
   Stmt q = empty_Stmt;
   Blob sql = empty_blob;
   char const * zName = NULL;
@@ -159,7 +157,7 @@ static cson_value * json_config_get(void){
   unsigned int i;
   if(!g.perm.Setup){
     json_set_err(FSL_JSON_E_DENIED, "Requires 's' permissions.");
-    return NULL;
+    return;
   }
 
   i = g.json.dispatchDepth + 1;
@@ -178,7 +176,7 @@ static cson_value * json_config_get(void){
     }else{
       json_set_err( FSL_JSON_E_INVALID_ARGS,
                     "Unknown config area: %s", zName);
-      return NULL;
+      return;
     }
   }
 
@@ -210,31 +208,18 @@ static cson_value * json_config_get(void){
   blob_append(&sql," ORDER BY name", -1);
   db_prepare(&q, "%s", blob_sql_text(&sql));
   blob_reset(&sql);
-  pay = cson_new_object();
+  json_open_object(pPay, 0);
   while( (SQLITE_ROW==db_step(&q)) ){
-    cson_object_set(pay,
-                    db_column_text(&q,0),
-                    json_new_string(db_column_text(&q,1)));
+    json_add_str(pPay, db_column_text(&q,0), db_column_text(&q,1));
   }
   db_finalize(&q);
-  return cson_object_value(pay);
-}
-
-/*
-** Impl of /json/config/save.
-**
-** TODOs:
-*/
-static cson_value * json_config_save(void){
-  json_set_err(FSL_JSON_E_NYI, NULL);
-  return NULL;
+  json_close(pPay);
 }
 
 /*
 ** Impl of /json/settings/get.
 */
-static cson_value * json_settings_get(void){
-  cson_object * pay = cson_new_object();   /* output payload */
+static void json_settings_get(Json *pPay){
   int nSetting, i;                       /* setting count and loop var */
   const Setting *aSetting = setting_info(&nSetting);
   const char * zRevision = 0;            /* revision to look for
@@ -245,7 +230,7 @@ static cson_value * json_settings_get(void){
 
   if( !g.perm.Read ){
     json_set_err( FSL_JSON_E_DENIED, "Fetching settings requires 'o' access." );
-    return NULL;
+    return;
   }
   zRevision = json_find_option_cstr("version",NULL,NULL);
   if( 0!=zRevision ){
@@ -253,7 +238,7 @@ static cson_value * json_settings_get(void){
     if(rid<=0){
       json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND,
                    "Cannot find the given version.");
-      return NULL;
+      return;
     }
     db_multi_exec("CREATE VIRTUAL TABLE IF NOT EXISTS "
                   "temp.foci USING files_of_checkin;");
@@ -275,17 +260,16 @@ static cson_value * json_settings_get(void){
       "SELECT 'repo', value FROM config WHERE name=:name"
     );
   }
+  json_open_object(pPay, 0);
   for(i=0; i<nSetting; ++i){
     const Setting *pSet = &aSetting[i];
-    cson_object * jSet;
-    cson_value * pVal = 0, * pSrc = 0;
-    jSet = cson_new_object();
-    cson_object_set(pay, pSet->name, cson_object_value(jSet));
-    cson_object_set(jSet, "versionable",cson_value_new_bool(pSet->versionable));
-    cson_object_set(jSet, "sensitive", cson_value_new_bool(pSet->sensitive));
-    cson_object_set(jSet, "defaultValue", (pSet->def && pSet->def[0])
-                    ? json_new_string(pSet->def)
-                    : cson_value_null());
+    const char *zSrc = 0;                /* where the value comes from */
+    char *zVal = 0;                      /* the value */
+    json_open_object(pPay, pSet->name);
+    json_add_bool(pPay, "versionable", pSet->versionable);
+    json_add_bool(pPay, "sensitive", pSet->sensitive);
+    json_add_str_or_null(pPay, "defaultValue",
+                         pSet->def && pSet->def[0] ? pSet->def : 0);
     if( 0==pSet->sensitive || 0!=g.perm.Setup ){
       if( pSet->versionable ){
         /* Check to see if this is overridden by a versionable
@@ -299,14 +283,14 @@ static cson_value * json_settings_get(void){
             Blob content;
             blob_zero(&content);
             if( 0!=content_get(frid, &content) ){
-              pSrc = json_new_string("versioned");
-              pVal = json_new_string(blob_str(&content));
+              zSrc = "versioned";
+              zVal = fossil_strdup(blob_str(&content));
             }
             blob_reset(&content);
           }
           db_reset(&qFoci);
         }
-        if( 0==pSrc && g.localOpen ){
+        if( 0==zSrc && g.localOpen ){
           /* Pull value from a checkout-local .fossil-settings/X file,
           ** if one exists. */
           Blob versionedPathname;
@@ -317,32 +301,34 @@ static cson_value * json_settings_get(void){
             Blob content;
             blob_zero(&content);
             blob_read_from_file(&content, blob_str(&versionedPathname),ExtFILE);
-            pSrc = json_new_string("versioned");
-            pVal = json_new_string(blob_str(&content));
+            zSrc = "versioned";
+            zVal = fossil_strdup(blob_str(&content));
             blob_reset(&content);
           }
           blob_reset(&versionedPathname);
         }
       }
-      if( 0==pSrc ){
+      if( 0==zSrc ){
         /* Setting is not versionable or we had no versioned value, so
         ** use the value from localdb.vvar or repository.config (in
         ** that order). */
         db_bind_text(&q, ":name", pSet->name);
         if( SQLITE_ROW==db_step(&q) ){
-          pSrc = json_new_string(db_column_text(&q, 0));
-          pVal = json_new_string(db_column_text(&q, 1));
+          zSrc = db_column_text(&q, 0)[0]=='c' ? "checkout" : "repo";
+          zVal = fossil_strdup(db_column_text(&q, 1));
         }
         db_reset(&q);
       }
     }
-    cson_object_set(jSet, "valueSource", pSrc ? pSrc : cson_value_null());
-    cson_object_set(jSet, "value", pVal ? pVal : cson_value_null());
+    json_add_str_or_null(pPay, "valueSource", zSrc);
+    json_add_str_or_null(pPay, "value", zVal);
+    json_close(pPay);
+    fossil_free(zVal);
   }/*aSetting loop*/
   db_finalize(&q);
   db_finalize(&qFoci);
   fossil_free(zUuid);
-  return cson_object_value(pay);
+  json_close(pPay);
 }
 
 /*
@@ -352,19 +338,19 @@ static cson_value * json_settings_get(void){
 ** values are set in the repository.config table. It has no response
 ** payload.
 */
-static cson_value * json_settings_set(void){
+static void json_settings_set(Json *pPay){
   Stmt q = empty_Stmt;                   /* Config-set query */
   JsonMember *p;
   int nErr = 0, nProp = 0;
 
   if( 0==g.perm.Setup ){
     json_set_err( FSL_JSON_E_DENIED, "Setting settings requires 's' access." );
-    return NULL;
+    return;
   }
   else if( g.json.ePayload!=JSON_TYPE_OBJECT ){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "Missing payload of setting-to-value mappings.");
-    return NULL;
+    return;
   }
 
   db_unprotect(PROTECT_CONFIG);
@@ -417,7 +403,7 @@ static cson_value * json_settings_set(void){
   }
   db_end_transaction(nErr);
   db_protect_pop();
-  return NULL;
+  return;
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

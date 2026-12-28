@@ -2264,6 +2264,24 @@ int json_set_err( int code, char const * fmt, ... ){
 }
 
 /*
+** Adds an array with the names of the tags of the check-in rid, unless
+** it has none. See info_tags_of_checkin() for more details.
+*/
+void json_add_tags(Json *p, const char *zKey, int rid){
+  char *zTags = info_tags_of_checkin(rid, 0);
+  const char *z = zTags ? zTags : "";
+  char *zTag;
+  int n;
+  for(n=0; (zTag = json_next_token(&z, ','))!=0; n++){
+    if( n==0 ) json_open_array(p, zKey);
+    json_add_str(p, 0, zTag);
+    fossil_free(zTag);
+  }
+  if( n>0 ) json_close(p);
+  fossil_free(zTags);
+}
+
+/*
 ** TEMPORARY, until all pages write to a Json: the functions which the
 ** other pages use to make their payloads with cson.
 */
@@ -2869,9 +2887,9 @@ static const JsonPageDef JsonPageDefs[] = {
 {"branch", json_page_branch,0},
 {"cap", json_page_cap, 0},
 {"config", json_page_config, 0 },
-{"diff", 0, 0, json_page_diff},
-{"dir", 0, 0, json_page_dir},
-{"finfo", 0, 0, json_page_finfo},
+{"diff", json_page_diff, 0},
+{"dir", json_page_dir, 0},
+{"finfo", json_page_finfo, 0},
 {"g", json_page_g, 0},
 {"HAI",json_page_version,0},
 {"login",json_page_login,0},
@@ -2882,7 +2900,7 @@ static const JsonPageDef JsonPageDefs[] = {
 {"resultCodes", json_page_resultCodes,0},
 {"settings",json_page_settings,0},
 {"stat",json_page_stat,0},
-{"status", 0, 0, json_page_status},
+{"status", json_page_status, 0},
 {"tag", json_page_tag,0},
 /*{"ticket", json_page_nyi,0},*/
 {"timeline", json_page_timeline,0},

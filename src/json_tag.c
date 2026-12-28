@@ -24,18 +24,18 @@
 #endif
 
 
-static cson_value * json_tag_add(void);
-static cson_value * json_tag_cancel(void);
-static cson_value * json_tag_find(void);
-static cson_value * json_tag_list(void);
+static void json_tag_add(Json *pPay);
+static void json_tag_cancel(Json *pPay);
+static void json_tag_find(Json *pPay);
+static void json_tag_list(Json *pPay);
 /*
 ** Mapping of /json/tag/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Tag[] = {
-{"add", 0, 0, json_tag_add},
-{"cancel", 0, 0, json_tag_cancel},
-{"find", 0, 0, json_tag_find},
-{"list", 0, 0, json_tag_list},
+{"add", json_tag_add, 0},
+{"cancel", json_tag_cancel, 0},
+{"find", json_tag_find, 0},
+{"list", json_tag_list, 0},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -52,9 +52,7 @@ void json_page_tag(Json *pPay){
 /*
 ** Impl of /json/tag/add.
 */
-static cson_value * json_tag_add(void){
-  cson_value * payV = NULL;
-  cson_object * pay = NULL;
+static void json_tag_add(Json *pPay){
   char const * zName = NULL;
   char const * zCheckin = NULL;
   char fRaw = 0;
@@ -65,7 +63,7 @@ static cson_value * json_tag_add(void){
   if( !g.perm.Write ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'i' permissions.");
-    return NULL;
+    return;
   }
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
   fPropagate = json_find_option_bool("propagate",NULL,NULL,0);
@@ -78,7 +76,7 @@ static cson_value * json_tag_add(void){
     if(!zName || !*zName){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'name' parameter is missing.");
-      return NULL;
+      return;
     }
   }
 
@@ -90,7 +88,7 @@ static cson_value * json_tag_add(void){
     if(!zCheckin || !*zCheckin){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'checkin' parameter is missing.");
-      return NULL;
+      return;
     }
   }
 
@@ -105,43 +103,30 @@ static cson_value * json_tag_add(void){
                    1+fPropagate,NULL/*DateOvrd*/,NULL/*UserOvrd*/);
   db_end_transaction(0);
 
-  payV = cson_value_new_object();
-  pay = cson_value_get_object(payV);
-  cson_object_set(pay, "name", json_new_string(zName) );
-  cson_object_set(pay, "value", (zValue&&*zValue)
-                  ? json_new_string(zValue)
-                  : cson_value_null());
-  cson_object_set(pay, "propagate", cson_value_new_bool(fPropagate));
-  cson_object_set(pay, "raw", cson_value_new_bool(fRaw));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", zName);
+  json_add_str_or_null(pPay, "value", zValue && zValue[0] ? zValue : 0);
+  json_add_bool(pPay, "propagate", fPropagate);
+  json_add_bool(pPay, "raw", fRaw);
   {
     Blob uu = empty_blob;
-    int rc;
     blob_append(&uu, zName, -1);
-    rc = name_to_uuid(&uu, 9, "*");
-    if(0!=rc){
+    if( name_to_uuid(&uu, 9, "*")!=0 ){
       json_set_err(FSL_JSON_E_UNKNOWN,
                    "Could not convert name back to artifact hash!");
-      blob_reset(&uu);
-      goto error;
+    }else{
+      json_add_str(pPay, "appliedTo", blob_str(&uu));
     }
-    cson_object_set(pay, "appliedTo", json_new_string(blob_buffer(&uu)));
     blob_reset(&uu);
   }
-
-  goto ok;
-  error:
-  assert( 0 != g.json.resultCode );
-  cson_value_free(payV);
-  payV = NULL;
-  ok:
-  return payV;
+  json_close(pPay);
 }
 
 
 /*
 ** Impl of /json/tag/cancel.
 */
-static cson_value * json_tag_cancel(void){
+static void json_tag_cancel(Json *pPay){
   char const * zName = NULL;
   char const * zCheckin = NULL;
   char fRaw = 0;
@@ -150,7 +135,7 @@ static cson_value * json_tag_cancel(void){
   if( !g.perm.Write ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'i' permissions.");
-    return NULL;
+    return;
   }
 
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
@@ -163,7 +148,7 @@ static cson_value * json_tag_cancel(void){
     if(!zName || !*zName){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'name' parameter is missing.");
-      return NULL;
+      return;
     }
   }
 
@@ -175,7 +160,7 @@ static cson_value * json_tag_cancel(void){
     if(!zCheckin || !*zCheckin){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'checkin' parameter is missing.");
-      return NULL;
+      return;
     }
   }
   /* FIXME?: verify that the tag is currently active. We have no real
@@ -184,30 +169,26 @@ static cson_value * json_tag_cancel(void){
   db_begin_transaction();
   tag_add_artifact(zPrefix, zName, zCheckin, NULL, 0, 0, 0);
   db_end_transaction(0);
-  return NULL;
 }
 
 
 /*
 ** Impl of /json/tag/find.
 */
-static cson_value * json_tag_find(void){
-  cson_value * payV = NULL;
-  cson_object * pay = NULL;
-  cson_value * listV = NULL;
-  cson_array * list = NULL;
+static void json_tag_find(Json *pPay){
   char const * zName = NULL;
   char const * zType = NULL;
   char const * zType2 = NULL;
   char fRaw = 0;
   Stmt q = empty_Stmt;
   int limit = 0;
+  int n = 0;
   int tagid = 0;
 
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
   zName = json_find_option_cstr("name",NULL,NULL);
   if(!zName || !*zName){
@@ -217,7 +198,7 @@ static cson_value * json_tag_find(void){
     if(!zName || !*zName){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'name' parameter is missing.");
-      return NULL;
+      return;
     }
   }
   zType = json_find_option_cstr("type",NULL,"t");
@@ -240,20 +221,18 @@ static cson_value * json_tag_find(void){
                  fRaw ? "" : "sym-",
                  zName);
 
-  payV = cson_value_new_object();
-  pay = cson_value_get_object(payV);
-  cson_object_set(pay, "name", json_new_string(zName));
-  cson_object_set(pay, "raw", cson_value_new_bool(fRaw));
-  cson_object_set(pay, "type", json_new_string(zType2));
-  cson_object_set(pay, "limit", json_new_int(limit));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", zName);
+  json_add_bool(pPay, "raw", fRaw);
+  json_add_str(pPay, "type", zType2);
+  json_add_int(pPay, "limit", limit);
 
-#if 1
   if( tagid<=0 ){
-    cson_object_set(pay,"artifacts", cson_value_null());
+    json_add_null(pPay, "artifacts");
+    json_close(pPay);
     json_warn(FSL_JSON_W_TAG_NOT_FOUND, "Tag not found.");
-    return payV;
+    return;
   }
-#endif
 
   if( fRaw ){
     db_prepare(&q,
@@ -265,14 +244,6 @@ static cson_value * json_tag_find(void){
                zName,
                (limit>0)?"":"--", limit
                );
-    while( db_step(&q)==SQLITE_ROW ){
-      if(!listV){
-        listV = cson_value_new_array();
-        list = cson_value_get_array(listV);
-      }
-      cson_array_append(list, cson_sqlite3_column_to_value(q.pStmt,0));
-    }
-    db_finalize(&q);
   }else{
     char const * zSqlBase = /*modified from timeline_query_for_tty()*/
       " SELECT"
@@ -307,15 +278,22 @@ static cson_value * json_tag_find(void){
                zSqlBase /*safe-for-%s*/, zType, tagid,
                (limit>0)?"":"--", limit
                );
-    listV = json_stmt_to_array_of_obj(&q, NULL);
-    db_finalize(&q);
   }
-
-  if(!listV) {
-    listV = cson_value_null();
+  while( db_step(&q)==SQLITE_ROW ){
+    if( n++==0 ) json_open_array(pPay, "artifacts");
+    if( fRaw ){
+      json_add_column(pPay, 0, q.pStmt, 0);
+    }else{
+      json_add_row(pPay, 0, &q);
+    }
   }
-  cson_object_set(pay, "artifacts", listV);
-  return payV;
+  db_finalize(&q);
+  if( n>0 ){
+    json_close(pPay);
+  }else{
+    json_add_null(pPay, "artifacts");
+  }
+  json_close(pPay);
 }
 
 
@@ -326,19 +304,17 @@ static cson_value * json_tag_find(void){
 **
 ** Add -type TYPE (ci, w, e, t)
 */
-static cson_value * json_tag_list(void){
-  cson_value * payV = NULL;
-  cson_object * pay = NULL;
-  cson_value const * tagsVal = NULL;
+static void json_tag_list(Json *pPay){
   char const * zCheckin = NULL;
   char fRaw = 0;
   char fTicket = 0;
+  int n = 0;
   Stmt q = empty_Stmt;
 
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
 
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
@@ -348,9 +324,8 @@ static cson_value * json_tag_list(void){
     zCheckin = json_command_arg( g.json.dispatchDepth + 1);
     if( !zCheckin ) zCheckin = json_req_payload_str();
   }
-  payV = cson_value_new_object();
-  pay = cson_value_get_object(payV);
-  cson_object_set(pay, "raw", cson_value_new_bool(fRaw) );
+  json_open_object(pPay, 0);
+  json_add_bool(pPay, "raw", fRaw);
   if( zCheckin ){
     /**
        Tags for a specific check-in. Output format:
@@ -369,16 +344,14 @@ static cson_value * json_tag_list(void){
           ...other tags...
        }
     */
-    cson_value * objV = NULL;
-    cson_object * obj = NULL;
     int const rid = name_to_rid(zCheckin);
     if(0==rid){
       json_set_err(FSL_JSON_E_UNRESOLVED_UUID,
                    "Could not find artifact for check-in [%s].",
                    zCheckin);
-      goto error;
+      return;
     }
-    cson_object_set(pay, "checkin", json_new_string(zCheckin));
+    json_add_str(pPay, "checkin", zCheckin);
     db_prepare(&q,
                "SELECT tagname, value FROM tagxref, tag"
                " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
@@ -395,17 +368,8 @@ static cson_value * json_tag_list(void){
         zName += 4;
         assert( *zName );
       }
-      if(NULL==objV){
-        objV = cson_value_new_object();
-        obj = cson_value_get_object(objV);
-        tagsVal = objV;
-        cson_object_set( pay, "tags", objV );
-      }
-      if( zValue && zValue[0] ){
-        cson_object_set( obj, zName, json_new_string(zValue) );
-      }else{
-        cson_object_set( obj, zName, cson_value_null() );
-      }
+      if( n++==0 ) json_open_object(pPay, "tags");
+      json_add_str_or_null(pPay, zName, zValue && zValue[0] ? zValue : 0);
     }
     db_finalize(&q);
   }else{/* all tags */
@@ -420,16 +384,12 @@ static cson_value * json_tag_list(void){
     ["tagname", "tagname2",...]
 
     i don't really like the discrepancy in the format but this list
-    can get really long and (A) most tags don't have values, (B) i
-    don't want to bloat it more, and (C) cson_object_set() is O(N)
-    (N=current number of properties) because it uses an unsorted list
-    internally (for memory reasons), so this can slow down appreciably
-    on a long list. The culprit is really tkt- tags, as there is one
-    for each ticket (941 in the main fossil repo as of this writing).
+    can get really long and (A) most tags don't have values, and (B) i
+    don't want to bloat it more. The culprit is really tkt- tags, as
+    there is one for each ticket (941 in the main fossil repo as of this
+    writing).
     */
     Blob sql = empty_blob;
-    cson_value * arV = NULL;
-    cson_array * ar = NULL;
     blob_append(&sql,
                 "SELECT tagname FROM tag"
                 " WHERE EXISTS(SELECT 1 FROM tagxref"
@@ -444,33 +404,24 @@ static cson_value * json_tag_list(void){
                 " ORDER BY tagname", -1);
     db_prepare(&q, "%s", blob_sql_text(&sql));
     blob_reset(&sql);
-    cson_object_set(pay, "includeTickets", cson_value_new_bool(fTicket) );
+    json_add_bool(pPay, "includeTickets", fTicket);
     while( SQLITE_ROW == db_step(&q) ){
       const char *zName = db_column_text(&q, 0);
-      if(NULL==arV){
-        arV = cson_value_new_array();
-        ar = cson_value_get_array(arV);
-        cson_object_set(pay, "tags", arV);
-        tagsVal = arV;
-      }
-      else if( !fRaw && (0==strncmp(zName, "sym-", 4))){
+      if( n++==0 ){
+        json_open_array(pPay, "tags");
+      }else if( !fRaw && (0==strncmp(zName, "sym-", 4))){
         zName += 4;
         assert( *zName );
       }
-      cson_array_append(ar, json_new_string(zName));
+      json_add_str(pPay, 0, zName);
     }
     db_finalize(&q);
   }
-
-  goto end;
-  error:
-  assert(0 != g.json.resultCode);
-  cson_value_free(payV);
-  payV = NULL;
-  end:
-  if( payV && !tagsVal ){
-    cson_object_set( pay, "tags", cson_value_null() );
+  if( n>0 ){
+    json_close(pPay);
+  }else{
+    json_add_null(pPay, "tags");
   }
-  return payV;
+  json_close(pPay);
 }
 #endif /* FOSSIL_ENABLE_JSON */

@@ -23,35 +23,11 @@
 #include "json_detail.h"
 #endif
 
-static cson_value * json_page_dir_list(void);
-#if 0 /* TODO: Not used? */
-static char const * json_dir_path_extra(void){
-  static char const * zP = NULL;
-  if( !zP ){
-    zP = g.zExtra;
-    while(zP && *zP && ('/'==*zP)){
-      ++zP;
-    }
-  }
-  return zP;
-}
-#endif
-
 /*
 ** Impl of /json/dir. 98% of it was taken directly
 ** from browse.c::page_dir()
 */
-static cson_value * json_page_dir_list(void){
-  cson_object * zPayload = NULL; /* return value */
-  cson_array * zEntries = NULL; /* accumulated list of entries. */
-  cson_object * zEntry = NULL;  /* a single dir/file entry. */
-  cson_array * keyStore = NULL; /* garbage collector for shared strings. */
-  cson_string * zKeyName = NULL;
-  cson_string * zKeySize = NULL;
-  cson_string * zKeyIsDir = NULL;
-  cson_string * zKeyUuid = NULL;
-  cson_string * zKeyTime = NULL;
-  cson_string * zKeyRaw = NULL;
+void json_page_dir(Json *pPay){
   char * zD = NULL;
   char const * zDX = NULL;
   int nD;
@@ -60,9 +36,10 @@ static cson_value * json_page_dir_list(void){
   Manifest * pM = NULL;
   Stmt q = empty_Stmt;
   int rid = 0;
+  int n = 0;
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED, "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
   zCI = json_find_option_cstr("checkin",NULL,"ci" );
 
@@ -78,7 +55,7 @@ static cson_value * json_page_dir_list(void){
       json_set_err(FSL_JSON_E_UNRESOLVED_UUID,
                    "Check-in name [%s] is unresolved.",
                    zCI);
-      return NULL;
+      return;
     }
   }
 
@@ -197,46 +174,19 @@ static cson_value * json_page_dir_list(void){
     db_prepare( &q, "SELECT n, fn FROM json_dir_files ORDER BY n");
   }
 
-  zKeyName = cson_new_string("name",4);
-  zKeyUuid = cson_new_string("uuid",4);
-  zKeyIsDir = cson_new_string("isDir",5);
-  keyStore = cson_new_array();
-  cson_array_append( keyStore, cson_string_value(zKeyName) );
-  cson_array_append( keyStore, cson_string_value(zKeyUuid) );
-  cson_array_append( keyStore, cson_string_value(zKeyIsDir) );
-
-  if( zCI ){
-    zKeySize = cson_new_string("size",4);
-    cson_array_append( keyStore, cson_string_value(zKeySize) );
-    zKeyTime = cson_new_string("timestamp",9);
-    cson_array_append( keyStore, cson_string_value(zKeyTime) );
-    zKeyRaw = cson_new_string("downloadPath",12);
-    cson_array_append( keyStore, cson_string_value(zKeyRaw) );
-  }
-  zPayload = cson_new_object();
-  cson_object_set_s( zPayload, zKeyName,
-                     json_new_string((zD&&*zD) ? zD : "/") );
-  if( zUuid ){
-    cson_object_set( zPayload, "checkin", json_new_string(zUuid) );
-  }
-
-  while( (SQLITE_ROW==db_step(&q)) ){
-    cson_value * name = NULL;
-    char const * n = db_column_text(&q,0);
-    char const isDir = ('/'==*n);
-    zEntry = cson_new_object();
-    if(!zEntries){
-      zEntries = cson_new_array();
-      cson_object_set( zPayload, "entries", cson_array_value(zEntries) );
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", zD && *zD ? zD : "/");
+  json_add_str(pPay, "checkin", zUuid);
+  for(; SQLITE_ROW==db_step(&q); n++){
+    const char *zName = db_column_text(&q,0);
+    int isDir = zName[0]=='/';
+    if( n==0 ) json_open_array(pPay, "entries");
+    json_open_object(pPay, 0);
+    if( isDir ){
+      json_add_bool(pPay, "isDir", 1);
+      zName++;
     }
-    cson_array_append(zEntries, cson_object_value(zEntry) );
-    if(isDir){
-      name = json_new_string( n+1 );
-      cson_object_set_s(zEntry, zKeyIsDir, cson_value_true() );
-    } else{
-      name = json_new_string( n );
-    }
-    cson_object_set_s(zEntry, zKeyName, name );
+    json_add_str(pPay, "name", zName);
     if( zCI && !isDir){
       /* Don't add the uuid/size for dir entries - that data refers to
          one of the files in that directory :/. Entries with no
@@ -244,37 +194,23 @@ static cson_value * json_page_dir_list(void){
          associate a single size and uuid with them (and fetching all
          would be overkill for most use cases).
       */
-      char const * fullName = db_column_text(&q,1);
-      char const * u = db_column_text(&q,2);
-      sqlite_int64 const sz = db_column_int64(&q,3);
-      sqlite_int64 const ts = db_column_int64(&q,4);
-      cson_object_set_s(zEntry, zKeyUuid, json_new_string( u ) );
-      cson_object_set_s(zEntry, zKeySize,
-                        cson_value_new_integer( (cson_int_t)sz ));
-      cson_object_set_s(zEntry, zKeyTime,
-          cson_value_new_integer( (cson_int_t)ts ));
-      cson_object_set_s(zEntry, zKeyRaw,
-                        json_new_string_f("/raw/%T?name=%t",
-                                          fullName, u));
+      const char *zFull = db_column_text(&q,1);
+      const char *zFile = db_column_text(&q,2);
+      json_add_str(pPay, "uuid", zFile);
+      json_add_int(pPay, "size", db_column_int64(&q,3));
+      json_add_int(pPay, "timestamp", db_column_int64(&q,4));
+      json_add_strf(pPay, "downloadPath", "/raw/%T?name=%t", zFull, zFile);
     }
+    json_close(pPay);
   }
+  if( n>0 ) json_close(pPay);
+  json_close(pPay);
   db_finalize(&q);
   if(pM){
     manifest_destroy(pM);
   }
-  cson_free_array( keyStore );
-
   free( zUuid );
   free( zD );
-  return cson_object_value(zPayload);
-}
-
-/*
-** Implements the /json/dir family of pages/commands.
-**
-*/
-cson_value * json_page_dir(void){
-  return json_page_dir_list();
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

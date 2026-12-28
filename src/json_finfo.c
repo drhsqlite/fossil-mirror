@@ -27,9 +27,7 @@
 ** Implements the /json/finfo page/command.
 **
 */
-cson_value * json_page_finfo(void){
-  cson_object * pay = NULL;
-  cson_array * checkins = NULL;
+void json_page_finfo(Json *pPay){
   char const * zFilename = NULL;
   Blob sql = empty_blob;
   Stmt q = empty_Stmt;
@@ -41,7 +39,7 @@ cson_value * json_page_finfo(void){
   signed char sort = -1;
   if(!g.perm.Read){
     json_set_err(FSL_JSON_E_DENIED,"Requires 'o' privileges.");
-    return NULL;
+    return;
   }
   json_warn( FSL_JSON_W_UNKNOWN,
              "Achtung: the output of the finfo command is up for change.");
@@ -52,12 +50,12 @@ cson_value * json_page_finfo(void){
   zFilename = json_find_option_cstr2("name",NULL,NULL, g.json.dispatchDepth+1);
   if(!zFilename || !*zFilename){
     json_set_err(FSL_JSON_E_MISSING_ARGS, "Missing 'name' parameter.");
-    return NULL;
+    return;
   }
 
   if(0==db_int(0,"SELECT 1 FROM filename WHERE name=%Q",zFilename)){
     json_set_err(FSL_JSON_E_RESOURCE_NOT_FOUND, "File entry not found.");
-    return NULL;
+    return;
   }
 
   zBefore = json_find_option_cstr("before",NULL,"b");
@@ -95,7 +93,7 @@ cson_value * json_page_finfo(void){
                             FSL_JSON_E_RESOURCE_NOT_FOUND,
                    "Check-in hash %s.", (rc<0) ? "is ambiguous" : "not found");
       blob_reset(&sql);
-      return NULL;
+      return;
     }
     blob_append_sql(&sql, " AND ci.uuid='%q'", zU);
     free(zU);
@@ -114,39 +112,31 @@ cson_value * json_page_finfo(void){
   db_prepare(&q, "%s", blob_sql_text(&sql));
   blob_reset(&sql);
 
-  pay = cson_new_object();
-  cson_object_set(pay, "name", json_new_string(zFilename));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", zFilename);
   if( limit > 0 ){
-    cson_object_set(pay, "limit", json_new_int(limit));
+    json_add_int(pPay, "limit", limit);
   }
-  checkins = cson_new_array();
-  cson_object_set(pay, "checkins", cson_array_value(checkins));
+  json_open_array(pPay, "checkins");
   while( db_step(&q)==SQLITE_ROW ){
-    cson_object * row = cson_new_object();
     int const isNew = db_column_int(&q,9);
     int const isDel = db_column_int(&q,10);
-    cson_array_append( checkins, cson_object_value(row) );
-    cson_object_set(row, "checkin", json_new_string( db_column_text(&q,1) ));
-    cson_object_set(row, "uuid", json_new_string( db_column_text(&q,2) ));
-    /*cson_object_set(row, "parentArtifact",
-                      json_new_string( db_column_text(&q,6) ));*/
-    cson_object_set(row, "timestamp", json_new_int( db_column_int64(&q,3) ));
-    cson_object_set(row, "user", json_new_string( db_column_text(&q,4) ));
-    cson_object_set(row, "comment", json_new_string( db_column_text(&q,5) ));
-    /*cson_object_set(row, "bgColor",
-                      json_new_string( db_column_text(&q,7) ));*/
-    cson_object_set(row, "size", json_new_int( db_column_int64(&q,8) ));
-    cson_object_set(row, "state", json_new_string(
-                            json_artifact_status_to_string(isNew, isDel)));
+    json_open_object(pPay, 0);
+    json_add_str(pPay, "checkin", db_column_text(&q,1));
+    json_add_str(pPay, "uuid", db_column_text(&q,2));
+    json_add_int(pPay, "timestamp", db_column_int64(&q,3));
+    json_add_str(pPay, "user", db_column_text(&q,4));
+    json_add_str(pPay, "comment", db_column_text(&q,5));
+    json_add_int(pPay, "size", db_column_int64(&q,8));
+    json_add_str(pPay, "state", json_artifact_status_to_string(isNew, isDel));
+    json_close(pPay);
     if( (0 < limit) && (++currentRow >= limit) ){
       break;
     }
   }
   db_finalize(&q);
-
-  return pay ? cson_object_value(pay) : NULL;
+  json_close(pPay);
+  json_close(pPay);
 }
-
-
 
 #endif /* FOSSIL_ENABLE_JSON */

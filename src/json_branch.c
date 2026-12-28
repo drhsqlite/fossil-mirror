@@ -24,15 +24,15 @@
 #endif
 
 
-static cson_value * json_branch_list(void);
-static cson_value * json_branch_create(void);
+static void json_branch_list(Json *pPay);
+static void json_branch_create(Json *pPay);
 /*
 ** Mapping of /json/branch/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Branch[] = {
-{"create", 0, 0, json_branch_create},
-{"list", 0, 0, json_branch_list},
-{"new", 0, -1, json_branch_create}, /* for compat with non-JSON branch command.*/
+{"create", json_branch_create, 0},
+{"list", json_branch_list, 0},
+{"new", json_branch_create, -1}, /* for compat with non-JSON branch command.*/
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -62,24 +62,15 @@ void json_page_branch(Json *pPay){
 ** "range" GET/POST.payload parameter. FIXME: currently we also use
 ** POST, but really want to restrict this to POST.payload.
 */
-static cson_value * json_branch_list(void){
-  cson_value * payV;
-  cson_object * pay;
-  cson_value * listV;
-  cson_array * list;
+static void json_branch_list(Json *pPay){
   char const * range = NULL;
   int branchListFlags = BRL_OPEN_ONLY;
-  char * sawConversionError = NULL;
   Stmt q = empty_Stmt;
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
-  payV = cson_value_new_object();
-  pay = cson_value_get_object(payV);
-  listV = cson_value_new_array();
-  list = cson_value_get_array(listV);
   if(fossil_has_json()){
     range = json_getenv_cstr("range");
   }
@@ -115,38 +106,28 @@ static cson_value * json_branch_list(void){
       branchListFlags = BRL_OPEN_ONLY;
       break;
   };
-  cson_object_set(pay,"range",json_new_string(range));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "range", range);
 
   if( g.localOpen ){ /* add "current" property (branch name). */
     int vid = db_lget_int("checkout", 0);
-    char const * zCurrent = vid
+    char *zCurrent = vid
       ? db_text(0, "SELECT value FROM tagxref"
                 " WHERE rid=%d AND tagid=%d",
                 vid, TAG_BRANCH)
       : 0;
-    if(zCurrent){
-      cson_object_set(pay,"current",json_new_string(zCurrent));
-    }
+    json_add_str(pPay, "current", zCurrent);
+    fossil_free(zCurrent);
   }
-
 
   branch_prepare_list_query(&q, branchListFlags, 0, 0, 0); /* Allow a user? */
-  cson_object_set(pay,"branches",listV);
+  json_open_array(pPay, "branches");
   while((SQLITE_ROW==db_step(&q))){
-    cson_value * v = cson_sqlite3_column_to_value(q.pStmt,0);
-    if(v){
-      cson_array_append(list,v);
-    }else if(!sawConversionError){
-      sawConversionError = mprintf("Column-to-json failed @ %s:%d",
-                                   __FILE__,__LINE__);
-    }
+    json_add_column(pPay, 0, q.pStmt, 0);
   }
-  if( sawConversionError ){
-    json_warn(FSL_JSON_W_COL_TO_JSON_FAILED,"%s",sawConversionError);
-    free(sawConversionError);
-  }
+  json_close(pPay);
+  json_close(pPay);
   db_finalize(&q);
-  return payV;
 }
 
 /*
@@ -309,9 +290,7 @@ static int json_branch_new(BranchCreateOptions * zOpt,
 /*
 ** Impl of /json/branch/create.
 */
-static cson_value * json_branch_create(void){
-  cson_value * payV = NULL;
-  cson_object * pay = NULL;
+static void json_branch_create(Json *pPay){
   int rc = 0;
   BranchCreateOptions opt;
   char * zUuid = NULL;
@@ -320,7 +299,7 @@ static cson_value * json_branch_create(void){
   if( !g.perm.Write ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'i' permissions.");
-    return NULL;
+    return;
   }
   memset(&opt,0,sizeof(BranchCreateOptions));
   if(fossil_has_json()){
@@ -334,7 +313,7 @@ static cson_value * json_branch_create(void){
   if(!opt.zName){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "'name' parameter was not specified." );
-    return NULL;
+    return;
   }
 
   opt.zColor = json_find_option_cstr("bgColor","bgcolor",NULL);
@@ -357,30 +336,19 @@ static cson_value * json_branch_create(void){
   rc = json_branch_new( &opt, &rid );
   if(rc){
     json_set_err(rc, "%s", opt.rcErrMsg);
-    goto error;
+    return;
   }
   assert(0 != rid);
-  payV = cson_value_new_object();
-  pay = cson_value_get_object(payV);
-
-  cson_object_set(pay,"name",json_new_string(opt.zName));
-  cson_object_set(pay,"basis",json_new_string(opt.zBasis));
-  cson_object_set(pay,"rid",json_new_int(rid));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "name", opt.zName);
+  json_add_str(pPay, "basis", opt.zBasis);
+  json_add_int(pPay, "rid", rid);
   zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rid);
-  cson_object_set(pay,"uuid", json_new_string(zUuid));
-  cson_object_set(pay, "isPrivate", cson_value_new_bool(opt.isPrivate));
+  json_add_str(pPay, "uuid", zUuid);
   free(zUuid);
-  if(opt.zColor){
-    cson_object_set(pay,"bgColor",json_new_string(opt.zColor));
-  }
-
-  goto ok;
-  error:
-  assert( 0 != g.json.resultCode );
-  cson_value_free(payV);
-  payV = NULL;
-  ok:
-  return payV;
+  json_add_bool(pPay, "isPrivate", opt.isPrivate);
+  json_add_str(pPay, "bgColor", opt.zColor);
+  json_close(pPay);
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

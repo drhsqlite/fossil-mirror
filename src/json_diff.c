@@ -27,22 +27,21 @@
 
 /*
 ** Generates a diff between two versions (zFrom and zTo), using nContext
-** content lines in the output. On success, returns a new JSON String
-** object. On error it sets g.json's error state and returns NULL.
+** content lines in the output. On success, returns the diff in memory
+** from fossil_malloc(). On error it sets g.json's error state and
+** returns NULL.
 **
 ** If fSbs is true (non-0) them side-by-side diffs are used.
 **
 ** If fHtml is true then HTML markup is added to the diff.
 */
-cson_value * json_generate_diff(const char *zFrom, const char *zTo,
+static char *json_generate_diff(const char *zFrom, const char *zTo,
                                 int nContext, char fSbs,
                                 char fHtml){
   int fromid;
   int toid;
-  int outLen;
   DiffConfig DCfg;
   Blob from = empty_blob, to = empty_blob, out = empty_blob;
-  cson_value * rc = NULL;
   int flags = (fSbs ? DIFF_SIDEBYSIDE : 0)
     | (fHtml ? DIFF_HTML : 0);
   fromid = name_to_typed_rid(zFrom, "*");
@@ -64,13 +63,7 @@ cson_value * json_generate_diff(const char *zFrom, const char *zTo,
   text_diff(&from, &to, &out, &DCfg);
   blob_reset(&from);
   blob_reset(&to);
-  outLen = blob_size(&out);
-  if(outLen>=0){
-    rc = cson_value_new_string(blob_buffer(&out),
-                               (unsigned int)blob_size(&out));
-  }
-  blob_reset(&out);
-  return rc;
+  return blob_str(&out);
 }
 
 /*
@@ -85,9 +78,8 @@ cson_value * json_generate_diff(const char *zFrom, const char *zTo,
 ** parameters following the command name (in HTTP and CLI modes).
 **
 */
-cson_value * json_page_diff(void){
-  cson_object * pay = NULL;
-  cson_value * v = NULL;
+void json_page_diff(Json *pPay){
+  char *zDiff;
   char const * zFrom;
   char const * zTo;
   int nContext = 0;
@@ -96,7 +88,7 @@ cson_value * json_page_diff(void){
   if(!g.perm.Read){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
   zFrom = json_find_option_cstr("v1",NULL,NULL);
   if(!zFrom){
@@ -105,7 +97,7 @@ cson_value * json_page_diff(void){
   if(!zFrom){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "Required 'v1' parameter is missing.");
-    return NULL;
+    return;
   }
   zTo = json_find_option_cstr("v2",NULL,NULL);
   if(!zTo){
@@ -114,26 +106,19 @@ cson_value * json_page_diff(void){
   if(!zTo){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "Required 'v2' parameter is missing.");
-    return NULL;
+    return;
   }
   nContext = json_find_option_int("context",NULL,"c",5);
   doSBS = json_find_option_bool("sbs",NULL,"y",0);
   doHtml = json_find_option_bool("html",NULL,"h",0);
-  v = json_generate_diff(zFrom, zTo, nContext, doSBS, doHtml);
-  if(!v){
-    if(!g.json.resultCode){
-      json_set_err(FSL_JSON_E_UNKNOWN,
-                   "Generating diff failed for unknown reason.");
-    }
-    return NULL;
-  }
-  pay = cson_new_object();
-  cson_object_set(pay, "from", json_new_string(zFrom));
-  cson_object_set(pay, "to", json_new_string(zTo));
-  cson_object_set(pay, "diff", v);
-  v = 0;
-
-  return pay ? cson_object_value(pay) : NULL;
+  zDiff = json_generate_diff(zFrom, zTo, nContext, doSBS, doHtml);
+  if( zDiff==0 ) return;
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "from", zFrom);
+  json_add_str(pPay, "to", zTo);
+  json_add_str(pPay, "diff", zDiff);
+  json_close(pPay);
+  fossil_free(zDiff);
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

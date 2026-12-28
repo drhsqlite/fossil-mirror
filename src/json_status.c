@@ -24,76 +24,51 @@
 #endif
 
 /*
-Reminder to check if a column exists:
-
-PRAGMA table_info(table_name)
-
-and search for a row where the 'name' field matches.
-
-That assumes, of course, that table_info()'s output format
-is stable.
-*/
-
-/*
 ** Implementation of the /json/status page.
 **
 */
-cson_value * json_page_status(){
+void json_page_status(Json *pPay){
   Stmt q = empty_Stmt;
-  cson_object * oPay;
-  /*cson_object * files;*/
   int vid, nErr = 0;
-  cson_object * tmpO;
   char * zTmp;
   i64 iMtime;
-  cson_array * aFiles;
 
   if(!db_open_local(0)){
     json_set_err(FSL_JSON_E_DB_NEEDS_CHECKOUT, NULL);
-    return NULL;
+    return;
   }
-  oPay = cson_new_object();
-  cson_object_set(oPay, "repository",
-                  json_new_string(db_repository_filename()));
-  cson_object_set(oPay, "localRoot",
-                  json_new_string(g.zLocalRoot));
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "repository", db_repository_filename());
+  json_add_str(pPay, "localRoot", g.zLocalRoot);
   vid = db_lget_int("checkout", 0);
   if(!vid){
       json_set_err( FSL_JSON_E_UNKNOWN, "Can this even happen?" );
-      return 0;
+      return;
   }
   vfile_check_signature(vid, 0);
   /* TODO: dupe show_common_info() state */
-  tmpO = cson_new_object();
-  cson_object_set(oPay, "checkout", cson_object_value(tmpO));
+  json_open_object(pPay, "checkout");
 
   zTmp = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", vid);
-  cson_object_set(tmpO, "uuid", json_new_string(zTmp) );
+  json_add_str(pPay, "uuid", zTmp);
   free(zTmp);
 
-  cson_object_set( tmpO, "tags", json_tags_for_checkin_rid(vid, 0) );
+  json_add_tags(pPay, "tags", vid);
 
   /* FIXME: optimize the datetime/timestamp queries into 1 query. */
   zTmp = db_text(0, "SELECT datetime(mtime) || "
                  "' UTC' FROM event WHERE objid=%d",
                  vid);
-  cson_object_set(tmpO, "datetime", json_new_string(zTmp));
+  json_add_str(pPay, "datetime", zTmp);
   free(zTmp);
   iMtime = db_int64(0, "SELECT CAST(strftime('%%s',mtime) AS INTEGER) "
                     "FROM event WHERE objid=%d", vid);
-  cson_object_set(tmpO, "timestamp",
-                  cson_value_new_integer((cson_int_t)iMtime));
-#if 0
-    /* TODO: add parent artifact info */
-  tmpO = cson_new_object();
-  cson_object_set( oPay, "parent", cson_object_value(tmpO) );
-  cson_object_set( tmpO, "uuid", TODO );
-  cson_object_set( tmpO, "timestamp", TODO );
-#endif
+  json_add_int(pPay, "timestamp", iMtime);
+  /* TODO: add parent artifact info */
+  json_close(pPay);
 
   /* Now get the list of non-pristine files... */
-  aFiles = cson_new_array();
-  cson_object_set( oPay, "files", cson_array_value( aFiles ) );
+  json_open_array(pPay, "files");
 
   db_prepare(&q,
     "SELECT pathname, deleted, chnged, rid, "
@@ -104,13 +79,11 @@ cson_value * json_page_status(){
     "   AND (chnged OR deleted OR rid=0 OR pathname!=origname) ORDER BY 1"
   );
   while( db_step(&q)==SQLITE_ROW ){
-    cson_array *aStatuses = NULL;
     const char *zPathname = db_column_text(&q,0);
     int isDeleted = db_column_int(&q, 1);
     int isChnged = db_column_int(&q,2);
     int isNew = db_column_int(&q,3)==0;
     int isRenamed = db_column_int(&q,4);
-    cson_object * oFile;
     char const * zStatus = "unmodified";
     char * zFullName = mprintf("%s%s", g.zLocalRoot, zPathname);
     if( isDeleted ){
@@ -146,31 +119,24 @@ cson_value * json_page_status(){
         case 9: zStatus = "unlink"; break;
       }
     }
-    oFile = cson_new_object();
-    cson_array_append( aFiles, cson_object_value(oFile) );
-    if( isRenamed ){
-      if( *zStatus!='?' ){
-        aStatuses = cson_new_array();
-        cson_object_set( oFile, "status", cson_array_value( aStatuses ) );
-        cson_array_append(aStatuses,
-            cson_value_new_string(zStatus, strlen(zStatus)));
-        cson_array_append(aStatuses, cson_value_new_string("renamed", 7));
-      }else{
-        zStatus = "renamed";
-      }
-      cson_object_set( oFile, "priorName",
-          cson_sqlite3_column_to_value(q.pStmt,5));
+    json_open_object(pPay, 0);
+    if( isRenamed ) json_add_column(pPay, "priorName", q.pStmt, 5);
+    json_add_str(pPay, "name", zPathname);
+    if( isRenamed && zStatus[0]!='?' ){
+      json_open_array(pPay, "status");
+      json_add_str(pPay, 0, zStatus);
+      json_add_str(pPay, 0, "renamed");
+      json_close(pPay);
+    }else{
+      json_add_str(pPay, "status", isRenamed ? "renamed" : zStatus);
     }
-    /* optimization potential: move these keys into cson_strings
-       to take advantage of refcounting. */
-    cson_object_set( oFile, "name", json_new_string( zPathname ) );
-    cson_object_set( oFile, "status", aStatuses!=NULL ?
-        cson_array_value(aStatuses) : json_new_string( zStatus ) );
-
+    json_close(pPay);
     free(zFullName);
   }
-  cson_object_set( oPay, "errorCount", json_new_int( nErr ) );
   db_finalize(&q);
+  json_close(pPay);
+  json_add_int(pPay, "errorCount", nErr);
+  json_close(pPay);
 
 #if 0
   /* TODO: add "merged with" status.  First need (A) to decide on a
@@ -192,7 +158,6 @@ cson_value * json_page_status(){
     fossil_fatal("aborting due to prior errors");
   }
 #endif
-  return cson_object_value( oPay );
 }
 
 #endif /* FOSSIL_ENABLE_JSON */
