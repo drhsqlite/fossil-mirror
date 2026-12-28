@@ -277,12 +277,12 @@ a common envelope format. The envelope has the following properties:
 # HTTP Response Headers
 
 The Content-Type HTTP header of a response will be either
-application/json, application/javascript, or text/plain, depending on
+application/json, text/javascript, or text/plain, depending on
 whether or not we are in JSONP mode or (failing that) the contents of
 the "Accept" header sent in the request. The response type will be
-text/plain if it cannot figure out what to do. The response's
-Content-Type header *may* contain additional metadata, e.g. it might
-look like: application/json; charset=utf-8
+text/plain if it cannot figure out what to do. The two text types have
+the suffix "; charset=utf-8". The type application/json has none, since
+it is UTF-8 by definition.
 
 Apropos UTF-8: note that JSON is, by definition, Unicode and recommends
 UTF-8 encoding (which is what we use). That means if your console cannot

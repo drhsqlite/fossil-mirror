@@ -1174,9 +1174,9 @@ int json_getenv_int(const char *zKey, int dflt){
 ** value as a boolean. Uses mostly the same logic as
 ** json_getenv_int(), with the addition that string values which
 ** either start with a digit 1..9 or the letters [tTyY], or are "on",
-** are considered to be true. If this function cannot find a matching key/value then
-** dflt is returned. e.g. if it finds the key but the value is-a
-** Object then dftl is returned.
+** are considered to be true. If this function cannot find a matching
+** key/value then dflt is returned. e.g. if it finds the key but the
+** value is-a Object then dftl is returned.
 **
 ** If an entry is found, this function guarantees that it will return
 ** either 0 or 1, as opposed to "0 or non-zero", so that clients can
@@ -1340,44 +1340,25 @@ void json_unsetenv(const char *zKey){
 ** application/json, text/javascript, and will fall back to
 ** text/plain if it cannot figure out anything more specific.
 **
+** The reply is always UTF-8. That goes without saying for
+** application/json, which has no charset parameter (RFC 8259), and
+** cgi_reply() says it for the text types.
+**
 ** Returned memory is static and immutable, but if the environment
 ** changes after calling this then subsequent calls to this function
 ** might return different (also static/immutable) values.
 */
 char const * json_guess_content_type(){
-  char const * cset;
-  char doUtf8;
-  cset = PD("HTTP_ACCEPT_CHARSET",NULL);
-  doUtf8 = ((NULL == cset) || (NULL!=strstr("utf-8",cset)))
-    ? 1 : 0;
-  if( g.json.jsonp ){
-    return doUtf8
-      ? "text/javascript; charset=utf-8"
-      : "text/javascript";
-  }else{
-    /*
-      Content-type
-
-      If the browser does not sent an ACCEPT for application/json
-      then we fall back to text/plain.
-    */
-    char const * cstr;
-    cstr = PD("HTTP_ACCEPT",NULL);
-    if( NULL == cstr ){
-      return doUtf8
-        ? "application/json; charset=utf-8"
-        : "application/json";
-    }else{
-      if( strstr( cstr, "application/json" )
-          || strstr( cstr, "*/*" ) ){
-        return doUtf8
-          ? "application/json; charset=utf-8"
-          : "application/json";
-      }else{
-        return "text/plain";
-      }
-    }
+  const char *zAccept;
+  if( g.json.jsonp ) return "text/javascript";
+  zAccept = PD("HTTP_ACCEPT",NULL);
+  if( zAccept==0
+   || strstr(zAccept, "application/json")!=0
+   || strstr(zAccept, "*/*")!=0
+  ){
+    return "application/json";
   }
+  return "text/plain";
 }
 
 /*
