@@ -3577,14 +3577,13 @@ static double forum_cli_since(const char *zSince){
 
 /*
 ** Return a date for use in the output of the "forum" command, in memory
-** obtained from fossil_malloc().  JSON output always uses ISO8601 UTC.
+** obtained from fossil_malloc().  This is always ISO8601 UTC, which is
+** also what the copy buttons on forum web pages provide, so that it may be
+** used as an argument to "forum show" or to refer to a post elsewhere.
 */
-static char *forum_cli_date(double rDate, int bJson){
-  if( bJson ){
-    return db_text(0, "SELECT strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',%.17g)",
-                   rDate);
-  }
-  return db_text(0, "SELECT datetime(%.17g,toLocal())", rDate);
+static char *forum_cli_date(double rDate){
+  return db_text(0, "SELECT strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ',%.17g)",
+                 rDate);
 }
 
 /*
@@ -3651,9 +3650,9 @@ static void forum_list_cmd(void){
       break;
     }
     bClosed = rid_has_active_tag_name(froot, "closed")!=0;
-    zLast = forum_cli_date(db_column_double(&q, 6), bJson);
+    zLast = forum_cli_date(db_column_double(&q, 6));
     if( bJson ){
-      char *zDate = forum_cli_date(db_column_double(&q, 4), 1);
+      char *zDate = forum_cli_date(db_column_double(&q, 4));
       fossil_print("%s\n{\"thread\":%!j,\"title\":%!j,\"author\":%!j,"
                    "\"date\":%!j,\"posts\":%d,\"lastDate\":%!j,"
                    "\"lastAuthor\":%!j,\"lastPost\":%!j,\"closed\":%s",
@@ -3689,6 +3688,43 @@ static void forum_list_cmd(void){
 }
 
 /*
+** If zName is a UTC timestamp of the form YYYY-MM-DDTHH:MM:SSZ, which is
+** how check-in comments often refer to forum posts, then return the RID of
+** the forum post or edit made in that same second.  The "T" may be a space
+** and the "Z" is optional.  Raise a fatal error if there is no such post or
+** if there is more than one.  Return 0 if zName is not a timestamp.
+*/
+static int forum_cli_rid_from_date(const char *zName){
+  static const char zPattern[] = "0000-00-00T00:00:00";
+  Stmt q;
+  int rid = 0;
+  int i;
+  for(i=0; zPattern[i]; i++){
+    if( zPattern[i]=='0' ? !fossil_isdigit(zName[i])
+         : zName[i]!=zPattern[i] && (zPattern[i]!='T' || zName[i]!=' ') ){
+      return 0;
+    }
+  }
+  if( zName[i]!=0 && fossil_strcmp(&zName[i],"Z")!=0 ) return 0;
+  db_prepare(&q,
+    "SELECT fpid FROM forumpost"
+    " WHERE fmtime BETWEEN julianday(%Q)-0.0001 AND julianday(%Q)+0.0001"
+    "   AND datetime(fmtime)=datetime(%Q)",
+    zName, zName, zName
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    if( rid ){
+      fossil_fatal("more than one forum post has the timestamp %s."
+                   " Use a hash instead.", zName);
+    }
+    rid = db_column_int(&q, 0);
+  }
+  db_finalize(&q);
+  if( rid==0 ) fossil_fatal("no forum post has the timestamp %s", zName);
+  return rid;
+}
+
+/*
 ** Show a single forum post for the "fossil forum show" command.  pHead is
 ** the original version of the post.  The content shown is always that of
 ** the most recent edit.
@@ -3703,8 +3739,8 @@ static void forum_show_post(ForumPost *pHead, int bJson, int nPrior){
   const char *zMime = pPost ? pPost->zMimetype : 0;
   const char *zBody = pPost && pPost->zWiki ? pPost->zWiki : "";
   int bPending = moderation_pending(p->fpid) || moderation_pending(pHead->fpid);
-  char *zDate = forum_cli_date(pHead->rDate, bJson);
-  char *zEdited = p==pHead ? 0 : forum_cli_date(p->rDate, bJson);
+  char *zDate = forum_cli_date(pHead->rDate);
+  char *zEdited = p==pHead ? 0 : forum_cli_date(p->rDate);
   int nAttach = 0;
   Stmt q;
 
@@ -3788,7 +3824,6 @@ static void forum_show_cmd(void){
   const ForumStatus *pStatus;
   ForumThread *pThread;
   ForumPost *p;
-  char *zName;
   char *zTitle;
   char *zRoot;
   double rSince;
@@ -3801,22 +3836,24 @@ static void forum_show_cmd(void){
   verify_all_options();
   if( g.argc!=4 ) usage("show HASH ?OPTIONS?");
   rSince = forum_cli_since(zSince);
-
-  /* Accept links to posts, such as "forum:HASH", "/forumpost/HASH", and
-  ** complete URLs, in addition to plain hashes. */
-  zName = fossil_strdup(g.argv[3]);
-  for(i=0; zName[i] && zName[i]!='?' && zName[i]!='#'; i++){}
-  zName[i] = 0;
-  while( i>0 && zName[i-1]!='/' && zName[i-1]!=':' ) i--;
   if( !db_table_exists("repository","forumpost") ){
     fossil_fatal("this repository has no forum");
   }
-  fpid = name_to_typed_rid(&zName[i], "f");
+  fpid = forum_cli_rid_from_date(g.argv[3]);
+  if( fpid==0 ){
+    /* Accept links to posts, such as "forum:HASH", "/forumpost/HASH", and
+    ** complete URLs, in addition to plain hashes. */
+    char *zName = fossil_strdup(g.argv[3]);
+    for(i=0; zName[i] && zName[i]!='?' && zName[i]!='#'; i++){}
+    zName[i] = 0;
+    while( i>0 && zName[i-1]!='/' && zName[i-1]!=':' ) i--;
+    fpid = name_to_typed_rid(&zName[i], "f");
+    fossil_free(zName);
+  }
   froot = db_int(0, "SELECT froot FROM forumpost WHERE fpid=%d", fpid);
   if( froot==0 ){
     fossil_fatal("not a forum post: \"%s\"", g.argv[3]);
   }
-  fossil_free(zName);
   fpid = forumpost_head_rid(fpid);
 
   pThread = forumthread_create(froot, 0);
@@ -3834,9 +3871,13 @@ static void forum_show_cmd(void){
     fossil_print("\"entries\":[");
   }else{
     Blob title;
+    char *zDate;
     blob_init(&title, 0, 0);
     forum_cli_text(&title, zTitle, 0);
-    fossil_print("title:  %b\nthread: %s\nposts:  %d\n", &title, zRoot, nPost);
+    zDate = forum_cli_date(pThread->pFirst->rDate);
+    fossil_print("title:  %b\nthread: %s\ndate:   %s\nposts:  %d\n",
+                 &title, zRoot, zDate, nPost);
+    fossil_free(zDate);
     if( pStatus ) fossil_print("status: %s\n", pStatus->zValue);
     blob_reset(&title);
   }
@@ -3894,8 +3935,9 @@ static void forum_show_cmd(void){
 **
 **     Show the source text of all posts in a thread, oldest first.  HASH
 **     may identify any post in the thread, or any edit of a post, and may
-**     also be a link such as "forum:HASH" or the URL of a post.  Edited
-**     posts are identified by the hash of their original version but are
+**     also be a link such as "forum:HASH", the URL of a post, or the UTC
+**     timestamp of a post in the form YYYY-MM-DDTHH:MM:SSZ.  Edited posts
+**     are identified by the hash of their original version but are
 **     shown with their most recent content.
 **
 **     Options:
