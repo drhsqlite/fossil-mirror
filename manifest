@@ -1,5 +1,5 @@
-C Fixed\squoting\sbugs\swhere\suse\sof\s`raw-bgcolor`\scould\sallow\sanyone\swho\scan\nset\sa\scolor\sstring\sto\sinclude\s`</script>`.\sAs\sthat\spoint,\syou're\sdown\sto\none\slayer\sof\sprotection,\sthe\sCSP,\swhich\sseems\sa\slikely\sthing\sto\sdisable\nin\sa\srepo\swhere\sthe\sinitial\s"let\sme\sdo\swhat\sI\swant\sand\sstop\nsecond-guessing\sme"\sconditions\spertain.
-D 2026-12-28T20:20:17.027
+C More\sdaring\scompanion\sto\sprevious,\sfixing\s%j\sitself.\s\sWithout\sthis,\sthe\nprior\sfix\sdoesn't\shelp,\sbut\sbecause\sit\sis\sso\scentral,\sI\sfelt\sit\swas\nworth\sa\sseparate\scommit.\s\sThe\sincluded\stest\sshows\swhat\sthis\sfixes.
+D 2026-12-28T20:29:16.463
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -433,7 +433,7 @@ F src/diff.tcl e3a2ec40d2652bb5048fa490d3ddb50d44a2e12bac8c55e93f0112a5b3207184
 F src/diffcmd.c 5f4243e769f4efcfe9f33f213a62130057920a32cb47d032099165c52c75026e
 F src/dispatch.c 7a218db23a627bcf68a4021aa819ae43829de522a2410b75982a79e79f4e7ef0
 F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
-F src/encode.c 91c3b773012362dc901ec9694fcb6a11df82f88c1bcc0a2406dd308173a63a8d
+F src/encode.c e1e83803a21a0d9eb523ce15e7346b3d6c1e978ef74e404fb98dc2d6052697cc
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
 F src/event.c 0aed141f6a2a70a9d14759b3e35609b459f87427a7758426e78067c08ccbb28c
 F src/export.c c486f4d8a55cb327918c1ea8337d639c8e9bbd9f4f93b43a7e92e7ce64d73a64
@@ -618,7 +618,7 @@ F test/README.md f498eb1b2f737bba19895317cc2c97b8aa578c2963b4e2d44fc83dfd096149d
 F test/addremove.test 3dfd55b98df3ecc3094782610ee8c3440a1b3e17677d8ef2a96146dd75be0c01
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
-F test/branch-tag.test ea8f83c3ea18fe668181894a238525164c7df753976d4f29f60fb8dfe16fe7cb
+F test/branch-tag.test 8669ffc385401ce092f081dbbe4356463f929c3af498fc7714d0452efa5843b2
 F test/cgi.test bbab76a9fb0fa1631b1d1716bc4b3a1da7f52cfece4030f7cad25c597ee8e497
 F test/chat.test 9bdaff0f804b971642fa75e3fcda2384fe2b4fefe14d9b841ea369af5aead6e0
 F test/clean.test af9bb1b50377a31b417871d05a3c5a65d15aa9977154f794293ff07cda14e9a8
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 04ade9c8801005da629036f932a2c9ed59492230f7fce65499d4ae63001a9b12
-R 23001d092f97170ed77ad8c0a9e7a2f4
+P f1478c01e7b2a697561cc8c548094925f85c190618b8393b6bc894793d900563
+R 522f0535c7602de18af7aecf8810bbd4
 U wyoung
-Z fdeb7ef25bb9c51ce094c50155f016e0
+Z 7f306a356c893cd42b14976ee9412fa4
 # Remove this line to create a well-formed Fossil manifest.

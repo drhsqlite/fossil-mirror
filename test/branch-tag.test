@@ -140,5 +140,50 @@ test_eq branch-tag-propagate-cancel-descendant [branchtag_lines] \
     [list branch=trunk trunk]
 
 ###############################################################################
+#
+# A branch name or background color that holds quotes or markup stays
+# inside the JSON or the HTML attribute it is written to.  With the
+# raw-bgcolor setting on, a color is used as it was given.
+#
+proc branchtag_page {path} {
+  return [fossil_http .rep.fossil [request_get $path] \
+      --ipaddr 127.0.0.1 --localauth]
+}
+
+set btName {bt</script><i>name}
+set btColor {#a"\</script><i>color}
+fossil branch new $btName $c2 --bgcolor $btColor
+test branch-tag-markup-new {$CODE == 0}
+fossil settings raw-bgcolor on
+
+# As in a browser, the JSON of the timeline ends at the first "</script>".
+# The first quantifier must be non-greedy for the second one to be.
+set btReply [branchtag_page /timeline]
+set btJson ""
+regexp {<script id='timeline-data-\d+?' type='application/json'>(.*?)</script>} \
+    $btReply -> btJson
+set btJson [string map {' ''} $btJson]
+test_eq branch-tag-markup-json-valid \
+    [fossil_sql "SELECT json_valid('$btJson')"] 1
+foreach {btField btWant} [list br $btName bg $btColor] {
+  set btWant [string map {' ''} $btWant]
+  test_eq branch-tag-markup-json-$btField [fossil_sql "SELECT count(*)
+      FROM json_each(CASE WHEN json_valid('$btJson') THEN '$btJson' END,
+                     '\$.rowinfo')
+     WHERE value->>'$btField'='$btWant'"] 1
+}
+test branch-tag-markup-timeline {[string first "<i>" $btReply] < 0}
+
+set btReply [branchtag_page /brlist?colors=1]
+test branch-tag-markup-brlist {[holds_strings $btReply [list \
+    {background-color:#a&quot;\&lt;/script&gt;&lt;i&gt;color"} "!<i>"]]}
+
+# /test-bgcolor ignores what follows six digits, but shows it.
+fossil unset raw-bgcolor
+set btReply [branchtag_page /test-bgcolor?ba=%23ffffff%27%3E%3Ci%3E]
+test branch-tag-markup-test-bgcolor {[holds_strings $btReply [list \
+    {background-color:#ffffff&#39;&gt;&lt;i&gt;;'} "!<i>"]]}
+
+###############################################################################
 
 test_cleanup
