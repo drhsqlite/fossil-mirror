@@ -24,16 +24,6 @@
 #endif
 
 static cson_value * json_page_dir_list(void);
-/*
-** Mapping of /json/wiki/XXX commands/paths to callbacks.
-*/
-#if 0 /* TODO: Not used? */
-static const JsonPageDef JsonPageDefs_Dir[] = {
-/* Last entry MUST have a NULL name. */
-{NULL,NULL,0}
-};
-#endif
-
 #if 0 /* TODO: Not used? */
 static char const * json_dir_path_extra(void){
   static char const * zP = NULL;
@@ -284,11 +274,7 @@ static cson_value * json_page_dir_list(void){
 **
 */
 cson_value * json_page_dir(void){
-#if 1
   return json_page_dir_list();
-#else
-  return json_page_dispatch_helper(&JsonPageDefs_Dir[0]);
-#endif
 }
 
 #endif /* FOSSIL_ENABLE_JSON */

@@ -32,10 +32,10 @@ static cson_value * json_tag_list(void);
 ** Mapping of /json/tag/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Tag[] = {
-{"add", json_tag_add, 0},
-{"cancel", json_tag_cancel, 0},
-{"find", json_tag_find, 0},
-{"list", json_tag_list, 0},
+{"add", 0, 0, json_tag_add},
+{"cancel", 0, 0, json_tag_cancel},
+{"find", 0, 0, json_tag_find},
+{"list", 0, 0, json_tag_list},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -44,8 +44,8 @@ static const JsonPageDef JsonPageDefs_Tag[] = {
 ** Implements the /json/tag family of pages/commands.
 **
 */
-cson_value * json_page_tag(void){
-  return json_page_dispatch_helper(&JsonPageDefs_Tag[0]);
+void json_page_tag(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_Tag, pPay);
 }
 
 
@@ -346,10 +346,7 @@ static cson_value * json_tag_list(void){
   zCheckin = json_find_option_cstr("checkin",NULL,NULL);
   if( !zCheckin ){
     zCheckin = json_command_arg( g.json.dispatchDepth + 1);
-    if( !zCheckin && cson_value_is_string(g.json.reqPayload.v) ){
-      zCheckin = cson_string_cstr(cson_value_get_string(g.json.reqPayload.v));
-      assert(zCheckin);
-    }
+    if( !zCheckin ) zCheckin = json_req_payload_str();
   }
   payV = cson_value_new_object();
   pay = cson_value_get_object(payV);

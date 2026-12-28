@@ -17,9 +17,6 @@
 #
 # json-shape.test checks which keys a reply has.  This file checks values.
 #
-# The tests marked knownBug fail because of cson, which writes most control
-# characters as they are.
-#
 
 require_no_open_checkout
 
@@ -191,7 +188,6 @@ foreach {kind texts} $hostileText {
   "
   fossil_raw -input [read_file hostile.sql] sql
   test json-hostile-$kind-setup {$CODE == 0}
-  set bug [expr {$kind in {control notutf8} ? "knownBug" : ""}]
   foreach {name reports request} $hostileRequests {
     set request [string map [list FILE $hostileFile] $request]
     if {[lindex $request 1] eq "QUERY"} {
@@ -209,7 +205,7 @@ foreach {kind texts} $hostileText {
     } elseif {$name eq "dir"} {
       set wanted [lindex [split $want /] 0]
     }
-    json_hostile_check $kind-$name $RESULT $wanted $bug
+    json_hostile_check $kind-$name $RESULT $wanted
   }
 
   # The same for the commands with --json.
@@ -229,19 +225,19 @@ foreach {kind texts} $hostileText {
   json_hostile_http /json/wiki/save \
       "{\"payload\":{\"name\":\"Page\",\"content\":\"$json\"}}"
   json_hostile_check $kind-write-wiki \
-      [reply_body [json_hostile_http /json/wiki/get?name=Page]] $want $bug
+      [reply_body [json_hostile_http /json/wiki/get?name=Page]] $want
   json_hostile_http /json/user/save \
       "{\"payload\":{\"name\":\"Member\",\"info\":\"$json\"}}"
   json_hostile_check $kind-write-user \
-      [reply_body [json_hostile_http /json/user/get?name=Member]] $want $bug
+      [reply_body [json_hostile_http /json/user/get?name=Member]] $want
   json_hostile_http /json/settings/set \
       "{\"payload\":{\"editor\":\"$json\"}}"
   json_hostile_check $kind-write-setting \
-      [reply_body [json_hostile_http /json/settings/get]] $want $bug
+      [reply_body [json_hostile_http /json/settings/get]] $want
   json_hostile_check $kind-echo [reply_body [json_hostile_http /json/version \
-      "{\"requestId\":\"$json\"}"]] $want $bug
+      "{\"requestId\":\"$json\"}"]] $want
   json_hostile_check $kind-command [reply_body [json_hostile_http /json \
-      "{\"command\":\"$json\"}"]] $want $bug
+      "{\"command\":\"$json\"}"]] $want
 }
 
 # Text that is not UTF-8 in a request.
@@ -275,14 +271,6 @@ proc json_hostile_numbers {data} {
   return [list $type $value]
 }
 
-set hostileSuiteBugs {
-  y_number_0e+1 y_number_0e1 y_number_double_close_to_zero
-  y_object_escaped_null_in_key y_string_escaped_control_character
-  y_string_escaped_noncharacter
-  y_string_nonCharacterInUTF-8_U+FFFF y_string_null_escape
-  y_string_unicode_U+FFFE_nonchar
-}
-
 source [file join $::testfiledir corpus.tcl]
 corpus_unpack [file join $::testfiledir corpus json.pack] [pwd]
 foreach f [lsort [glob [file join jsontestsuite *]]] {
@@ -304,17 +292,16 @@ foreach f [lsort [glob [file join jsontestsuite *]]] {
     y_* {
       set isObject [expr {[lindex [json_decode $text] 0] eq "object"}]
       test json-hostile-suite-$name {$refused == !$isObject}
-      set bug [expr {$name in $hostileSuiteBugs ? "knownBug" : ""}]
       write_file request.json "{\"command\":\"version\",\"requestId\":$text}"
       fossil_raw json --json-input request.json
       if {[catch {json_decode $RESULT} data]} {
-        test_eq json-hostile-suite-echo-$name $data "valid JSON" $bug
+        test_eq json-hostile-suite-echo-$name $data "valid JSON"
       } else {
         set data [lindex $data 1]
         set got "no requestId"
         if {[dict exists $data requestId]} {set got [dict get $data requestId]}
         test_eq json-hostile-suite-echo-$name [json_hostile_numbers $got] \
-            [json_hostile_numbers [json_decode $text]] $bug
+            [json_hostile_numbers [json_decode $text]]
       }
     }
     i_* {test json-hostile-suite-$name 1}
@@ -373,6 +360,18 @@ test_eq json-hostile-query-limits \
     [lindex [dict get [lindex [json_decode $RESULT] 1] payload] 1 3] \
     {array {{object {e {string {}} x {number 9223372036854775807}\
  n {number -9223372036854775808} z {string {}}}}}}
+
+# A project code with conversion specifiers of printf().
+fossil_raw sql "UPDATE config SET value='100%n%s' WHERE name='project-code'"
+fossil_raw json stat
+test_eq json-hostile-project-code [dict get [json::values \
+    [json_decode $RESULT]] payload projectCode] 100%n%s
+
+# A project code with conversion specifiers of printf().
+fossil_raw sql "UPDATE config SET value='100%n%s' WHERE name='project-code'"
+fossil_raw json stat
+test_eq json-hostile-project-code [dict get [json::values \
+    [json_decode $RESULT]] payload projectCode] 100%n%s
 
 # JSONP, in HTTP and on the command line.
 set reply [json_hostile_http /json/version?jsonp=callback]

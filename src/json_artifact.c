@@ -88,11 +88,6 @@ cson_value * json_parent_uuids_for_ci( int rid ){
 cson_value * json_artifact_for_ci( int rid, char showFiles ){
   cson_value * v = NULL;
   Stmt q = empty_Stmt;
-  static cson_value * eventTypeLabel = NULL;
-  if(!eventTypeLabel){
-    eventTypeLabel = json_new_string("checkin");
-    json_gc_add("$EVENT_TYPE_LABEL(commit)", eventTypeLabel);
-  }
 
   db_prepare(&q,
              "SELECT b.uuid, "
@@ -116,7 +111,7 @@ cson_value * json_artifact_for_ci( int rid, char showFiles ){
     v = cson_value_new_object();
     o = cson_value_get_object(v);
 #define SET(K,V) cson_object_set(o,(K), (V))
-    SET("type", eventTypeLabel );
+    SET("type", json_new_string("checkin") );
     SET("uuid",json_new_string(zUuid));
     SET("isLeaf", cson_value_new_bool(is_a_leaf(rid)));
 
@@ -184,14 +179,9 @@ cson_value * json_artifact_for_ci( int rid, char showFiles ){
 cson_value * json_artifact_ticket( cson_object * zParent, int rid ){
   cson_object * pay = NULL;
   Manifest *pTktChng = NULL;
-  static cson_value * eventTypeLabel = NULL;
   if(! g.perm.RdTkt ){
     g.json.resultCode = FSL_JSON_E_DENIED;
     return NULL;
-  }
-  if(!eventTypeLabel){
-    eventTypeLabel = json_new_string("ticket");
-    json_gc_add("$EVENT_TYPE_LABEL(ticket)", eventTypeLabel);
   }
 
   pTktChng = manifest_get(rid, CFTYPE_TICKET, 0);
@@ -200,7 +190,7 @@ cson_value * json_artifact_ticket( cson_object * zParent, int rid ){
     return NULL;
   }
   pay = cson_new_object();
-  cson_object_set(pay, "eventType", eventTypeLabel );
+  cson_object_set(pay, "eventType", json_new_string("ticket"));
   cson_object_set(pay, "uuid", json_new_string(pTktChng->zTicketUuid));
   cson_object_set(pay, "user", json_new_string(pTktChng->zUser));
   cson_object_set(pay, "timestamp", json_julian_to_timestamp(pTktChng->rDate));

@@ -30,9 +30,9 @@ static cson_value * json_branch_create(void);
 ** Mapping of /json/branch/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Branch[] = {
-{"create", json_branch_create, 0},
-{"list", json_branch_list, 0},
-{"new", json_branch_create, -1/* for compat with non-JSON branch command.*/},
+{"create", 0, 0, json_branch_create},
+{"list", 0, 0, json_branch_list},
+{"new", 0, -1, json_branch_create}, /* for compat with non-JSON branch command.*/
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -42,8 +42,8 @@ static const JsonPageDef JsonPageDefs_Branch[] = {
 ** complete.
 **
 */
-cson_value * json_page_branch(void){
-  return json_page_dispatch_helper(&JsonPageDefs_Branch[0]);
+void json_page_branch(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_Branch, pPay);
 }
 
 /*

@@ -91,6 +91,8 @@
   <li> The [./json-api/index.md|JSON API] is now built by default, so
        "configure --json" is no longer needed.  This gives every server the
        /json pages, which obey the same user capabilities as other pages.
+       Its replies are now checked by SQLite, so that they are valid JSON in
+       valid UTF-8 no matter what text is in the repository.
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
        in ASCII A-Z case. Before open, update, or merge writes files,

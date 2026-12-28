@@ -119,6 +119,8 @@ FSL_JSON_E_DB_NEEDS_CHECKOUT = FSL_JSON_E_DB + 104
 };
 
 
+struct Json;    /* See json.c */
+
 /*
 ** Signature for JSON page/command callbacks. Each callback is
 ** responsible for handling one JSON request/command and/or
@@ -127,15 +129,13 @@ FSL_JSON_E_DB_NEEDS_CHECKOUT = FSL_JSON_E_DB + 104
 ** By the time the callback is called, json_page_top() (HTTP mode) or
 ** json_cmd_top() (CLI mode) will have set up the JSON-related
 ** environment. Implementations may generate a "result payload" of any
-** JSON type by returning its value from this function (ownership is
-** transferred to the caller). On error they should set
-** g.json.resultCode to one of the FossilJsonCodes values and return
-** either their payload object or NULL. Note that NULL is a legal
-** success value - it simply means the response will contain no
-** payload. If g.json.resultCode is non-zero when this function
-** returns then the top-level dispatcher will destroy any payload
-** returned by this function and will output a JSON error response
-** instead.
+** JSON type by writing it to pPay, which is empty at first. On error
+** they should set g.json.resultCode to one of the FossilJsonCodes
+** values. Writing nothing is legal on success - it simply means the
+** response will contain no payload. If g.json.resultCode is non-zero
+** when this function returns then the top-level dispatcher will discard
+** the payload, even an incomplete one, and will output a JSON error
+** response instead.
 **
 ** All of the setup/response code is handled by the top dispatcher
 ** functions and the callbacks concern themselves only with:
@@ -151,7 +151,7 @@ FSL_JSON_E_DB_NEEDS_CHECKOUT = FSL_JSON_E_DB + 104
 ** for debugging in some cases, but no such code should be left
 ** enabled for non-debugging builds.
 */
-typedef cson_value * (*fossil_json_f)(void);
+typedef void (*fossil_json_f)(struct Json *pPay);
 
 /*
 ** Holds name-to-function mappings for JSON page/command dispatching.
@@ -172,12 +172,7 @@ typedef struct JsonPageDef{
   */
   char const * name;
   /*
-  ** Returns a payload object for the response.  If it returns a
-  ** non-NULL value, the caller owns it.  To trigger an error this
-  ** function should set g.json.resultCode to a value from the
-  ** FossilJsonCodes enum. If it sets an error value and returns
-  ** a payload, the payload will be destroyed (not sent with the
-  ** response).
+  ** Writes the payload of the response, or sets g.json.resultCode.
   */
   fossil_json_f func;
   /*
@@ -190,6 +185,11 @@ typedef struct JsonPageDef{
   ** the standard value.
   */
   int runMode;
+  /*
+  ** TEMPORARY, until all pages write to a Json: if func is NULL, the
+  ** function that returns the payload as a cson value.
+  */
+  cson_value *(*xCson)(void);
 } JsonPageDef;
 
 /*
@@ -226,7 +226,7 @@ extern const FossilJsonKeys_ FossilJsonKeys;
 ** set in that case, so the caller must check that or pass it on up
 ** the dispatch chain).
 */
-cson_value * json_page_dispatch_helper(JsonPageDef const * pages);
+void json_page_dispatch_helper(JsonPageDef const *pages, struct Json *pPay);
 
 /*
 ** Convenience wrapper around cson_value_new_string().

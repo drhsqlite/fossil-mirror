@@ -30,8 +30,8 @@ static cson_value * json_config_save(void);
 ** Mapping of /json/config/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Config[] = {
-{"get", json_config_get, 0},
-{"save", json_config_save, 0},
+{"get", 0, 0, json_config_get},
+{"save", 0, 0, json_config_save},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -42,8 +42,8 @@ static cson_value * json_settings_set(void);
 ** Mapping of /json/settings/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Settings[] = {
-{"get", json_settings_get, 0},
-{"set", json_settings_set, 0},
+{"get", 0, 0, json_settings_get},
+{"set", 0, 0, json_settings_set},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -53,16 +53,16 @@ static const JsonPageDef JsonPageDefs_Settings[] = {
 ** Implements the /json/config family of pages/commands.
 **
 */
-cson_value * json_page_config(void){
-  return json_page_dispatch_helper(&JsonPageDefs_Config[0]);
+void json_page_config(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_Config, pPay);
 }
 
 /*
 ** Implements the /json/settings family of pages/commands.
 **
 */
-cson_value * json_page_settings(void){
-  return json_page_dispatch_helper(&JsonPageDefs_Settings[0]);
+void json_page_settings(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_Settings, pPay);
 }
 
 
@@ -354,15 +354,14 @@ static cson_value * json_settings_get(void){
 */
 static cson_value * json_settings_set(void){
   Stmt q = empty_Stmt;                   /* Config-set query */
-  cson_object_iterator objIter = cson_object_iterator_empty;
-  cson_kvp * pKvp;
+  JsonMember *p;
   int nErr = 0, nProp = 0;
 
   if( 0==g.perm.Setup ){
     json_set_err( FSL_JSON_E_DENIED, "Setting settings requires 's' access." );
     return NULL;
   }
-  else if( 0==g.json.reqPayload.o ){
+  else if( g.json.ePayload!=JSON_TYPE_OBJECT ){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                  "Missing payload of setting-to-value mappings.");
     return NULL;
@@ -374,32 +373,30 @@ static cson_value * json_settings_set(void){
       "VALUES(:name, :value, CAST(strftime('%%s') AS INT))"
   );
   db_begin_transaction();
-  cson_object_iter_init( g.json.reqPayload.o, &objIter );
-  while( (pKvp = cson_object_iter_next(&objIter)) ){
-    char const * zKey = cson_string_cstr( cson_kvp_key(pKvp) );
-    cson_value * pVal;
-    const Setting *pSetting = db_find_setting( zKey, 0 );
+  for(p=g.json.pPayload; p; p=p->pNext){
+    const char *zKey = p->zKey;
+    const Setting *pSetting;
+    if( json_req_payload_get(zKey)!=p ) continue;  /* Only the first counts */
+    pSetting = db_find_setting( zKey, 0 );
     if( 0==pSetting ){
       nErr = json_set_err(FSL_JSON_E_INVALID_ARGS,
                           "Unknown setting: %s", zKey);
       break;
     }
-    pVal = cson_kvp_value(pKvp);
-    switch( cson_value_type_id(pVal) ){
-      case CSON_TYPE_NULL:
+    switch( p->eType ){
+      case JSON_TYPE_NULL:
         db_multi_exec("DELETE FROM config WHERE name=%Q", pSetting->name);
         continue;
-      case CSON_TYPE_BOOL:
-        db_bind_int(&q, ":value", cson_value_get_bool(pVal) ? 1 : 0);
+      case JSON_TYPE_TRUE:
+      case JSON_TYPE_FALSE:
+      case JSON_TYPE_INTEGER:
+        db_bind_int64(&q, ":value", json_member_int64(p));
         break;
-      case CSON_TYPE_INTEGER:
-        db_bind_int64(&q, ":value", cson_value_get_integer(pVal));
+      case JSON_TYPE_REAL:
+        db_bind_double(&q, ":value", atof(p->zValue));
         break;
-      case CSON_TYPE_DOUBLE:
-        db_bind_double(&q, ":value", cson_value_get_double(pVal));
-        break;
-      case CSON_TYPE_STRING:
-        db_bind_text(&q, ":value", cson_value_get_cstr(pVal));
+      case JSON_TYPE_STRING:
+        db_bind_text(&q, ":value", p->zValue);
         break;
       default:
         nErr = json_set_err(FSL_JSON_E_USAGE,

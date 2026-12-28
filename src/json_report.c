@@ -34,11 +34,11 @@ static cson_value * json_report_save(void);
 ** Mapping of /json/report/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Report[] = {
-{"create", json_report_create, 0},
-{"get", json_report_get, 0},
-{"list", json_report_list, 0},
-{"run", json_report_run, 0},
-{"save", json_report_save, 0},
+{"create", 0, 0, json_report_create},
+{"get", 0, 0, json_report_get},
+{"list", 0, 0, json_report_list},
+{"run", 0, 0, json_report_run},
+{"save", 0, 0, json_report_save},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -47,13 +47,13 @@ static const JsonPageDef JsonPageDefs_Report[] = {
 **
 **
 */
-cson_value * json_page_report(void){
+void json_page_report(Json *pPay){
   if(!g.perm.RdTkt && !g.perm.NewTkt ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'r' or 'n' permissions.");
-    return NULL;
+    return;
   }
-  return json_page_dispatch_helper(JsonPageDefs_Report);
+  json_page_dispatch_helper(JsonPageDefs_Report, pPay);
 }
 
 /*
@@ -67,8 +67,8 @@ cson_value * json_page_report(void){
 */
 static int json_report_get_number(int argPos){
   int nReport = json_find_option_int("report",NULL,"r",-1);
-  if( (nReport<=0) && cson_value_is_integer(g.json.reqPayload.v)){
-    nReport = cson_value_get_integer(g.json.reqPayload.v);
+  if( nReport<=0 && g.json.ePayload==JSON_TYPE_INTEGER ){
+    nReport = atoi(g.json.zPayload);
   }
   if( (nReport <= 0) && (argPos>0) ){
     char const * arg = json_command_arg(argPos);

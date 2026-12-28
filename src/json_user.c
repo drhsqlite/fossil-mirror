@@ -31,9 +31,9 @@ static cson_value * json_user_save(void);
 ** Mapping of /json/user/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_User[] = {
-{"save", json_user_save, 0},
-{"get", json_user_get, 0},
-{"list", json_user_list, 0},
+{"save", 0, 0, json_user_save},
+{"get", 0, 0, json_user_get},
+{"list", 0, 0, json_user_list},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -43,8 +43,8 @@ static const JsonPageDef JsonPageDefs_User[] = {
 ** Implements the /json/user family of pages/commands.
 **
 */
-cson_value * json_page_user(void){
-  return json_page_dispatch_helper(&JsonPageDefs_User[0]);
+void json_page_user(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_User, pPay);
 }
 
 
@@ -145,6 +145,15 @@ static cson_value * json_user_get(void){
 }
 
 /*
+** Sets the member zKey of *ppUser to an integer.
+*/
+static void json_user_set_int(JsonMember **ppUser, const char *zKey, int i){
+  char zInt[20];
+  sqlite3_snprintf(sizeof(zInt), zInt, "%d", i);
+  json_set_member(ppUser, zKey, JSON_TYPE_INTEGER, zInt);
+}
+
+/*
 ** Expects pUser to contain fossil user fields in JSON form: name,
 ** uid, info, capabilities, password.
 **
@@ -157,8 +166,8 @@ static cson_value * json_user_get(void){
 ** If uid=-1 then the name must be specified and a new user is
 ** created (fails if one already exists).
 **
-** If uid is not set, this function might modify pUser to contain the
-** db-found (or inserted) user ID.
+** If uid is not set, this function might add the db-found (or inserted)
+** user ID to the list *ppUser.
 **
 ** On error g.json's error state is set and one of the FSL_JSON_E_xxx
 ** values from FossilJsonCodes is returned.
@@ -171,19 +180,18 @@ static cson_value * json_user_get(void){
 ** permissions may not edit any other user who has the 's' permission.
 **
 */
-int json_user_update_from_json( cson_object * pUser ){
-#define CSTR(X) cson_string_cstr(cson_value_get_string( cson_object_get(pUser, \
-                                                                        X ) ))
+static int json_user_update_from_json(JsonMember **ppUser){
+#define CSTR(X) json_member_str(json_find_member(*ppUser, X))
   char const * zName = CSTR("name");
   char const * zNameNew = zName;
   char * zNameFree = NULL;
   char const * zInfo = CSTR("info");
   char const * zCap = CSTR("capabilities");
   char const * zPW = CSTR("password");
-  cson_value const * forceLogout = cson_object_get(pUser, "forceLogout");
+  int bForceLogout = json_member_bool(json_find_member(*ppUser, "forceLogout"));
   int gotFields = 0;
 #undef CSTR
-  cson_int_t uid = cson_value_get_integer( cson_object_get(pUser, "uid") );
+  int uid = (int)json_member_int64(json_find_member(*ppUser, "uid"));
   char const tgtHasSetup = zCap && (NULL!=strchr(zCap, 's'));
   char tgtHadSetup = 0;
   Blob sql = empty_blob;
@@ -223,7 +231,7 @@ int json_user_update_from_json( cson_object * pUser ){
       uid = db_int(0,"SELECT uid FROM user WHERE login=%Q", zName);
       assert(uid>0);
       zNameNew = zName;
-      cson_object_set( pUser, "uid", cson_value_new_integer(uid) );
+      json_user_set_int(ppUser, "uid", uid);
     }
   }else{
     uid = db_int(0,"SELECT uid FROM user WHERE login=%Q", zName);
@@ -232,7 +240,7 @@ int json_user_update_from_json( cson_object * pUser ){
                    "No login found for user [%s].", zName);
       goto error;
     }
-    cson_object_set( pUser, "uid", cson_value_new_integer(uid) );
+    json_user_set_int(ppUser, "uid", uid);
   }
 
   /* Maintenance note: all error-returns from here on out should go
@@ -278,12 +286,9 @@ int json_user_update_from_json( cson_object * pUser ){
                       "Modifying user names requires 'a' or 's' privileges.");
         goto error;
       }
-      forceLogout = cson_value_true()
-        /* reminders: 1) does not allocate.
-           2) we do this because changing a name
-           invalidates any login token because the old name
-           is part of the token hash.
-        */;
+      /* Changing a name invalidates any login token because the old name
+         is part of the token hash. */
+      bForceLogout = 1;
       blob_append_sql(&sql, ", login=%Q", zNameNew);
       ++gotFields;
     }
@@ -329,8 +334,7 @@ int json_user_update_from_json( cson_object * pUser ){
     ++gotFields;
   }
 
-  if((g.perm.Admin || g.perm.Setup)
-     && forceLogout && cson_value_get_bool(forceLogout)){
+  if( (g.perm.Admin || g.perm.Setup) && bForceLogout ){
     blob_append(&sql, ", cookie=NULL, cexpire=NULL", -1);
     ++gotFields;
   }
@@ -348,7 +352,6 @@ int json_user_update_from_json( cson_object * pUser ){
 #endif
 #if 0
   puts(blob_str(&sql));
-  cson_output_FILE( cson_object_value(pUser), stdout, NULL );
 #endif
   db_unprotect(PROTECT_USER);
   db_prepare(&q, "%s", blob_sql_text(&sql));
@@ -356,7 +359,7 @@ int json_user_update_from_json( cson_object * pUser ){
   db_finalize(&q);
   db_protect_pop();
 #if TRY_LOGIN_GROUP
-  if( zPW || cson_value_get_bool(forceLogout) ){
+  if( zPW || bForceLogout ){
     Blob groupSql = empty_blob;
     char * zErr = NULL;
     blob_append_sql(&groupSql,
@@ -397,42 +400,38 @@ int json_user_update_from_json( cson_object * pUser ){
 ** Impl of /json/user/save.
 */
 static cson_value * json_user_save(void){
-  /* try to get user info from GET/CLI args and construct
-     a JSON form of it... */
-  cson_object * u = cson_new_object();
-  char const * str = NULL;
-  int b = -1;
-  int i = -1;
-  int uid = -1;
+  static const char *const azKey[] = {
+    "name", "password", "info", "capabilities", "forceLogout", "uid"
+  };
+  JsonMember *pUser = 0;
+  const char *z;
   cson_value * payload = NULL;
-  /* String properties... */
-#define PROP(LK,SK) str = json_find_option_cstr(LK,NULL,SK);     \
-  if(str){ cson_object_set(u, LK, json_new_string(str)); } (void)0
+  int i;
+  /* Try to get user info from GET/CLI args. */
+#define PROP(LK,SK) z = json_find_option_cstr(LK,NULL,SK); \
+  if( z ) json_set_member(&pUser, LK, JSON_TYPE_STRING, z)
   PROP("name","n");
   PROP("password","p");
   PROP("info","i");
   PROP("capabilities","c");
 #undef PROP
-  /* Boolean properties... */
-#define PROP(LK,DFLT) b = json_find_option_bool(LK,NULL,NULL,DFLT);     \
-  if(DFLT!=b){ cson_object_set(u, LK, cson_value_new_bool(b ? 1 : 0)); } (void)0
-  PROP("forceLogout",-1);
-#undef PROP
+  i = json_find_option_bool("forceLogout",NULL,NULL,-1);
+  if( i>=0 ) json_user_set_int(&pUser, "forceLogout", i);
+  i = json_find_option_int("uid",NULL,NULL,-99);
+  if( i!=-99 ) json_user_set_int(&pUser, "uid", i);
 
-#define PROP(LK,DFLT) i = json_find_option_int(LK,NULL,NULL,DFLT);   \
-  if(DFLT != i){ cson_object_set(u, LK, cson_value_new_integer(i)); } (void)0
-  PROP("uid",-99);
-#undef PROP
-  if( g.json.reqPayload.o ){
-    cson_object_merge( u, g.json.reqPayload.o, CSON_MERGE_NO_RECURSE );
+  /* The payload has precedence, and its values can have any type. */
+  for(i=0; i<count(azKey); i++){
+    JsonMember *p = json_req_payload_get(azKey[i]);
+    if( p ) json_set_member(&pUser, p->zKey, p->eType, p->zValue);
   }
-  json_user_update_from_json( u );
+  json_user_update_from_json(&pUser);
   if(!g.json.resultCode){
-    uid = cson_value_get_integer( cson_object_get(u, "uid") );
+    int uid = (int)json_member_int64(json_find_member(pUser, "uid"));
     assert((uid>0) && "Something went wrong in json_user_update_from_json()");
     payload = json_load_user_by_id(uid);
   }
-  cson_free_object(u);
+  json_free_members(pUser);
   return payload;
 }
 #endif /* FOSSIL_ENABLE_JSON */

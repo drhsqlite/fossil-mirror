@@ -33,13 +33,13 @@ static cson_value * json_wiki_diff(void);
 ** Mapping of /json/wiki/XXX commands/paths to callbacks.
 */
 static const JsonPageDef JsonPageDefs_Wiki[] = {
-{"create", json_wiki_create, 0},
-{"diff", json_wiki_diff, 0},
-{"get", json_wiki_get, 0},
-{"list", json_wiki_list, 0},
-{"preview", json_wiki_preview, 0},
-{"save", json_wiki_save, 0},
-{"timeline", json_timeline_wiki,0},
+{"create", 0, 0, json_wiki_create},
+{"diff", 0, 0, json_wiki_diff},
+{"get", 0, 0, json_wiki_get},
+{"list", 0, 0, json_wiki_list},
+{"preview", 0, 0, json_wiki_preview},
+{"save", 0, 0, json_wiki_save},
+{"timeline", 0, 0, json_timeline_wiki},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -49,8 +49,8 @@ static const JsonPageDef JsonPageDefs_Wiki[] = {
 ** Implements the /json/wiki family of pages/commands.
 **
 */
-cson_value * json_page_wiki(void){
-  return json_page_dispatch_helper(JsonPageDefs_Wiki);
+void json_page_wiki(Json *pPay){
+  json_page_dispatch_helper(JsonPageDefs_Wiki, pPay);
 }
 
 /*
@@ -282,7 +282,6 @@ static cson_value * json_wiki_get(void){
 static cson_value * json_wiki_preview(void){
   char const * zContent = NULL;
   char const * zMime = NULL;
-  cson_string * sContent = NULL;
   cson_value * pay = NULL;
   Blob contentOrig = empty_blob;
   Blob contentHtml = empty_blob;
@@ -292,23 +291,20 @@ static cson_value * json_wiki_preview(void){
     return NULL;
   }
 
-  if(g.json.reqPayload.o){
-    sContent = cson_value_get_string(
-                  cson_object_get(g.json.reqPayload.o, "body"));
-    zMime = cson_value_get_cstr(cson_object_get(g.json.reqPayload.o,
-                                                "mimetype"));
+  if( g.json.ePayload==JSON_TYPE_OBJECT ){
+    zContent = json_member_str(json_req_payload_get("body"));
+    zMime = json_member_str(json_req_payload_get("mimetype"));
   }else{
-    sContent = cson_value_get_string(g.json.reqPayload.v);
+    zContent = json_req_payload_str();
   }
-  if(!sContent) {
+  if( zContent==0 ){
     json_set_err(FSL_JSON_E_MISSING_ARGS,
                 "The 'payload' property must be either a string containing the "
                 "Fossil wiki code to preview or an object with body + mimetype "
                 "properties.");
     return NULL;
   }
-  zContent = cson_string_cstr(sContent);
-  blob_append( &contentOrig, zContent, (int)cson_string_length_bytes(sContent));
+  blob_append(&contentOrig, zContent, -1);
   zMime = wiki_filter_mimetypes(zMime);
   if( 0==fossil_strcmp(zMime, "text/x-markdown") ){
     markdown_to_html(&contentOrig, 0, &contentHtml);
@@ -349,15 +345,11 @@ static cson_value * json_wiki_preview(void){
 static cson_value * json_wiki_create_or_save(char createMode,
                                              char allowCreateIfNotExists){
   Blob content = empty_blob;  /* wiki  page content */
-  cson_value * nameV;         /* wiki page name */
-  char const * zPageName;     /* cstr form of page name */
-  cson_value * contentV;      /* passed-in content */
-  cson_value * emptyContent = NULL;  /* placeholder for empty content. */
+  JsonMember *pName;          /* wiki page name */
+  char const * zPageName;     /* its text */
+  JsonMember *pContent;       /* passed-in content */
   cson_value * payV = NULL;   /* payload/return value */
-  cson_string const * jstr = NULL;  /* temp for cson_value-to-cson_string
-                                       conversions. */
   char const * zMimeType = 0;
-  unsigned int contentLen = 0;
   int rid;
   if( (createMode && !g.perm.NewWiki)
       || (!createMode && !g.perm.WrWiki)){
@@ -366,13 +358,13 @@ static cson_value * json_wiki_create_or_save(char createMode,
                  (createMode ? 'f' : 'k'));
     return NULL;
   }
-  nameV = json_req_payload_get("name");
-  if(!nameV){
+  pName = json_req_payload_get("name");
+  if( pName==0 ){
     json_set_err( FSL_JSON_E_MISSING_ARGS,
                   "'name' parameter is missing.");
     return NULL;
   }
-  zPageName = cson_string_cstr(cson_value_get_string(nameV));
+  zPageName = json_member_str(pName);
   if(!zPageName || !*zPageName){
     json_set_err(FSL_JSON_E_INVALID_ARGS,
                  "'name' parameter must be a non-empty string.");
@@ -399,26 +391,19 @@ static cson_value * json_wiki_create_or_save(char createMode,
     goto error;
   }
 
-  contentV = json_req_payload_get("content");
-  if( !contentV ){
-    if( createMode || (!rid && allowCreateIfNotExists) ){
-      contentV = emptyContent = cson_value_new_string("",0);
-    }else{
+  pContent = json_req_payload_get("content");
+  if( pContent==0 ){
+    if( !createMode && (rid || !allowCreateIfNotExists) ){
       json_set_err(FSL_JSON_E_MISSING_ARGS,
                    "'content' parameter is missing.");
       goto error;
     }
-  }
-  if( !cson_value_is_string(nameV)
-      || !cson_value_is_string(contentV)){
+  }else if( pContent->eType!=JSON_TYPE_STRING ){
     json_set_err(FSL_JSON_E_INVALID_ARGS,
                  "'content' parameter must be a string.");
     goto error;
-  }
-  jstr = cson_value_get_string(contentV);
-  contentLen = (int)cson_string_length_bytes(jstr);
-  if(contentLen){
-    blob_append(&content, cson_string_cstr(jstr),contentLen);
+  }else{
+    blob_append(&content, pContent->zValue, -1);
   }
 
   zMimeType = json_find_option_cstr("mimetype","mimetype","M");
@@ -431,28 +416,12 @@ static cson_value * json_wiki_create_or_save(char createMode,
     is called concurrently for the same wiki page via two requests,
     payV could reflect the results of the other save operation.
   */
-  payV = json_get_wiki_page_by_name(
-           cson_string_cstr(
-             cson_value_get_string(nameV)),
-             0);
-  goto ok;
-  error:
-  assert( 0 != g.json.resultCode );
-  assert( NULL == payV );
-  ok:
-  if( emptyContent ){
-    /* We have some potentially tricky memory ownership
-       here, which is why we handle emptyContent separately.
-
-       This is, in fact, overkill because cson_value_new_string("",0)
-       actually returns a shared singleton instance (i.e. doesn't
-       allocate), but that is a cson implementation detail which i
-       don't want leaking into this code...
-    */
-    cson_value_free(emptyContent);
-  }
+  payV = json_get_wiki_page_by_name(zPageName, 0);
   return payV;
 
+error:
+  assert( 0 != g.json.resultCode );
+  return NULL;
 }
 
 /*

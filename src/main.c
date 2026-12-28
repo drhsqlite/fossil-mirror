@@ -337,42 +337,32 @@ struct Global {
     int resultCode;            /* used for passing back specific codes
                                ** from /json callbacks. */
     int errorDetailParanoia;   /* 0=full error codes, 1=%10, 2=%100, 3=%1000 */
-    cson_output_opt outOpt;    /* formatting options for JSON mode. */
-    cson_value *authToken;     /* authentication token */
+    int isInit;                /* True after json_bootstrap_early() */
+    int nIndent;               /* Indentation of the response: 0 for all
+                               ** on one line, 1 for a tab for each level,
+                               ** or else the number of spaces */
     const char *jsonp;         /* Name of JSONP function wrapper. */
-    unsigned char dispatchDepth /* Tells JSON command dispatching
-                                   which argument we are currently
-                                   working on. For this purpose, arg#0
-                                   is the "json" path/CLI arg.
-                                */;
-    struct {                   /* "garbage collector" */
-      cson_value *v;
-      cson_array *a;
-    } gc;
-    struct {                   /* JSON POST data. */
-      cson_value *v;
-      cson_array *a;
-      int offset;              /* Tells us which PATH_INFO/CLI args
+    int dispatchDepth;         /* Tells JSON command dispatching
+                                  which argument we are currently
+                                  working on. For this purpose, arg#0
+                                  is the "json" path/CLI arg. */
+    char **azCmd;              /* The PATH_INFO or CLI arguments */
+    int nCmd;                  /* Number of elements in azCmd[] */
+    int iCmdOffset;            /* Tells us which PATH_INFO/CLI args
                                   part holds the "json" command, so
                                   that we can account for sub-repos
                                   and path prefixes.  This is handled
-                                  differently for CLI and CGI modes.
-                               */
-      const char *commandStr   /*"command" request param.*/;
-    } cmd;
-    struct {                   /* JSON POST data. */
-      cson_value *v;
-      cson_object *o;
-    } post;
-    struct {                   /* GET/COOKIE params in JSON mode. */
-      cson_value *v;
-      cson_object *o;
-    } param;
-    struct {
-      cson_value *v;
-      cson_object *o;
-    } reqPayload;              /* request payload object (if any) */
-    cson_array *warnings;      /* response warnings */
+                                  differently for CLI and CGI modes. */
+    const char *zCommand;      /* "command" request param. */
+    char *zPost;               /* JSON POST data */
+    JsonMember *pPost;         /* The members of zPost */
+    int ePayload;              /* JSON_TYPE of the payload in zPost, or 0 */
+    char *zPayload;            /* The payload, as in JsonMember.zValue */
+    JsonMember *pPayload;      /* The members of zPayload, if an object */
+    JsonMember *pParam;        /* GET/COOKIE params in JSON mode. */
+    JsonMember *pAuthToken;    /* Authentication token.  Not to be freed. */
+    JsonMember *pCookieToken;  /* Authentication token from the cookie */
+    Blob warnings;             /* Response warnings, with commas between */
     int timerId;               /* fetched from fossil_timer_start() */
   } json;
 #endif /* FOSSIL_ENABLE_JSON */
@@ -423,8 +413,7 @@ static void fossil_atexit(void) {
   unloadTcl(g.interp, &g.tcl);
 #endif
 #ifdef FOSSIL_ENABLE_JSON
-  cson_value_free(g.json.gc.v);
-  memset(&g.json, 0, sizeof(g.json));
+  json_free_request();
 #endif
 #if !defined(_WIN32)
   if( g.zSockName && file_issocket(g.zSockName) ){
@@ -793,9 +782,7 @@ int fossil_main(int argc, char **argv){
 #else
   g.json.errorDetailParanoia = 0;
 #endif
-  g.json.outOpt = cson_output_opt_empty;
-  g.json.outOpt.addNewline = 1;
-  g.json.outOpt.indentation = 1 /* in CGI/server mode this can be configured */;
+  g.json.nIndent = 1 /* in CGI/server mode this can be configured */;
 #endif /* FOSSIL_ENABLE_JSON */
   expand_args_option(argc, argv);
 #ifdef FOSSIL_ENABLE_TCL

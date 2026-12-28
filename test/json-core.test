@@ -188,10 +188,61 @@ foreach {key type value raw} [list \
   }
 }
 json_core read $document big
-test_match json-core-read-big-raw $RESULT {"raw":123456789012345678901\}}
+test_match json-core-read-big-raw $RESULT {"raw":123456789012345678901,}
 json_core read "{\"a\":\"\xe9\"}" a
 test_eq json-core-read-notutf8 \
     [dict get [lindex [json_decode $RESULT] 1] value] [list string \u00e9]
+
+# Integers from values, and the value written again.
+foreach {name json integer} {
+  int      12                    12
+  negative -12                   -12
+  fraction -1.9                  -1
+  exponent 1e3                   1000
+  max      9223372036854775807   9223372036854775807
+  min      -9223372036854775808  -9223372036854775808
+  over     9223372036854775808   9223372036854775807
+  under    -1e30                 -9223372036854775808
+  true     true                  1
+  false    false                 0
+  null     null                  0
+  string   {"12"}                0
+  array    {[12]}                0
+  object   {{"a":12}}            0
+} {
+  json_core read "{\"a\":$json}" a
+  set got [lindex [json_decode $RESULT] 1]
+  test_eq json-core-read-integer-$name [lindex [dict get $got integer] 1] \
+      $integer
+  if {$name ni {exponent over under}} {
+    test_eq json-core-read-member-$name [dict get $got member] \
+        [json_decode $json]
+  }
+}
+
+# The type of the document.  Only an object has members.
+foreach {json type} {
+  null 1 true 2 false 3 1 4 1.0 5 {"a"} 6 {["a"]} 7 {{}} 8
+} {
+  json_core read $json a
+  set got [json::values [json_decode $RESULT]]
+  test_eq json-core-read-document-$type [dict get $got document] $type
+  test_eq json-core-read-document-$type-none [dict get $got type] 0
+}
+
+# Changes to the list of members
+foreach {name json changed} {
+  empty  {{}} {{"replace":"replaced","added":true}}
+  first  {{"remove":1,"b":2}} {{"b":2,"replace":"replaced","added":true}}
+  middle {{"a":1,"remove":{},"b":2,"replace":null,"c":3}}
+      {{"a":1,"b":2,"replace":"replaced","c":3,"added":true}}
+  last   {{"added":0,"replace":[1],"remove":"x"}}
+      {{"added":true,"replace":"replaced"}}
+} {
+  json_core read $json a
+  test_eq json-core-read-changed-$name \
+      [dict get [lindex [json_decode $RESULT] 1] changed] [json_decode $changed]
+}
 
 # Where the error is.
 foreach {name text want} [list \

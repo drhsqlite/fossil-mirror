@@ -52,11 +52,8 @@ cson_value * json_page_query(void){
     return NULL;
   }
 
-  if( cson_value_is_string(g.json.reqPayload.v) ){
-    zSql = cson_string_cstr(cson_value_get_string(g.json.reqPayload.v));
-  }else{
-    zSql = json_find_option_cstr2("sql",NULL,"s",2);
-  }
+  zSql = json_req_payload_str();
+  if( zSql==0 ) zSql = json_find_option_cstr2("sql",NULL,"s",2);
 
   if(!zSql || !*zSql){
     json_set_err(FSL_JSON_E_MISSING_ARGS,

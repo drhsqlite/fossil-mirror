@@ -1052,7 +1052,7 @@ static void add_param_list(char *z, int terminator, int bPermitCtrl){
       }
     }
 #ifdef FOSSIL_ENABLE_JSON
-    json_setenv( zName, cson_value_new_string(zValue,strlen(zValue)) );
+    if( g.json.isInit ) json_setenv(zName, JSON_TYPE_STRING, zValue);
 #endif /* FOSSIL_ENABLE_JSON */
   }
 }
@@ -1247,51 +1247,6 @@ static void process_multipart_form_data(char *z, int len){
   }
 }
 
-
-#ifdef FOSSIL_ENABLE_JSON
-/*
-** Reads a JSON object from the given blob, which is assumed to have
-** been populated by the caller from stdin, the SSL API, or a file, as
-** appropriate for the particular use case. On success g.json.post is
-** updated to hold the content. On error a FSL_JSON_E_INVALID_REQUEST
-** response is output and fossil_exit() is called (in HTTP mode exit
-** code 0 is used).
-*/
-void cgi_parse_POST_JSON( Blob * pIn ){
-  cson_value * jv = NULL;
-  cson_parse_info pinfo = cson_parse_info_empty;
-  assert(g.json.gc.a && "json_bootstrap_early() was not called!");
-  jv = cson_parse_Blob(pIn, &pinfo);
-  if( jv==NULL ){
-    goto invalidRequest;
-  }else{
-    json_gc_add( "POST.JSON", jv );
-    g.json.post.v = jv;
-    g.json.post.o = cson_value_get_object( jv );
-    if( !g.json.post.o ){ /* we don't support non-Object (Array) requests */
-      goto invalidRequest;
-    }
-  }
-  return;
-  invalidRequest:
-  cgi_set_content_type(json_guess_content_type());
-  if(0 != pinfo.errorCode){ /* fancy error message */
-      char * msg = mprintf("JSON parse error at line %u, column %u, "
-                           "byte offset %u: %s",
-                           pinfo.line, pinfo.col, pinfo.length,
-                           cson_rc_string(pinfo.errorCode));
-      json_err( FSL_JSON_E_INVALID_REQUEST, msg, 1 );
-      fossil_free(msg);
-  }else if(jv && !g.json.post.o){
-      json_err( FSL_JSON_E_INVALID_REQUEST,
-                "Request envelope must be a JSON Object (not array).", 1 );
-  }else{ /* generic error message */
-      json_err( FSL_JSON_E_INVALID_REQUEST, NULL, 1 );
-  }
-  if( g.isHTTP ) cgi_reply();
-  fossil_exit( g.isHTTP ? 0 : 1);
-}
-#endif /* FOSSIL_ENABLE_JSON */
 
 /*
 ** Log HTTP traffic to a file.  Begin the log on first use.  Close the log
@@ -1554,7 +1509,7 @@ void cgi_init(void){
 #ifdef FOSSIL_ENABLE_JSON
     if( noJson==0 && g.json.isJsonMode!=0
         && json_can_consume_content_type(zType)!=0 ){
-      cgi_parse_POST_JSON(&g.cgiIn);
+      json_read_request(&g.cgiIn);
       cgi_set_content_type(json_guess_content_type());
     }
 #endif /* FOSSIL_ENABLE_JSON */

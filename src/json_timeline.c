@@ -35,12 +35,12 @@ static const JsonPageDef JsonPageDefs_Timeline[] = {
    that we end up with HTTP clients using 3 different names
    for the same requests.
 */
-{"branch", json_timeline_branch, 0},
-{"checkin", json_timeline_ci, 0},
-{"event" /* old name for technotes */, json_timeline_event, 0},
-{"technote", json_timeline_event, 0},
-{"ticket", json_timeline_ticket, 0},
-{"wiki", json_timeline_wiki, 0},
+{"branch", 0, 0, json_timeline_branch},
+{"checkin", 0, 0, json_timeline_ci},
+{"event" /* old name for technotes */, 0, 0, json_timeline_event},
+{"technote", 0, 0, json_timeline_event},
+{"ticket", 0, 0, json_timeline_ticket},
+{"wiki", 0, 0, json_timeline_wiki},
 /* Last entry MUST have a NULL name. */
 {NULL,NULL,0}
 };
@@ -51,7 +51,7 @@ static const JsonPageDef JsonPageDefs_Timeline[] = {
 ** complete.
 **
 */
-cson_value * json_page_timeline(void){
+void json_page_timeline(Json *pPay){
 #if 0
   /* The original timeline code does not require 'h' access,
      but it arguably should. For JSON mode i think one could argue
@@ -59,10 +59,10 @@ cson_value * json_page_timeline(void){
   */
   if(! g.perm.Hyperlink && !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED, "Timeline requires 'h' or 'o' access.");
-    return NULL;
+    return;
   }
 #endif
-  return json_page_dispatch_helper(&JsonPageDefs_Timeline[0]);
+  json_page_dispatch_helper(JsonPageDefs_Timeline, pPay);
 }
 
 /*

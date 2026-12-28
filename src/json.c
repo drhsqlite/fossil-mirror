@@ -91,6 +91,16 @@ struct Json {
 #define JSON_TYPE_STRING  6
 #define JSON_TYPE_ARRAY   7
 #define JSON_TYPE_OBJECT  8
+
+/*
+** A member of a JSON object that was read, in a list of all of them.
+*/
+struct JsonMember {
+  char *zKey;                 /* The key */
+  int eType;                  /* The type of the value, a JSON_TYPE */
+  char *zValue;               /* The value.  See json_members(). */
+  JsonMember *pNext;          /* Next member of the same object */
+};
 #endif
 
 /*
@@ -100,14 +110,16 @@ struct Json {
 #define JSON_SQL_VALID    1
 #define JSON_SQL_PRETTY   2
 #define JSON_SQL_ERRPOS   3
-#define JSON_SQL_MEMBER   4
-#define JSON_SQL_RAW      5
+#define JSON_SQL_TYPE     4
+#define JSON_SQL_MEMBERS  5
+#define JSON_SQL_RAW      6
 static const char *const azJsonSql[] = {
   /* QUOTE  */ "SELECT json_quote(?1)",
   /* VALID  */ "SELECT json_valid(?1,1)",
   /* PRETTY */ "SELECT json_pretty(?1,?2)",
   /* ERRPOS */ "SELECT json_error_position(?1)",
-  /* MEMBER */ "SELECT type, value FROM json_each(?1) WHERE key=?2 LIMIT 1",
+  /* TYPE   */ "SELECT json_type(?1)",
+  /* MEMBERS*/ "SELECT type, key, value FROM json_each(?1)",
   /* RAW    */ "SELECT ?1 -> fullkey FROM json_each(?1) WHERE key=?2 LIMIT 1",
 };
 
@@ -565,16 +577,9 @@ char *json_parse_error(Blob *p){
 }
 
 /*
-** Find the member zKey of the JSON object zJson.  If there are several, find
-** the first.  Return its type, a JSON_TYPE value, or JSON_TYPE_NONE if there
-** is none.
-**
-** If pzValue is not 0, set *pzValue to the value, in memory from
-** fossil_malloc(), or to 0 if there is none or it is null.  A string is
-** without its quotes and escapes, and valid UTF-8.  A Boolean is "1" or "0".
-** Any other value is JSON.
+** Return the JSON_TYPE for the name that SQLite has for it.
 */
-int json_member(const char *zJson, const char *zKey, char **pzValue){
+static int json_type_code(const char *zType){
   static const struct {
     const char *zType;
     int eType;
@@ -588,28 +593,174 @@ int json_member(const char *zJson, const char *zKey, char **pzValue){
     { "array",   JSON_TYPE_ARRAY   },
     { "object",  JSON_TYPE_OBJECT  },
   };
+  int i;
+  for(i=0; i<count(aType); i++){
+    if( fossil_strcmp(zType, aType[i].zType)==0 ) return aType[i].eType;
+  }
+  return JSON_TYPE_NONE;
+}
+
+/*
+** Return the type of the JSON document zJson.
+*/
+int json_type(const char *zJson){
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_TYPE, zJson, -1);
   int eType = JSON_TYPE_NONE;
-  sqlite3_stmt *pStmt = json_sql(JSON_SQL_MEMBER, zJson, -1);
-  if( pzValue ) *pzValue = 0;
-  sqlite3_bind_text(pStmt, 2, zKey, -1, SQLITE_STATIC);
   if( json_sql_step(pStmt) ){
-    const char *zType = (const char*)sqlite3_column_text(pStmt, 0);
-    int i;
-    for(i=0; i<count(aType); i++){
-      if( fossil_strcmp(zType, aType[i].zType)==0 ) eType = aType[i].eType;
-    }
-    if( pzValue && eType!=JSON_TYPE_NULL ){
-      Blob value = BLOB_INITIALIZER;
-      const char *z = (const char*)sqlite3_column_text(pStmt, 1);
-      if( z==0 ) json_db_fatal();
-      blob_append(&value, z, -1);
-      json_repair_utf8(&value);
-      *pzValue = fossil_strdup(blob_str(&value));
-      blob_reset(&value);
-    }
+    eType = json_type_code((const char*)sqlite3_column_text(pStmt, 0));
   }
   json_sql_done(pStmt);
   return eType;
+}
+
+/*
+** Return column iCol of the current row as valid UTF-8, in memory from
+** fossil_malloc().
+*/
+static char *json_sql_text(sqlite3_stmt *pStmt, int iCol){
+  const char *z = (const char*)sqlite3_column_text(pStmt, iCol);
+  Blob text;
+  char *zResult;
+  blob_init(&text, z ? z : "", -1);
+  json_repair_utf8(&text);
+  zResult = fossil_strdup(blob_str(&text));
+  blob_reset(&text);
+  return zResult;
+}
+
+/*
+** Return a list of the members of the JSON object zJson, in their order
+** there.  json_free_members() frees it.
+**
+** In JsonMember.zValue, a string is without its quotes and escapes.  True is
+** "1", and false is "0".  Null is a null pointer.  Any other value is JSON.
+*/
+JsonMember *json_members(const char *zJson){
+  JsonMember *pFirst = 0;
+  JsonMember **ppNext = &pFirst;
+  sqlite3_stmt *pStmt = json_sql(JSON_SQL_MEMBERS, zJson, -1);
+  while( json_sql_step(pStmt) ){
+    JsonMember *p = fossil_malloc_zero(sizeof(*p));
+    p->eType = json_type_code((const char*)sqlite3_column_text(pStmt, 0));
+    p->zKey = json_sql_text(pStmt, 1);
+    if( p->eType!=JSON_TYPE_NULL ) p->zValue = json_sql_text(pStmt, 2);
+    *ppNext = p;
+    ppNext = &p->pNext;
+  }
+  json_sql_done(pStmt);
+  return pFirst;
+}
+
+/*
+** Free a list of members.
+*/
+void json_free_members(JsonMember *p){
+  while( p ){
+    JsonMember *pNext = p->pNext;
+    fossil_free(p->zKey);
+    fossil_free(p->zValue);
+    fossil_free(p);
+    p = pNext;
+  }
+}
+
+/*
+** Return the first member in the list p with the key zKey, or 0 if there is
+** none.
+*/
+JsonMember *json_find_member(JsonMember *p, const char *zKey){
+  while( p && fossil_strcmp(p->zKey, zKey)!=0 ) p = p->pNext;
+  return p;
+}
+
+/*
+** Set the member zKey in the list *pp.  This replaces its value, or else adds
+** it at the end.  zValue is copied.
+*/
+void json_set_member(
+  JsonMember **pp,
+  const char *zKey,
+  int eType,
+  const char *zValue
+){
+  JsonMember *p;
+  while( (p = *pp)!=0 && fossil_strcmp(p->zKey, zKey)!=0 ) pp = &p->pNext;
+  if( p==0 ){
+    p = *pp = fossil_malloc_zero(sizeof(*p));
+    p->zKey = fossil_strdup(zKey);
+  }
+  fossil_free(p->zValue);
+  p->eType = eType;
+  p->zValue = zValue ? fossil_strdup(zValue) : 0;
+}
+
+/*
+** Remove the member zKey, if there is one, from the list *pp.
+*/
+void json_unset_member(JsonMember **pp, const char *zKey){
+  JsonMember *p;
+  while( (p = *pp)!=0 && fossil_strcmp(p->zKey, zKey)!=0 ) pp = &p->pNext;
+  if( p ){
+    *pp = p->pNext;
+    p->pNext = 0;
+    json_free_members(p);
+  }
+}
+
+/*
+** Return the value of p if p is a string, or else 0.  p can be 0.
+*/
+const char *json_member_str(const JsonMember *p){
+  return p && p->eType==JSON_TYPE_STRING ? p->zValue : 0;
+}
+
+/*
+** Return the value of p as an integer if p is a number, without its fraction,
+** or a Boolean, or else 0.  p can be 0.
+*/
+sqlite3_int64 json_member_int64(const JsonMember *p){
+  if( p==0 ) return 0;
+  if( p->eType==JSON_TYPE_TRUE ) return 1;
+  if( p->eType==JSON_TYPE_INTEGER && strpbrk(p->zValue, ".eE")==0 ){
+    return strtoll(p->zValue, 0, 10);
+  }
+  if( p->eType==JSON_TYPE_INTEGER || p->eType==JSON_TYPE_REAL ){
+    double r = atof(p->zValue);
+    if( r>=9.2e18 ) return 0x7fffffffffffffffLL;
+    if( r<=-9.2e18 ) return -0x7fffffffffffffffLL - 1;
+    return (sqlite3_int64)r;
+  }
+  return 0;
+}
+
+/*
+** Return true if p is true, a number that is not zero, a string that is not
+** empty, an array or an object.  p can be 0.
+*/
+int json_member_bool(const JsonMember *p){
+  if( p==0 ) return 0;
+  switch( p->eType ){
+    case JSON_TYPE_TRUE:
+    case JSON_TYPE_ARRAY:
+    case JSON_TYPE_OBJECT:   return 1;
+    case JSON_TYPE_INTEGER:
+    case JSON_TYPE_REAL:     return atof(p->zValue)!=0.0;
+    case JSON_TYPE_STRING:   return p->zValue[0]!=0;
+    default:                 return 0;
+  }
+}
+
+/*
+** Add the member p to a document that is being written.
+*/
+void json_add_member(Json *pJson, const char *zKey, const JsonMember *p){
+  switch( p->eType ){
+    case JSON_TYPE_NULL:    json_add_null(pJson, zKey);                break;
+    case JSON_TYPE_TRUE:    json_add_bool(pJson, zKey, 1);             break;
+    case JSON_TYPE_FALSE:   json_add_bool(pJson, zKey, 0);             break;
+    case JSON_TYPE_STRING:  json_add_str(pJson, zKey, p->zValue);      break;
+    default:                json_add_raw(pJson, zKey, p->zValue);      break;
+  }
 }
 
 /*
@@ -644,7 +795,8 @@ char *json_member_raw(const char *zJson, const char *zKey){
 **              happens when a document is not valid.
 **
 **    read      Check that FILE is valid JSON, and write the type and the
-**              value of its member KEY, also as JSON.
+**              value of its member KEY, also as JSON.  Also write the
+**              members after changes to "remove", "replace" and "added".
 **
 ** Options:
 **    --indent TEXT        Indent each level of the output by TEXT
@@ -703,18 +855,31 @@ void test_json_cmd(void){
     json_add_raw(&j, 0, blob_str(&in));
   }else if( fossil_strcmp(zOp, "read")==0 && g.argc>=5 ){
     char *zErr = json_parse_error(&in);
-    char *zValue;
     char *zRaw;
-    int eType;
+    JsonMember *pList;
+    JsonMember *p;
     if( zErr ) fossil_fatal("%s", zErr);
-    eType = json_member(blob_str(&in), g.argv[4], &zValue);
-    zRaw = json_member_raw(blob_str(&in), g.argv[4]);
     json_open_object(&j, 0);
-    json_add_int(&j, "type", eType);
-    json_add_str(&j, "value", zValue);
+    json_add_int(&j, "document", json_type(blob_str(&in)));
+    pList = json_members(blob_str(&in));
+    p = json_find_member(pList, g.argv[4]);
+    json_add_int(&j, "type", p ? p->eType : JSON_TYPE_NONE);
+    if( p ){
+      json_add_str(&j, "value", p->zValue);
+      json_add_int(&j, "integer", json_member_int64(p));
+      json_add_member(&j, "member", p);
+    }
+    zRaw = json_member_raw(blob_str(&in), g.argv[4]);
     if( zRaw ) json_add_raw(&j, "raw", zRaw);
+    /* Change the list, and then show all of it */
+    json_unset_member(&pList, "remove");
+    json_set_member(&pList, "replace", JSON_TYPE_STRING, "replaced");
+    json_set_member(&pList, "added", JSON_TYPE_TRUE, "1");
+    json_open_object(&j, "changed");
+    for(p=pList; p; p=p->pNext) json_add_member(&j, p->zKey, p);
     json_close(&j);
-    fossil_free(zValue);
+    json_close(&j);
+    json_free_members(pList);
     fossil_free(zRaw);
   }else{
     usage("write|raw|read FILE ...");
@@ -787,16 +952,15 @@ int json_request_is_json_api(const char * zPathInfo){
 ** available via GET parameters).
 */
 int fossil_has_json(){
-  return g.json.isJsonMode && (g.isHTTP || g.json.post.o);
+  return g.json.isJsonMode && (g.isHTTP || g.json.zPost);
 }
 
 /*
 ** Placeholder /json/XXX page impl for NYI (Not Yet Implemented)
 ** (but planned) pages/commands.
 */
-cson_value * json_page_nyi(){
+void json_page_nyi(Json *pPay){
   g.json.resultCode = FSL_JSON_E_NYI;
-  return NULL;
 }
 
 /*
@@ -855,52 +1019,6 @@ static char const * json_err_cstr( int errCode ){
 }
 
 /*
-** Implements the cson_data_dest_f() interface and outputs the data to
-** a fossil Blob object.  pState must be-a initialized (Blob*), to
-** which n bytes of src will be appended.
-**/
-int cson_data_dest_Blob(void * pState, void const * src, unsigned int n){
-  Blob * b = (Blob*)pState;
-  blob_append( b, (char const *)src, (int)n ) /* will die on OOM */;
-  return 0;
-}
-
-/*
-** Convenience wrapper around cson_output() which appends the output
-** to pDest. pOpt may be NULL, in which case g.json.outOpt will be used.
-*/
-int cson_output_Blob( cson_value const * pVal, Blob * pDest,
-                      cson_output_opt const * pOpt ){
-  return cson_output( pVal, cson_data_dest_Blob,
-                      pDest, pOpt ? pOpt : &g.json.outOpt );
-}
-
-/*
-** Convenience wrapper around cson_parse() which reads its input
-** from pSrc. pSrc is rewound before parsing.
-**
-** pInfo may be NULL. If it is not NULL then it will contain details
-** about the parse state when this function returns.
-**
-** On success a new JSON Object or Array is returned (owned by the
-** caller). On error NULL is returned.
-*/
-cson_value * cson_parse_Blob( Blob * pSrc, cson_parse_info * pInfo ){
-  cson_value * root = NULL;
-  cson_parse_string( &root, blob_str(pSrc), blob_size(pSrc), NULL, pInfo );
-  return root;
-}
-
-/*
-** Implements the cson_data_dest_f() interface and outputs the data to
-** cgi_append_content(). pState is ignored.
-**/
-int cson_data_dest_cgi(void * pState, void const * src, unsigned int n){
-  cgi_append_content( (char const *)src, (int)n );
-  return 0;
-}
-
-/*
 ** Returns a string in the form FOSSIL-XXXX, where XXXX is a
 ** left-zero-padded value of code. The returned buffer is static, and
 ** must be copied if needed for later.  The returned value will always
@@ -920,80 +1038,23 @@ char const * json_rc_cstr( int code ){
 }
 
 /*
-** Adds v to the API-internal cleanup mechanism. key is ignored
-** (legacy) but might be re-introduced and "should" be a unique
-** (app-wide) value.  Failure to insert an item may be caused by any
-** of the following:
-**
-** - Allocation error.
-** - g.json.gc.a is NULL
-** - key is NULL or empty.
-**
-** Returns 0 on success.
-**
-** Ownership of v is transferred to (or shared with) g.json.gc, and v
-** will be valid until that object is cleaned up or some internal code
-** incorrectly removes it from the gc (which we never do). If this
-** function fails, it is fatal to the app (as it indicates an
-** allocation error (more likely than not) or a serious internal error
-** such as numeric overflow).
+** Returns the member zKey of the request's payload, or NULL if the
+** payload is not an object or has no such member.
 */
-void json_gc_add( char const * key, cson_value * v ){
-  int const rc = cson_array_append( g.json.gc.a, v );
-
-  assert( NULL != g.json.gc.a );
-  if( 0 != rc ){
-    cson_value_free( v );
-  }
-  assert( (0==rc) && "Adding item to GC failed." );
-  if(0!=rc){
-    fprintf(stderr,"%s: FATAL: alloc error.\n", g.argv[0])
-        /* reminder: allocation error is the only reasonable cause of
-           error here, provided g.json.gc.a and v are not NULL.
-        */
-        ;
-    fossil_exit(1)/*not fossil_panic() b/c it might land us somewhere
-                    where this function is called again.
-                  */;
-  }
+JsonMember *json_req_payload_get(const char *zKey){
+  return json_find_member(g.json.pPayload, zKey);
 }
-
 
 /*
-** Returns the value of json_rc_cstr(code) as a new JSON
-** string, which is owned by the caller and must eventually
-** be cson_value_free()d or transferred to a JSON container.
+** Returns the request's payload if it is a string, else NULL.
 */
-cson_value * json_rc_string( int code ){
-  return cson_value_new_string( json_rc_cstr(code), 11 );
-}
-
-cson_value * json_new_string( char const * str ){
-  return str
-    ? cson_value_new_string(str,strlen(str))
-    : NULL;
-}
-
-cson_value * json_new_string_f( char const * fmt, ... ){
-  cson_value * v;
-  char * zStr;
-  va_list vargs;
-  va_start(vargs,fmt);
-  zStr = vmprintf(fmt,vargs);
-  va_end(vargs);
-  v = cson_value_new_string(zStr, strlen(zStr));
-  fossil_free(zStr);
-  return v;
-}
-
-cson_value * json_new_int( i64 v ){
-  return cson_value_new_integer((cson_int_t)v);
+const char *json_req_payload_str(void){
+  return g.json.ePayload==JSON_TYPE_STRING ? g.json.zPayload : 0;
 }
 
 /*
 ** Gets a POST/POST.payload/GET/COOKIE/ENV value. The returned memory
-** is owned by the g.json object (one of its sub-objects). Returns
-** NULL if no match is found.
+** is owned by the g.json object. Returns NULL if no match is found.
 **
 ** ENV means the system environment (getenv()).
 **
@@ -1004,59 +1065,34 @@ cson_value * json_new_int( i64 v ){
 ** impossible to do that. Since fossil only uses one cookie, cookie
 ** precedence isn't a real/high-priority problem.
 */
-cson_value * json_getenv( char const * zKey ){
-  cson_value * rc;
-  rc = g.json.reqPayload.o
-    ? cson_object_get( g.json.reqPayload.o, zKey )
-    : NULL;
-  if(rc){
-    return rc;
+JsonMember *json_getenv(const char *zKey){
+  JsonMember *p;
+  const char *zVal;
+  p = json_req_payload_get(zKey);
+  if( p==0 ) p = json_find_member(g.json.pParam, zKey);
+  if( p==0 ) p = json_find_member(g.json.pPost, zKey);
+  if( p ) return p;
+  zVal = PD(zKey,NULL);
+  if( zVal==0 && !g.isHTTP ){
+    /* reminder to self: in CLI mode i'd like to try
+       find_option(zKey,NULL,XYZ) here, but we don't have a sane
+       default for the XYZ param here.
+    */
+    zVal = fossil_getenv(zKey);
   }
-  rc = cson_object_get( g.json.param.o, zKey );
-  if( rc ){
-    return rc;
-  }
-  rc = cson_object_get( g.json.post.o, zKey );
-  if(rc){
-    return rc;
-  }else{
-    char const * cv = PD(zKey,NULL);
-    if(!cv && !g.isHTTP){
-      /* reminder to self: in CLI mode i'd like to try
-         find_option(zKey,NULL,XYZ) here, but we don't have a sane
-         default for the XYZ param here.
-      */
-      cv = fossil_getenv(zKey);
+  if( zVal ){
+    /* Keep it for later use, as an integer if it looks like one. */
+    int iVal = -1;
+    char cExtra;
+    if( sscanf(zVal, "%d%c", &iVal, &cExtra)==1 ){
+      char zInt[20];
+      sqlite3_snprintf(sizeof(zInt), zInt, "%d", iVal);
+      json_setenv(zKey, JSON_TYPE_INTEGER, zInt);
+      return 0;
     }
-    if(cv){/*transform it to JSON for later use.*/
-      /* use sscanf() to figure out if it's an int,
-         and transform it to JSON int if it is.
-
-         FIXME: use strtol(), since it has more accurate
-         error handling.
-      */
-      int intVal = -1;
-      char endOfIntCheck;
-      int const scanRc = sscanf(cv,"%d%c",&intVal, &endOfIntCheck)
-        /* The %c bit there is to make sure that we don't accept 123x
-          as a number. sscanf() returns the number of tokens
-          successfully parsed, so an RC of 1 will be correct for "123"
-          but "123x" will have RC==2.
-
-          But it appears to not be working that way :/
-        */
-        ;
-      if(1==scanRc){
-        json_setenv( zKey, cson_value_new_integer(intVal) );
-      }else{
-        rc = cson_value_new_string(cv,strlen(cv));
-        json_setenv( zKey, rc );
-      }
-      return rc;
-    }else{
-      return NULL;
-    }
+    return json_setenv(zKey, JSON_TYPE_STRING, zVal);
   }
+  return 0;
 }
 
 /*
@@ -1066,22 +1102,17 @@ cson_value * json_getenv( char const * zKey ){
 ** which looks like an integer or is-a JSON bool/null then it is
 ** converted to an int. If none of those apply then dflt is returned.
 */
-int json_getenv_int(char const * pKey, int dflt ){
-  cson_value const * v = json_getenv(pKey);
-  const cson_type_id type = v ? cson_value_type_id(v) : CSON_TYPE_UNDEF;
-  switch(type){
-    case CSON_TYPE_INTEGER:
-    case CSON_TYPE_DOUBLE:
-      return (int)cson_value_get_integer(v);
-    case CSON_TYPE_STRING: {
-      char const * sv = cson_string_cstr(cson_value_get_string(v));
-      assert( (NULL!=sv) && "This is quite unexpected." );
-      return sv ? atoi(sv) : dflt;
-    }
-    case CSON_TYPE_BOOL:
-      return cson_value_get_bool(v) ? 1 : 0;
-    case CSON_TYPE_NULL:
-      return 0;
+int json_getenv_int(const char *zKey, int dflt){
+  const JsonMember *p = json_getenv(zKey);
+  switch( p ? p->eType : JSON_TYPE_NONE ){
+    case JSON_TYPE_NULL:
+    case JSON_TYPE_TRUE:
+    case JSON_TYPE_FALSE:
+    case JSON_TYPE_INTEGER:
+    case JSON_TYPE_REAL:
+      return (int)json_member_int64(p);
+    case JSON_TYPE_STRING:
+      return atoi(p->zValue);
     default:
       return dflt;
   }
@@ -1103,30 +1134,19 @@ int json_getenv_int(char const * pKey, int dflt ){
 ** whether or not this function found a match (it will return -1 in
 ** that case).
 */
-int json_getenv_bool(char const * pKey, int dflt ){
-  cson_value const * v = json_getenv(pKey);
-  const cson_type_id type = v ? cson_value_type_id(v) : CSON_TYPE_UNDEF;
-  switch(type){
-    case CSON_TYPE_INTEGER:
-    case CSON_TYPE_DOUBLE:
-      return cson_value_get_integer(v) ? 1 : 0;
-    case CSON_TYPE_STRING: {
-      char const * sv = cson_string_cstr(cson_value_get_string(v));
-      assert( (NULL!=sv) && "This is quite unexpected." );
-      if(!*sv || ('0'==*sv)){
-        return 0;
-      }else{
-        return ((('1'<=*sv) && ('9'>=*sv))
-                || ('t'==*sv) || ('T'==*sv)
-                || ('y'==*sv) || ('Y'==*sv)
-                )
-          ? 1 : 0;
-      }
+int json_getenv_bool(const char *zKey, int dflt){
+  const JsonMember *p = json_getenv(zKey);
+  switch( p ? p->eType : JSON_TYPE_NONE ){
+    case JSON_TYPE_NULL:
+    case JSON_TYPE_TRUE:
+    case JSON_TYPE_FALSE:
+    case JSON_TYPE_INTEGER:
+    case JSON_TYPE_REAL:
+      return json_member_int64(p)!=0;
+    case JSON_TYPE_STRING: {
+      char c = p->zValue[0];
+      return (c>='1' && c<='9') || c=='t' || c=='T' || c=='y' || c=='Y';
     }
-    case CSON_TYPE_BOOL:
-      return cson_value_get_bool(v) ? 1 : 0;
-    case CSON_TYPE_NULL:
-      return 0;
     default:
       return dflt;
   }
@@ -1140,7 +1160,7 @@ int json_getenv_bool(char const * pKey, int dflt ){
 ** internals via cgi_replace_parameter() and friends or json_setenv().
 */
 char const * json_getenv_cstr( char const * zKey ){
-  return cson_value_get_cstr( json_getenv(zKey) );
+  return json_member_str(json_getenv(zKey));
 }
 
 /*
@@ -1172,7 +1192,7 @@ char const * json_find_option_cstr2(char const * zKey,
   if(!rc && fossil_has_json()){
     rc = json_getenv_cstr(zKey);
     if(!rc && zCLIShort){
-      rc = cson_value_get_cstr( cson_object_get( g.json.param.o, zCLIShort) );
+      rc = json_member_str(json_find_member(g.json.pParam, zCLIShort));
     }
   }
   if(!rc && (argPos>=0)){
@@ -1237,14 +1257,28 @@ int json_find_option_int(char const * zKey,
 
 
 /*
-** Adds v to g.json.param.o using the given key. May cause any prior
-** item with that key to be destroyed (depends on current reference
-** count for that value). On success, transfers (or shares) ownership
-** of v to (or with) g.json.param.o. On error ownership of v is not
-** modified.
+** Sets the value which json_getenv() finds for zKey, unless the
+** request's payload has a value for it. The strings are copied.
+** Returns the new value.
+**
+** The new value goes to the start of the list, to hide any earlier one.
+** That takes the same time no matter how many parameters there are.
 */
-int json_setenv( char const * zKey, cson_value * v ){
-  return cson_object_set( g.json.param.o, zKey, v );
+JsonMember *json_setenv(const char *zKey, int eType, const char *zValue){
+  JsonMember *p = 0;
+  json_set_member(&p, zKey, eType, zValue);
+  p->pNext = g.json.pParam;
+  g.json.pParam = p;
+  return p;
+}
+
+/*
+** Undoes all calls of json_setenv() for zKey.
+*/
+void json_unsetenv(const char *zKey){
+  while( json_find_member(g.json.pParam, zKey) ){
+    json_unset_member(&g.json.pParam, zKey);
+  }
 }
 
 /*
@@ -1312,47 +1346,59 @@ int json_can_consume_content_type(const char * zType){
 }
 
 /*
-** Sends pResponse to the output stream as the response object.  This
-** function does no validation of pResponse except to assert() that it
-** is not NULL. The caller is responsible for ensuring that it meets
-** API response envelope conventions.
+** Finishes pResponse and sends it to the output stream as the response
+** object. The caller is responsible for ensuring that it meets API
+** response envelope conventions.
 **
 ** In CLI mode pResponse is sent to stdout immediately. In HTTP
 ** mode pResponse replaces any current CGI content but cgi_reply()
 ** is not called to flush the output.
 **
-** If g.json.jsonp is not NULL then the content type is set to
-** text/javascript and the output is wrapped in a jsonp
-** wrapper.
+** If g.json.jsonp is not NULL then the output is wrapped in a call of
+** that function.
+*/
+static void json_write_response(Json *pResponse){
+  Blob out;
+  Blob indent;
+  int i;
+  blob_init(&indent, 0, 0);
+  if( g.json.nIndent==1 ){
+    blob_append_char(&indent, '\t');
+  }else{
+    for(i=0; i<g.json.nIndent; i++) blob_append_char(&indent, ' ');
+  }
+  json_finish(pResponse, g.json.nIndent ? blob_str(&indent) : 0, &out);
+  if( g.isHTTP ){
+    cgi_reset_content();
+    if( g.json.jsonp ) cgi_printf("%s(",g.json.jsonp);
+    cgi_append_content(blob_buffer(&out), blob_size(&out));
+    if( g.json.jsonp ) cgi_append_content(")",1);
+  }else{
+    if( g.json.jsonp ) fossil_print("%s(", g.json.jsonp);
+    fossil_print("%b%s\n", &out, g.json.jsonp ? ")" : "");
+  }
+  blob_reset(&indent);
+  blob_reset(&out);
+}
+
+/*
+** Sends pResponse with json_write_response().
 **
 ** This function works only the first time it is called. It "should
 ** not" ever be called more than once but certain calling
 ** constellations might trigger that, in which case the second and
 ** subsequent calls are no-ops.
 */
-void json_send_response( cson_value const * pResponse ){
+static void json_send_response(Json *pResponse){
   static int once = 0;
-  assert( NULL != pResponse );
-  if( once++ ) return;
-  if( g.isHTTP ){
-    cgi_reset_content();
-    if( g.json.jsonp ){
-      cgi_set_content_type("text/javascript");
-      cgi_printf("%s(",g.json.jsonp);
-    }
-    cson_output( pResponse, cson_data_dest_cgi, NULL, &g.json.outOpt );
-    if( g.json.jsonp ){
-      cgi_append_content(")",1);
-    }
-  }else{/*CLI mode*/
-    if( g.json.jsonp ){
-      fprintf(stdout,"%s(",g.json.jsonp);
-    }
-    cson_output_FILE( pResponse, stdout, &g.json.outOpt );
-    if( g.json.jsonp ){
-      fwrite(")\n", 2, 1, stdout);
-    }
+  if( once++ ){
+    json_reset(pResponse);
+    return;
   }
+  if( g.isHTTP && g.json.jsonp ){
+    cgi_set_content_type("text/javascript");
+  }
+  json_write_response(pResponse);
 }
 
 /*
@@ -1379,17 +1425,16 @@ void json_send_response( cson_value const * pResponse ){
 ** ignored and no new token is created: localauth mode trumps the
 ** authToken.
 */
-cson_value * json_auth_token(){
-  assert(g.json.gc.a && "json_bootstrap_early() was not called!");
-  if( g.json.authToken==0 && g.noPswd==0
+JsonMember *json_auth_token(void){
+  assert(g.json.isInit && "json_bootstrap_early() was not called!");
+  if( g.json.pAuthToken==0 && g.noPswd==0
       /* g.noPswd!=0 means the user was logged in via a local
          connection using --localauth. */
       ){
     /* Try to get an authorization token from GET parameter, POSTed
        JSON, or fossil cookie (in that order). */
-    g.json.authToken = json_getenv(FossilJsonKeys.authToken);
-    if(g.json.authToken
-       && cson_value_is_string(g.json.authToken)
+    g.json.pAuthToken = json_getenv(FossilJsonKeys.authToken);
+    if( json_member_str(g.json.pAuthToken)
        && !PD(login_cookie_name(),NULL)){
       /* tell fossil to use this login info.
 
@@ -1402,7 +1447,7 @@ cson_value * json_auth_token(){
          only a proper key/value match is valid.
       */
       cgi_replace_parameter( login_cookie_name(),
-                             cson_value_get_cstr(g.json.authToken) );
+                             json_member_str(g.json.pAuthToken) );
     }else if( g.isHTTP ){
       /* try fossil's conventional cookie. */
       /* Reminder: chicken/egg scenario regarding db access in CLI
@@ -1413,28 +1458,14 @@ cson_value * json_auth_token(){
       char const * zCookie = P(login_cookie_name());
       if( zCookie && *zCookie ){
         /* Transfer fossil's cookie to JSON for downstream convenience... */
-        cson_value * v = cson_value_new_string(zCookie, strlen(zCookie));
-        json_gc_add( FossilJsonKeys.authToken, v );
-        g.json.authToken = v;
+        json_set_member(&g.json.pCookieToken, FossilJsonKeys.authToken,
+                        JSON_TYPE_STRING, zCookie);
+        g.json.pAuthToken = g.json.pCookieToken;
       }
     }
   }
-  return g.json.authToken;
+  return g.json.pAuthToken;
 }
-
-/*
-** If g.json.reqPayload.o is NULL then NULL is returned, else the
-** given property is searched for in the request payload.  If found it
-** is returned. The returned value is owned by (or shares ownership
-** with) g.json, and must NOT be cson_value_free()'d by the
-** caller.
-*/
-cson_value * json_req_payload_get(char const *pKey){
-  return g.json.reqPayload.o
-    ? cson_object_get(g.json.reqPayload.o,pKey)
-    : NULL;
-}
-
 
 /*
 ** Returns non-zero if the json_bootstrap_early() function has already
@@ -1444,7 +1475,7 @@ cson_value * json_req_payload_get(char const *pKey){
 ** has already been called.
 */
 int json_is_bootstrapped_early(void){
-  return ((g.json.gc.v != NULL) && (g.json.gc.a != NULL));
+  return g.json.isInit;
 }
 
 /*
@@ -1455,48 +1486,67 @@ int json_is_bootstrapped_early(void){
 ** from any error reporting routines which might be triggered (early
 ** on in those functions).
 **
-** Initializes g.json.gc and g.json.param. This code does not (and
-** must not) rely on any of the fossil environment having been set
-** up. e.g. it must not use cgi_parameter() and friends because this
-** must be called before those data are initialized.
+** This code does not (and must not) rely on any of the fossil
+** environment having been set up. e.g. it must not use cgi_parameter()
+** and friends because this must be called before those data are
+** initialized.
 **
 ** If called multiple times, calls after the first are a no-op.
 */
 void json_bootstrap_early(void){
-  cson_value * v;
-
-  if(g.json.gc.v!=NULL){
-    /* Avoid multiple bootstrappings. */
-    return;
-  }
+  if( g.json.isInit ) return;
+  g.json.isInit = 1;
+  blob_init(&g.json.warnings, 0, 0);
   g.json.timerId = fossil_timer_start();
-  /* g.json.gc is our "garbage collector" - where we put JSON values
-     which need a long lifetime but don't have a logical parent to put
-     them in. */
-  v = cson_value_new_array();
-  g.json.gc.v = v;
-  assert(0 != g.json.gc.v);
-  g.json.gc.a = cson_value_get_array(v);
-  assert(0 != g.json.gc.a);
-  cson_value_add_reference(v)
-    /* Needed to allow us to include this value in other JSON
-       containers without transferring ownership to those containers.
-       All other persistent g.json.XXX.v values get appended to
-       g.json.gc.a, and therefore already have a live reference
-       for this purpose. */
-    ;
+}
 
-  /*
-    g.json.param holds the JSONized counterpart of fossil's
-    cgi_parameter_xxx() family of data. We store them as JSON, as
-    opposed to using fossil's data directly, because we can retain
-    full type information for data this way (as opposed to it always
-    being of type string).
-  */
-  v = cson_value_new_object();
-  g.json.param.v = v;
-  g.json.param.o = cson_value_get_object(v);
-  json_gc_add("$PARAMS", v);
+/*
+** Frees the data of the current request.
+*/
+void json_free_request(void){
+  int i;
+  if( !g.json.isInit ) return;
+  json_free_members(g.json.pParam);
+  json_free_members(g.json.pPost);
+  json_free_members(g.json.pPayload);
+  json_free_members(g.json.pCookieToken);
+  fossil_free(g.json.zPost);
+  fossil_free(g.json.zPayload);
+  for(i=0; i<g.json.nCmd; i++) fossil_free(g.json.azCmd[i]);
+  fossil_free(g.json.azCmd);
+  blob_reset(&g.json.warnings);
+  memset(&g.json, 0, sizeof(g.json));
+}
+
+/*
+** Reads the request envelope from pIn, which holds the body of a POST
+** request or the file of the --json-input option. If it is not a JSON
+** object, sends an error response of type FSL_JSON_E_INVALID_REQUEST
+** and exits (in HTTP mode with exit code 0).
+*/
+void json_read_request(Blob *pIn){
+  char *zErr = json_parse_error(pIn);
+  JsonMember *p;
+  if( zErr==0 && json_type(blob_str(pIn))!=JSON_TYPE_OBJECT ){
+    zErr = fossil_strdup("Request envelope must be a JSON Object"
+                         " (not array).");
+  }
+  if( zErr ){
+    cgi_set_content_type(json_guess_content_type());
+    json_err(FSL_JSON_E_INVALID_REQUEST, zErr, 1);
+    if( g.isHTTP ) cgi_reply();
+    fossil_exit(g.isHTTP ? 0 : 1);
+  }
+  g.json.zPost = fossil_strdup(blob_str(pIn));
+  g.json.pPost = json_members(g.json.zPost);
+  p = json_find_member(g.json.pPost, FossilJsonKeys.payload);
+  if( p ){
+    g.json.ePayload = p->eType;
+    g.json.zPayload = fossil_strdup(p->zValue);
+    if( p->eType==JSON_TYPE_OBJECT ){
+      g.json.pPayload = json_members(g.json.zPayload);
+    }
+  }
 }
 
 /*
@@ -1523,19 +1573,14 @@ void json_bootstrap_early(void){
 ** for consistency with how json_err() works.
 */
 void json_warn( int code, char const * fmt, ... ){
-  cson_object * obj = NULL;
+  Json warning;
   assert( (code>FSL_JSON_W_START)
           && (code<FSL_JSON_W_END)
           && "Invalid warning code.");
-  assert(g.json.gc.a && "json_bootstrap_early() was not called!");
-  if(!g.json.warnings){
-    g.json.warnings = cson_new_array();
-    assert((NULL != g.json.warnings) && "Alloc error.");
-    json_gc_add("$WARNINGS",cson_array_value(g.json.warnings));
-  }
-  obj = cson_new_object();
-  cson_array_append(g.json.warnings, cson_object_value(obj));
-  cson_object_set(obj,"code",cson_value_new_integer(code));
+  assert(g.json.isInit && "json_bootstrap_early() was not called!");
+  json_init(&warning);
+  json_open_object(&warning, 0);
+  json_add_int(&warning, "code", code);
   if(fmt && *fmt){
     /* FIXME: treat NULL fmt as standard warning message for
        the code, but we don't have those yet.
@@ -1545,121 +1590,52 @@ void json_warn( int code, char const * fmt, ... ){
     va_start(vargs,fmt);
     msg = vmprintf(fmt,vargs);
     va_end(vargs);
-    cson_object_set(obj,"text", cson_value_new_string(msg,strlen(msg)));
+    json_add_str(&warning, "text", msg);
     fossil_free(msg);
   }
+  json_close(&warning);
+  if( blob_size(&g.json.warnings) ) blob_append_char(&g.json.warnings, ',');
+  blob_append(&g.json.warnings, blob_buffer(&warning.out),
+              blob_size(&warning.out));
+  json_reset(&warning);
 }
 
 /*
-** Splits zStr (which must not be NULL) into tokens separated by the
-** given separator character. If doDeHttp is true then each element
-** will be passed through dehttpize(), otherwise they are used
-** as-is. Note that tokenization happens before dehttpize(),
-** which is significant if the encoded tokens might contain the
-** separator character.
-**
-** Each new element is appended to the given target array object,
-** which must not be NULL and ownership of it is not changed by this
-** call.
-**
-** On success, returns the number of tokens _encountered_. On error a
-** NEGATIVE number is returned - its absolute value is the number of
-** tokens encountered (i.e. it reveals which token in zStr was
-** problematic).
-**
-** Achtung: leading and trailing whitespace of elements are elided.
-**
-** Achtung: empty elements will be skipped, meaning consecutive empty
-** elements are collapsed.
+** Adds the array of all warnings so far.
 */
-int json_string_split( char const * zStr,
-                       char separator,
-                       int doDeHttp,
-                       cson_array * target ){
-  char const * p = zStr /* current byte */;
-  char const * head  /* current start-of-token */;
-  unsigned int len = 0   /* current token's length */;
-  int rc = 0   /* return code (number of added elements)*/;
-  assert( zStr && target );
-  while( fossil_isspace(*p) ){
-    ++p;
-  }
-  head = p;
-  for( ; ; ++p){
-    if( !*p || (separator == *p) ){
-      if( len ){/* append head..(head+len) as next array
-                   element. */
-        cson_value * part = NULL;
-        char * zPart = NULL;
-        ++rc;
-        assert( head != p );
-        zPart = (char*)fossil_malloc(len+1);
-        memcpy(zPart, head, len);
-        zPart[len] = 0;
-        if(doDeHttp){
-          dehttpize(zPart);
-        }
-        if( *zPart ){
-          /* should only fail if someone manages to url-encoded a NUL byte */
-          part = cson_value_new_string(zPart, strlen(zPart));
-          if( 0 != cson_array_append( target, part ) ){
-            cson_value_free(part);
-            rc = -rc;
-            break;
-          }
-        }else{
-          assert(0 && "i didn't think this was possible!");
-          fprintf(stderr,"%s:%d: My God! It's full of stars!\n",
-                  __FILE__, __LINE__);
-          fossil_exit(1)
-            /* Not fossil_panic() b/c this code needs to be able to
-              run before some of the fossil/json bits are initialized,
-              and fossil_panic() calls into the JSON API.
-            */
-            ;
-        }
-        fossil_free(zPart);
-        len = 0;
-      }
-      if( !*p ){
-        break;
-      }
-      head = p+1;
-      while( *head && fossil_isspace(*head) ){
-        ++head;
-        ++p;
-      }
-      if(!*head){
-        break;
-      }
-      continue;
-    }
-    ++len;
-  }
-  return rc;
+static void json_add_warnings(Json *p, const char *zKey){
+  Blob list;
+  blob_init(&list, 0, 0);
+  blob_appendf(&list, "[%s]", blob_str(&g.json.warnings));
+  json_add_raw(p, zKey, blob_str(&list));
+  blob_reset(&list);
 }
 
 /*
-** Wrapper around json_string_split(), taking the same first 3
-** parameters as this function, but returns the results as a JSON
-** Array (if splitting produced tokens) or NULL (if splitting failed
-** in any way or produced no tokens).
-**
-** The returned value is owned by the caller. If not NULL then it
-** _will_ have a JSON type of Array.
+** Finds the next token in *pz, which is a list with separators cSep,
+** and moves *pz to the end of it. Skips whitespace at its start, and
+** skips empty tokens. Returns the token in memory from fossil_malloc(),
+** or NULL if there are no more.
 */
-cson_value * json_string_split2( char const * zStr,
-                                 char separator,
-                                 int doDeHttp ){
-  cson_array * a = cson_new_array();
-  int rc = json_string_split( zStr, separator, doDeHttp, a );
-  if( 0>=rc ){
-    cson_free_array(a);
-    a = NULL;
-  }
-  return a ? cson_array_value(a) : NULL;
+static char *json_next_token(const char **pz, char cSep){
+  const char *z = *pz;
+  const char *zStart;
+  while( z[0] && (z[0]==cSep || fossil_isspace(z[0])) ) z++;
+  zStart = z;
+  while( z[0] && z[0]!=cSep ) z++;
+  *pz = z;
+  return z>zStart ? fossil_strndup(zStart, (int)(z-zStart)) : 0;
 }
 
+/*
+** Adds an element to the command path. See json_command_arg(). zPart
+** must be from fossil_malloc(), and is owned by g.json then.
+*/
+static void json_append_command(char *zPart){
+  g.json.azCmd = fossil_realloc(g.json.azCmd,
+                                sizeof(char*)*(g.json.nCmd+1));
+  g.json.azCmd[g.json.nCmd++] = zPart;
+}
 
 /*
 ** Performs some common initialization of JSON-related state.  Must be
@@ -1678,7 +1654,7 @@ cson_value * json_string_split2( char const * zStr,
 void json_bootstrap_late(){
   static char once = 0  /* guard against multiple runs */;
   char const * zPath = P("PATH_INFO");
-  assert(g.json.gc.a && "json_bootstrap_early() was not called!");
+  assert(g.json.isInit && "json_bootstrap_early() was not called!");
   assert( (0==once) && "json_bootstrap_late() called too many times!");
   if( once ){
     return;
@@ -1688,7 +1664,7 @@ void json_bootstrap_late(){
   assert(g.json.isJsonMode
          && "g.json.isJsonMode should have been set up by now.");
   g.json.resultCode = 0;
-  g.json.cmd.offset = -1;
+  g.json.iCmdOffset = -1;
   g.json.jsonp = PD("jsonp",NULL)
     /* FIXME: do some sanity checking on g.json.jsonp and ignore it
        if it is not halfway reasonable.
@@ -1713,9 +1689,6 @@ void json_bootstrap_late(){
 #endif
   }
 
-  g.json.cmd.v = cson_value_new_array();
-  g.json.cmd.a = cson_value_get_array(g.json.cmd.v);
-  json_gc_add( FossilJsonKeys.commandPath, g.json.cmd.v );
   /*
     The following if/else block translates the PATH_INFO path (in
     CLI/server modes) or g.argv (CLI mode) into an internal list so
@@ -1726,12 +1699,15 @@ void json_bootstrap_late(){
     json_command_arg().
   */
   if( zPath ){/* Either CGI or server mode... */
-    /* Translate PATH_INFO into JSON array for later convenience. */
-    json_string_split(zPath, '/', 1, g.json.cmd.a);
+    /* Translate PATH_INFO into a list for later convenience. */
+    char *zPart;
+    while( (zPart = json_next_token(&zPath, '/'))!=0 ){
+      dehttpize(zPart);
+      json_append_command(zPart);
+    }
   }else{/* assume CLI mode */
     int i;
     char const * arg;
-    cson_value * part;
     for(i = 1/*skip argv[0]*/; i < g.argc; ++i ){
       arg = g.argv[i];
       if( !arg || !*arg ){
@@ -1745,15 +1721,14 @@ void json_bootstrap_late(){
         */
         break;
       }
-      part = cson_value_new_string(arg,strlen(arg));
-      cson_array_append(g.json.cmd.a, part);
+      json_append_command(fossil_strdup(arg));
     }
   }
 
   while(!g.isHTTP){
     /* Simulate JSON POST data via input file.  Pedantic reminder:
-       error handling does not honor user-supplied g.json.outOpt
-       because outOpt cannot (generically) be configured until after
+       error handling does not honor user-supplied g.json.nIndent
+       because that cannot (generically) be configured until after
        POST-reading is finished.
     */
     FILE * inFile = NULL;
@@ -1773,36 +1748,26 @@ void json_bootstrap_late(){
     }
     blob_read_from_channel(&json, inFile, -1);
     fossil_fclose(inFile);
-    cgi_parse_POST_JSON(&json);
+    json_read_request(&json);
     blob_reset(&json);
     break;
-  }
-
-  /* g.json.reqPayload exists only to simplify some of our access to
-     the request payload. We currently only use this in the context of
-     Object payloads, not Arrays, strings, etc.
-  */
-  g.json.reqPayload.v = cson_object_get( g.json.post.o,FossilJsonKeys.payload );
-  if( g.json.reqPayload.v ){
-    g.json.reqPayload.o = cson_value_get_object( g.json.reqPayload.v )
-        /* g.json.reqPayload.o may legally be NULL, which means only that
-           g.json.reqPayload.v is-not-a Object.
-        */;
   }
 
   /* Anything which needs json_getenv() and friends should go after
      this point.
   */
 
-  if(1 == cson_array_length_get(g.json.cmd.a)){
+  if( g.json.nCmd==1 ){
     /* special case: if we're at the top path, look for
        a "command" request arg which specifies which command
        to run.
     */
     char const * cmd = json_getenv_cstr("command");
     if(cmd){
-      json_string_split(cmd, '/', 0, g.json.cmd.a);
-      g.json.cmd.commandStr = cmd;
+      const char *z = cmd;
+      char *zPart;
+      while( (zPart = json_next_token(&z, '/'))!=0 ) json_append_command(zPart);
+      g.json.zCommand = cmd;
     }
   }
 
@@ -1817,12 +1782,9 @@ void json_bootstrap_late(){
   {/* set up JSON output formatting options. */
     int indent = -1;
     indent = json_find_option_int("indent",NULL,"I",-1);
-    g.json.outOpt.indentation = (0>indent)
+    g.json.nIndent = (0>indent)
       ? (g.isHTTP ? 0 : 1)
       : (unsigned char)indent;
-    g.json.outOpt.addNewline = g.isHTTP
-      ? 0
-      : (g.json.jsonp ? 0 : 1);
   }
 
   if( g.isHTTP ){
@@ -1851,53 +1813,34 @@ void json_bootstrap_late(){
 ** In CLI mode the "path" is the list of arguments (skipping argv[0]).
 ** In server/CGI modes the path is taken from PATH_INFO.
 **
-** The returned bytes are owned by g.json.cmd.v and _may_ be
-** invalidated if that object is modified (depending on how it is
-** modified).
+** The returned bytes are owned by g.json.
 **
 ** Note that CLI options are not included in the command path. Use
 ** find_option() to get those.
 **
 */
 char const * json_command_arg(unsigned short ndx){
-  cson_array * ar = g.json.cmd.a;
-  assert((NULL!=ar) && "Internal error. Was json_bootstrap_late() called?");
-  assert((g.argc>1) &&"Internal error - we never should have gotten this far.");
-  if( g.json.cmd.offset < 0 ){
+  int i;
+  assert( g.json.azCmd && "Internal error. Was json_bootstrap_late() called?");
+  for(i=0; g.json.iCmdOffset<0 && i<g.json.nCmd; i++){
     /* first-time setup. */
-    short i = 0;
-#define NEXT cson_string_cstr(          \
-                 cson_value_get_string( \
-                   cson_array_get(ar,i) \
-                   ))
-    char const * tok = NEXT;
-    while( tok ){
-      if( g.isHTTP/*workaround for "abbreviated name" in CLI mode*/
-          ? (0==strncmp("json",tok,4))
-          : (0==strcmp(g.argv[1],tok))
-          ){
-        g.json.cmd.offset = i;
-        break;
-      }
-      ++i;
-      tok = NEXT;
+    if( g.isHTTP/*workaround for "abbreviated name" in CLI mode*/
+        ? (0==strncmp("json",g.json.azCmd[i],4))
+        : (0==strcmp(g.argv[1],g.json.azCmd[i]))
+    ){
+      g.json.iCmdOffset = i;
     }
   }
-#undef NEXT
-  if(g.json.cmd.offset < 0){
-    return NULL;
-  }else{
-    ndx = g.json.cmd.offset + ndx;
-    return cson_string_cstr(cson_value_get_string(
-                              cson_array_get( ar, g.json.cmd.offset + ndx )));
-  }
+  if( g.json.iCmdOffset<0 ) return 0;
+  i = g.json.iCmdOffset + ndx;
+  return i<g.json.nCmd ? g.json.azCmd[i] : 0;
 }
 
 /* Returns the C-string form of json_auth_token(), or NULL
 ** if json_auth_token() returns NULL.
 */
 char const * json_auth_token_cstr(){
-  return cson_value_get_cstr( json_auth_token() );
+  return json_member_str(json_auth_token());
 }
 
 /*
@@ -1950,89 +1893,56 @@ static int json_dumbdown_rc( int code ){
 }
 
 /*
-** Convenience routine which converts a Julian time value into a Unix
-** Epoch timestamp. Requires the db, so this cannot be used before the
-** repo is opened (will trigger a fatal error in db_xxx()). The returned
-** value is owned by the caller.
+** Internal helper for json_create_response(). Adds the member
+** "command": the first g.json.dispatchDepth elements of the command
+** path, without the "json" part.
 */
-cson_value * json_julian_to_timestamp(double j){
-  return cson_value_new_integer((cson_int_t)
-           db_int64(0,"SELECT cast(strftime('%%s',%lf) as int)",j)
-                                );
-}
-
-/*
-** Returns a timestamp value.
-*/
-cson_int_t json_timestamp(){
-  return (cson_int_t)time(0);
-}
-
-/*
-** Returns a new JSON value (owned by the caller) representing
-** a timestamp. If timeVal is < 0 then time(0) is used to fetch
-** the time, else timeVal is used as-is. The returned value is
-** owned by the caller.
-*/
-cson_value * json_new_timestamp(cson_int_t timeVal){
-  return cson_value_new_integer((timeVal<0) ? (cson_int_t)time(0) : timeVal);
-}
-
-/*
-** Internal helper for json_create_response(). Appends the first
-** g.json.dispatchDepth elements of g.json.cmd.a, skipping the first
-** one (the "json" part), to a string and returns that string value
-** (which is owned by the caller).
-*/
-static cson_value * json_response_command_path(){
-  if(!g.json.cmd.a){
-    return NULL;
-  }else{
-    cson_value * rc = NULL;
-    Blob path = empty_blob;
-    unsigned int aLen = g.json.dispatchDepth+1;
-                                 /*cson_array_length_get(g.json.cmd.a);*/
-    unsigned int i = 1;
-    for( ; i < aLen; ++i ){
-      char const * part = cson_string_cstr(cson_value_get_string(
-                                             cson_array_get(g.json.cmd.a, i)));
-      if(!part){
-#if 1
-          fossil_warning("Iterating further than expected in %s.",
-                       __FILE__);
-#endif
-          break;
-      }
-      blob_appendf(&path,"%s%s", (i>1 ? "/": ""), part);
-    }
-    rc = json_new_string((blob_size(&path)>0)
-                         ? blob_buffer(&path)
-                         : "")
-      /* reminder; we need an empty string instead of NULL
-         in this case, to avoid what outwardly looks like
-         (but is not) an allocation error in
-         json_create_response().
-      */
-      ;
-    blob_reset(&path);
-    return rc;
+static void json_add_command_path(Json *p){
+  Blob path = empty_blob;
+  int i;
+  for(i=1; i<=g.json.dispatchDepth && i<g.json.nCmd; i++){
+    blob_appendf(&path,"%s%s", (i>1 ? "/": ""), g.json.azCmd[i]);
   }
+  json_add_str(p, "command", blob_str(&path));
+  blob_reset(&path);
 }
 
 /*
-** Returns a JSON Object representation of the global g object.
-** Returned value is owned by the caller.
+** Returns the current user's capabilities, in memory from fossil_malloc(),
+** or NULL if g.userUid is invalid. That is so in CLI mode (where there is
+** no logged-in user).
 */
-cson_value * json_g_to_json(){
-  cson_object * o = NULL;
-  cson_object * pay = NULL;
-  pay = o = cson_new_object();
+static char *json_user_cap(void){
+  if( g.userUid<=0 ) return 0;
+  return db_text(0, "SELECT cap FROM user WHERE uid=%d", g.userUid);
+}
 
-#define INT(OBJ,K) cson_object_set(o, #K, json_new_int(OBJ.K))
-#define CSTR(OBJ,K) cson_object_set(o, #K, OBJ.K ? json_new_string(OBJ.K) \
-                                                 : cson_value_null())
-#define VAL(K,V) cson_object_set(o, #K, (V) ? (V) : cson_value_null())
-  VAL(capabilities, json_cap_value());
+/*
+** Adds an object with the members in the list pList. If a key is there
+** more than once, only its first value counts.
+*/
+static void json_add_members(Json *p, const char *zKey, JsonMember *pList){
+  JsonMember *pMember;
+  json_open_object(p, zKey);
+  for(pMember=pList; pMember; pMember=pMember->pNext){
+    if( json_find_member(pList, pMember->zKey)==pMember ){
+      json_add_member(p, pMember->zKey, pMember);
+    }
+  }
+  json_close(p);
+}
+
+/*
+** Adds a JSON Object representation of the global g object.
+*/
+static void json_add_g(Json *p, const char *zKey){
+  char *zCap = json_user_cap();
+  int i;
+  json_open_object(p, zKey);
+#define INT(OBJ,K) json_add_int(p, #K, OBJ.K)
+#define CSTR(OBJ,K) json_add_str_or_null(p, #K, OBJ.K)
+  json_add_str_or_null(p, "capabilities", zCap);
+  fossil_free(zCap);
   INT(g, argc);
   INT(g, isConst);
   CSTR(g, zConfigDbName);
@@ -2094,76 +2004,91 @@ cson_value * json_g_to_json(){
   CSTR(g, zNonce);
   CSTR(g, zCsrfToken);
 
-  o = cson_new_object();
-  cson_object_set(pay, "json", cson_object_value(o) );
+  json_open_object(p, "json");
   INT(g.json, isJsonMode);
   INT(g.json, resultCode);
   INT(g.json, errorDetailParanoia);
   INT(g.json, dispatchDepth);
-  VAL(authToken, g.json.authToken);
+  if( g.json.pAuthToken ){
+    json_add_member(p, "authToken", g.json.pAuthToken);
+  }else{
+    json_add_null(p, "authToken");
+  }
   CSTR(g.json, jsonp);
-  VAL(gc, g.json.gc.v);
-  VAL(cmd, g.json.cmd.v);
-  VAL(param, g.json.param.v);
-  VAL(POST, g.json.post.v);
-  VAL(warnings, cson_array_value(g.json.warnings));
-  /*cson_output_opt outOpt;*/
-
-
+  /* This was the list of the values which the JSON library kept.  There is
+  ** no such list now. */
+  json_open_array(p, "gc");
+  json_close(p);
+  json_open_array(p, "cmd");
+  for(i=0; i<g.json.nCmd; i++) json_add_str(p, 0, g.json.azCmd[i]);
+  json_close(p);
+  json_add_members(p, "param", g.json.pParam);
+  if( g.json.zPost ){
+    json_add_members(p, "POST", g.json.pPost);
+  }else{
+    json_add_null(p, "POST");
+  }
+  if( blob_size(&g.json.warnings) ){
+    json_add_warnings(p, "warnings");
+  }else{
+    json_add_null(p, "warnings");
+  }
+  json_close(p);
 #undef INT
 #undef CSTR
-#undef VAL
-  return cson_object_value(pay);
+  json_close(p);
 }
 
 
 /*
-** Creates a new Fossil/JSON response envelope skeleton.  It is owned
-** by the caller, who must eventually free it using cson_value_free(),
-** or add it to a cson container to transfer ownership. Returns NULL
-** on error.
+** Adds the request's "requestId", just as it is there. The search order
+** is the one of json_getenv().
+*/
+static void json_add_request_id(Json *p){
+  const char *zKey = FossilJsonKeys.requestId;
+  JsonMember *pId = json_getenv(zKey);
+  const char *zFrom = 0;
+  char *zRaw;
+  if( pId==0 ) return;
+  if( pId==json_req_payload_get(zKey) ){
+    zFrom = g.json.zPayload;
+  }else if( pId==json_find_member(g.json.pPost, zKey) ){
+    zFrom = g.json.zPost;
+  }
+  zRaw = zFrom ? json_member_raw(zFrom, zKey) : 0;
+  if( zRaw ){
+    json_add_raw(p, zKey, zRaw);
+    fossil_free(zRaw);
+  }else{
+    json_add_member(p, zKey, pId);
+  }
+}
+
+/*
+** Writes a Fossil/JSON response envelope to p, which must be empty.
 **
-** If payload is not NULL and resultCode is 0 then it is set as the
-** "payload" property of the returned object.  If resultCode is 0 then
-** it defaults to g.json.resultCode. If resultCode is (or defaults to)
-** non-zero and payload is not NULL then this function calls
-** cson_value_free(payload) and does not insert the payload into the
-** response. In either case, ownership of payload is transferred to (or
-** shared with, if the caller holds a reference) this function.
+** If resultCode is 0 then it defaults to g.json.resultCode. If that is
+** 0 too and pPayload is not NULL and not empty, then it becomes the
+** "payload" property. On an error it is discarded. In either case,
+** pPayload is empty afterwards.
 **
 ** pMsg is an optional message string property (resultText) of the
 ** response. If resultCode is non-0 and pMsg is NULL then
 ** json_err_cstr() is used to get the error string. The caller may
 ** provide his own or may use an empty string to suppress the
 ** resultText property.
-**
 */
-static cson_value * json_create_response( int resultCode,
-                                          char const * pMsg,
-                                          cson_value * payload){
-  cson_value * v = NULL;
-  cson_value * tmp = NULL;
-  cson_object * o = NULL;
-  int rc;
+static void json_create_response(
+  Json *p,
+  int resultCode,
+  const char *pMsg,
+  Json *pPayload
+){
   resultCode = json_dumbdown_rc(resultCode ? resultCode : g.json.resultCode);
-  o = cson_new_object();
-  v = cson_object_value(o);
-  if( ! o ) return NULL;
-#define SET(K) if(!tmp) goto cleanup; \
-  cson_value_add_reference(tmp);      \
-  rc = cson_object_set( o, K, tmp );  \
-  cson_value_free(tmp);               \
-  if(rc) do{                          \
-    tmp = NULL;                       \
-    goto cleanup;                     \
-  }while(0)
-
-  tmp = json_new_string(MANIFEST_UUID);
-  SET("fossil");
-
-  tmp = json_new_timestamp(-1);
-  SET(FossilJsonKeys.timestamp);
-
+  json_init(p);
+  json_open_object(p, 0);
+  json_add_str(p, "fossil", MANIFEST_UUID);
+  json_add_int(p, FossilJsonKeys.timestamp, (sqlite3_int64)time(0));
   if( 0 != resultCode ){
     if( ! pMsg ){
       pMsg = g.zErrMsg;
@@ -2171,45 +2096,17 @@ static cson_value * json_create_response( int resultCode,
         pMsg = json_err_cstr(resultCode);
       }
     }
-    tmp = json_new_string(json_rc_cstr(resultCode));
-    SET(FossilJsonKeys.resultCode);
+    json_add_str(p, FossilJsonKeys.resultCode, json_rc_cstr(resultCode));
   }
-
   if( pMsg && *pMsg ){
-    tmp = json_new_string(pMsg);
-    SET(FossilJsonKeys.resultText);
+    json_add_str(p, FossilJsonKeys.resultText, pMsg);
   }
-
-  if(g.json.cmd.commandStr){
-    tmp = json_new_string(g.json.cmd.commandStr);
+  if( g.json.zCommand ){
+    json_add_str(p, "command", g.json.zCommand);
   }else{
-    tmp = json_response_command_path();
+    json_add_command_path(p);
   }
-  if(!tmp){
-    tmp = json_new_string("???");
-  }
-  SET("command");
-
-  tmp = json_getenv(FossilJsonKeys.requestId);
-  if( tmp ) cson_object_set( o, FossilJsonKeys.requestId, tmp );
-
-  if(0){/* these are only intended for my own testing...*/
-    if(g.json.cmd.v){
-      tmp = g.json.cmd.v;
-      SET("$commandPath");
-    }
-    if(g.json.param.v){
-      tmp = g.json.param.v;
-      SET("$params");
-    }
-    if(0){/*Only for debugging, add some info to the response.*/
-      tmp = cson_value_new_integer( g.json.cmd.offset );
-      SET("cmd.offset");
-      tmp = cson_value_new_bool( g.isHTTP );
-      SET("isCGI");
-    }
-  }
-
+  json_add_request_id(p);
   if(fossil_timer_is_active(g.json.timerId)){
     /* This is, philosophically speaking, not quite the right place
        for ending the timer, but this is the one function which all of
@@ -2217,45 +2114,28 @@ static cson_value * json_create_response( int resultCode,
        just before they end).
     */
     sqlite3_uint64 span = fossil_timer_stop(g.json.timerId);
-    /* I'm actually seeing sub-uSec runtimes in some tests, but a time of
-       0 is "just kinda wrong".
-    */
-    cson_object_set(o,"procTimeUs", cson_value_new_integer((cson_int_t)span));
-    span /= 1000/*for milliseconds */;
-    cson_object_set(o,"procTimeMs", cson_value_new_integer((cson_int_t)span));
+    json_add_int(p, "procTimeUs", (sqlite3_int64)span);
+    json_add_int(p, "procTimeMs", (sqlite3_int64)(span/1000));
     assert(!fossil_timer_is_active(g.json.timerId));
     g.json.timerId = -1;
   }
-  if(g.json.warnings){
-    tmp = cson_array_value(g.json.warnings);
-    SET("warnings");
-  }
+  if( blob_size(&g.json.warnings) ) json_add_warnings(p, "warnings");
 
   /* Only add the payload to SUCCESS responses. Else delete it. */
-  if( NULL != payload ){
+  if( pPayload ){
     if( resultCode ){
-      cson_value_free(payload);
-      payload = NULL;
+      json_reset(pPayload);
     }else{
-      tmp = payload;
-      SET(FossilJsonKeys.payload);
+      json_add_json(p, FossilJsonKeys.payload, pPayload);
     }
   }
 
   if((g.perm.Admin||g.perm.Setup)
      && json_find_option_bool("debugFossilG","json-debug-g",NULL,0)
      ){
-    tmp = json_g_to_json();
-    SET("g");
+    json_add_g(p, "g");
   }
-
-#undef SET
-  goto ok;
-  cleanup:
-  cson_value_free(v);
-  v = NULL;
-  ok:
-  return v;
+  json_close(p);
 }
 
 /*
@@ -2284,7 +2164,7 @@ void json_err( int code, char const * msg, int alsoOutput ){
   int rc = code ? code : (g.json.resultCode
                           ? g.json.resultCode
                           : FSL_JSON_E_UNKNOWN);
-  cson_value * resp = NULL;
+  Json resp;
   if(g.json.isJsonMode==0) return;
   rc = json_dumbdown_rc(rc);
   if( rc && !msg ){
@@ -2293,34 +2173,12 @@ void json_err( int code, char const * msg, int alsoOutput ){
       msg = json_err_cstr(rc);
     }
   }
-  resp = json_create_response(rc, msg, NULL);
-  if(!resp){
-    /* about the only error case here is out-of-memory. DO NOT
-       call fossil_panic() or fossil_fatal() here because those
-       allocate.
-    */
-    fprintf(stderr, "%s: Fatal error: could not allocate "
-            "response object.\n", g.argv[0]);
-    fossil_exit(1);
-  }
-  if( g.isHTTP ){
-    if(alsoOutput){
-      json_send_response(resp);
-    }else{
-      /* almost a duplicate of json_send_response() :( */
-      cgi_reset_content();
-      if( g.json.jsonp ){
-        cgi_printf("%s(",g.json.jsonp);
-      }
-      cson_output( resp, cson_data_dest_cgi, NULL, &g.json.outOpt );
-      if( g.json.jsonp ){
-        cgi_append_content(")",1);
-      }
-    }
+  json_create_response(&resp, rc, msg, NULL);
+  if( g.isHTTP && !alsoOutput ){
+    json_write_response(&resp);
   }else{
-    json_send_response(resp);
+    json_send_response(&resp);
   }
-  cson_value_free(resp);
 }
 
 /*
@@ -2344,6 +2202,56 @@ int json_set_err( int code, char const * fmt, ... ){
     g.zErrMsg = msg;
   }
   return code;
+}
+
+/*
+** TEMPORARY, until all pages write to a Json: the functions which the
+** other pages use to make their payloads with cson.
+*/
+
+/*
+** Implements the cson_data_dest_f() interface and outputs the data to
+** a fossil Blob object.  pState must be-a initialized (Blob*), to
+** which n bytes of src will be appended.
+**/
+int cson_data_dest_Blob(void * pState, void const * src, unsigned int n){
+  Blob * b = (Blob*)pState;
+  blob_append( b, (char const *)src, (int)n ) /* will die on OOM */;
+  return 0;
+}
+
+cson_value * json_new_string( char const * str ){
+  return str
+    ? cson_value_new_string(str,strlen(str))
+    : NULL;
+}
+
+cson_value * json_new_string_f( char const * fmt, ... ){
+  cson_value * v;
+  char * zStr;
+  va_list vargs;
+  va_start(vargs,fmt);
+  zStr = vmprintf(fmt,vargs);
+  va_end(vargs);
+  v = cson_value_new_string(zStr, strlen(zStr));
+  fossil_free(zStr);
+  return v;
+}
+
+cson_value * json_new_int( i64 v ){
+  return cson_value_new_integer((cson_int_t)v);
+}
+
+/*
+** Convenience routine which converts a Julian time value into a Unix
+** Epoch timestamp. Requires the db, so this cannot be used before the
+** repo is opened (will trigger a fatal error in db_xxx()). The returned
+** value is owned by the caller.
+*/
+cson_value * json_julian_to_timestamp(double j){
+  return cson_value_new_integer((cson_int_t)
+           db_int64(0,"SELECT cast(strftime('%%s',%lf) as int)",j)
+                                );
 }
 
 /*
@@ -2462,6 +2370,20 @@ cson_value * json_sql_to_array_of_obj(Blob * pSql, cson_array * pTgt,
 }
 
 /*
+** Returns an array of the tags in the list z, or NULL if there are none.
+*/
+static cson_value *json_tags_to_cson(const char *z){
+  cson_array *a = 0;
+  char *zTag;
+  while( (zTag = json_next_token(&z, ','))!=0 ){
+    if( a==0 ) a = cson_new_array();
+    cson_array_append(a, json_new_string(zTag));
+    fossil_free(zTag);
+  }
+  return a ? cson_array_value(a) : 0;
+}
+
+/*
 ** If the given COMMIT rid has any tags associated with it, this
 ** function returns a JSON Array containing the tag names (owned by
 ** the caller), else it returns NULL.
@@ -2477,7 +2399,7 @@ cson_value * json_tags_for_checkin_rid(int rid, int propagatingOnly){
   char * tags = info_tags_of_checkin(rid, propagatingOnly);
   if(tags){
     if(*tags){
-      v = json_string_split2(tags,',',0);
+      v = json_tags_to_cson(tags);
     }
     fossil_free(tags);
   }
@@ -2501,117 +2423,73 @@ cson_value * json_value_to_bool(cson_value const * zVal){
 ** Impl of /json/resultCodes
 **
 */
-cson_value * json_page_resultCodes(void){
-    cson_array * list = cson_new_array();
-    cson_object * obj = NULL;
-    cson_string * kRC;
-    cson_string * kSymbol;
-    cson_string * kNumber;
-    cson_string * kDesc;
-    cson_array_reserve( list, 35 );
-    kRC = cson_new_string("resultCode",10);
-    kSymbol = cson_new_string("cSymbol",7);
-    kNumber = cson_new_string("number",6);
-    kDesc = cson_new_string("description",11);
-#define C(K) obj = cson_new_object(); \
-    cson_object_set_s(obj, kRC,json_new_string(json_rc_cstr(FSL_JSON_E_##K))); \
-    cson_object_set_s(obj, kSymbol, json_new_string("FSL_JSON_E_"#K) );        \
-    cson_object_set_s(obj, kNumber, cson_value_new_integer(FSL_JSON_E_##K) );  \
-    cson_object_set_s(obj, kDesc, \
-                      json_new_string(json_err_cstr(FSL_JSON_E_##K))); \
-    cson_array_append( list, cson_object_value(obj) ); obj = NULL;
+static void json_page_resultCodes(Json *pPay){
+  json_open_array(pPay, 0);
+#define C(K) \
+  json_open_object(pPay, 0); \
+  json_add_str(pPay, "resultCode", json_rc_cstr(FSL_JSON_E_##K)); \
+  json_add_str(pPay, "cSymbol", "FSL_JSON_E_"#K); \
+  json_add_int(pPay, "number", FSL_JSON_E_##K); \
+  json_add_str(pPay, "description", json_err_cstr(FSL_JSON_E_##K)); \
+  json_close(pPay)
 
-    C(GENERIC);
-    C(INVALID_REQUEST);
-    C(UNKNOWN_COMMAND);
-    C(UNKNOWN);
-    C(TIMEOUT);
-    C(ASSERT);
-    C(ALLOC);
-    C(NYI);
-    C(PANIC);
-    C(MANIFEST_READ_FAILED);
-    C(FILE_OPEN_FAILED);
+  C(GENERIC);
+  C(INVALID_REQUEST);
+  C(UNKNOWN_COMMAND);
+  C(UNKNOWN);
+  C(TIMEOUT);
+  C(ASSERT);
+  C(ALLOC);
+  C(NYI);
+  C(PANIC);
+  C(MANIFEST_READ_FAILED);
+  C(FILE_OPEN_FAILED);
 
-    C(AUTH);
-    C(MISSING_AUTH);
-    C(DENIED);
-    C(WRONG_MODE);
-    C(LOGIN_FAILED);
-    C(LOGIN_FAILED_NOSEED);
-    C(LOGIN_FAILED_NONAME);
-    C(LOGIN_FAILED_NOPW);
-    C(LOGIN_FAILED_NOTFOUND);
+  C(AUTH);
+  C(MISSING_AUTH);
+  C(DENIED);
+  C(WRONG_MODE);
+  C(LOGIN_FAILED);
+  C(LOGIN_FAILED_NOSEED);
+  C(LOGIN_FAILED_NONAME);
+  C(LOGIN_FAILED_NOPW);
+  C(LOGIN_FAILED_NOTFOUND);
 
-    C(USAGE);
-    C(INVALID_ARGS);
-    C(MISSING_ARGS);
-    C(AMBIGUOUS_UUID);
-    C(UNRESOLVED_UUID);
-    C(RESOURCE_ALREADY_EXISTS);
-    C(RESOURCE_NOT_FOUND);
+  C(USAGE);
+  C(INVALID_ARGS);
+  C(MISSING_ARGS);
+  C(AMBIGUOUS_UUID);
+  C(UNRESOLVED_UUID);
+  C(RESOURCE_ALREADY_EXISTS);
+  C(RESOURCE_NOT_FOUND);
 
-    C(DB);
-    C(STMT_PREP);
-    C(STMT_BIND);
-    C(STMT_EXEC);
-    C(DB_LOCKED);
-    C(DB_NEEDS_REBUILD);
-    C(DB_NOT_FOUND);
-    C(DB_NOT_VALID);
+  C(DB);
+  C(STMT_PREP);
+  C(STMT_BIND);
+  C(STMT_EXEC);
+  C(DB_LOCKED);
+  C(DB_NEEDS_REBUILD);
+  C(DB_NOT_FOUND);
+  C(DB_NOT_VALID);
 #undef C
-    return cson_array_value(list);
+  json_close(pPay);
 }
 
 
 /*
 ** /json/version implementation.
-**
-** Returns the payload object (owned by the caller).
 */
-cson_value * json_page_version(void){
-  cson_value * jval = NULL;
-  cson_object * jobj = NULL;
-  jval = cson_value_new_object();
-  jobj = cson_value_get_object(jval);
-#define FSET(X,K) cson_object_set( jobj, K, cson_value_new_string(X,strlen(X)))
-  FSET(MANIFEST_UUID,"manifestUuid");
-  FSET(MANIFEST_VERSION,"manifestVersion");
-  FSET(MANIFEST_DATE,"manifestDate");
-  FSET(MANIFEST_YEAR,"manifestYear");
-  FSET(RELEASE_VERSION,"releaseVersion");
-  cson_object_set( jobj, "releaseVersionNumber",
-                   cson_value_new_integer(RELEASE_VERSION_NUMBER) );
-  cson_object_set( jobj, "resultCodeParanoiaLevel",
-                   cson_value_new_integer(g.json.errorDetailParanoia) );
-  FSET(FOSSIL_JSON_API_VERSION, "jsonApiVersion" );
-#undef FSET
-  return jval;
-}
-
-
-/*
-** Returns the current user's capabilities string as a String value.
-** Returned value is owned by the caller, and will only be NULL if
-** g.userUid is invalid or an out of memory error. Or, it turns out,
-** in CLI mode (where there is no logged-in user).
-*/
-cson_value * json_cap_value(){
-  if(g.userUid<=0){
-    return NULL;
-  }else{
-    Stmt q = empty_Stmt;
-    cson_value * val = NULL;
-    db_prepare(&q, "SELECT cap FROM user WHERE uid=%d", g.userUid);
-    if( db_step(&q)==SQLITE_ROW ){
-      char const * str = (char const *)sqlite3_column_text(q.pStmt,0);
-      if( str ){
-        val = json_new_string(str);
-      }
-    }
-    db_finalize(&q);
-    return val;
-  }
+static void json_page_version(Json *pPay){
+  json_open_object(pPay, 0);
+  json_add_str(pPay, "manifestUuid", MANIFEST_UUID);
+  json_add_str(pPay, "manifestVersion", MANIFEST_VERSION);
+  json_add_str(pPay, "manifestDate", MANIFEST_DATE);
+  json_add_str(pPay, "manifestYear", MANIFEST_YEAR);
+  json_add_str(pPay, "releaseVersion", RELEASE_VERSION);
+  json_add_int(pPay, "releaseVersionNumber", RELEASE_VERSION_NUMBER);
+  json_add_int(pPay, "resultCodeParanoiaLevel", g.json.errorDetailParanoia);
+  json_add_str(pPay, "jsonApiVersion", FOSSIL_JSON_API_VERSION);
+  json_close(pPay);
 }
 
 /*
@@ -2623,32 +2501,20 @@ cson_value * json_cap_value(){
 ** This is primarily intended for debuggering, but may have
 ** a use in client code. (?)
 */
-cson_value * json_page_cap(void){
-  cson_value * payload = cson_value_new_object();
-  cson_value * sub = cson_value_new_object();
+static void json_page_cap(Json *pPay){
   Stmt q;
-  cson_object * obj = cson_value_get_object(payload);
+  json_open_object(pPay, 0);
   db_prepare(&q, "SELECT login, cap FROM user WHERE uid=%d", g.userUid);
   if( db_step(&q)==SQLITE_ROW ){
     /* reminder: we don't use g.zLogin because it's 0 for the guest
        user and the HTML UI appears to currently allow the name to be
        changed (but doing so would break other code). */
-    char const * str = (char const *)sqlite3_column_text(q.pStmt,0);
-    if( str ){
-      cson_object_set( obj, "name",
-                       cson_value_new_string(str,strlen(str)) );
-    }
-    str = (char const *)sqlite3_column_text(q.pStmt,1);
-    if( str ){
-      cson_object_set( obj, "capabilities",
-                       cson_value_new_string(str,strlen(str)) );
-    }
+    json_add_str(pPay, "name", db_column_text(&q, 0));
+    json_add_str(pPay, "capabilities", db_column_text(&q, 1));
   }
   db_finalize(&q);
-  cson_object_set( obj, "permissionFlags", sub );
-  obj = cson_value_get_object(sub);
-
-#define ADD(X,K) cson_object_set(obj, K, cson_value_new_bool(g.perm.X))
+  json_open_object(pPay, "permissionFlags");
+#define ADD(X,K) json_add_bool(pPay, K, g.perm.X)
   ADD(Setup,"setup");
   ADD(Admin,"admin");
   ADD(Password,"password");
@@ -2682,66 +2548,52 @@ cson_value * json_page_cap(void){
   ADD(Debug,"debug");
   ADD(Chat,"chat");
 #undef ADD
-  return payload;
+  json_close(pPay);
+  json_close(pPay);
 }
 
 /*
 ** Implementation of the /json/stat page/command.
 **
 */
-cson_value * json_page_stat(void){
-  i64 t, fsize;
-  int n, m;
+static void json_page_stat(Json *pPay){
+  i64 fsize;
+  int n;
   int full;
-  enum { BufLen = 1000 };
-  char zBuf[BufLen];
-  cson_value * jv = NULL;
-  cson_object * jo = NULL;
-  cson_value * jv2 = NULL;
-  cson_object * jo2 = NULL;
-  char * zTmp = NULL;
+  char *z;
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
-    return NULL;
+    return;
   }
   full = json_find_option_bool("full",NULL,"f",
               json_find_option_bool("verbose",NULL,"v",0));
-#define SETBUF(O,K) cson_object_set(O, K, \
-                                    cson_value_new_string(zBuf, strlen(zBuf)));
 
-  jv = cson_value_new_object();
-  jo = cson_value_get_object(jv);
-
-  zTmp = db_get("project-name",NULL);
-  cson_object_set(jo, "projectName", json_new_string(zTmp));
-  fossil_free(zTmp);
-  zTmp = db_get("project-description",NULL);
-  cson_object_set(jo, "projectDescription", json_new_string(zTmp));
-  fossil_free(zTmp);
-  zTmp = NULL;
+  json_open_object(pPay, 0);
+  z = db_get("project-name",NULL);
+  json_add_str(pPay, "projectName", z);
+  fossil_free(z);
+  z = db_get("project-description",NULL);
+  json_add_str(pPay, "projectDescription", z);
+  fossil_free(z);
   fsize = file_size(g.zRepositoryName, ExtFILE);
-  cson_object_set(jo, "repositorySize",
-                  cson_value_new_integer((cson_int_t)fsize));
+  json_add_int(pPay, "repositorySize", fsize);
 
   if(full){
     n = db_int(0, "SELECT count(*) FROM blob");
-    m = db_int(0, "SELECT count(*) FROM delta");
-    cson_object_set(jo, "blobCount", cson_value_new_integer((cson_int_t)n));
-    cson_object_set(jo, "deltaCount", cson_value_new_integer((cson_int_t)m));
+    json_add_int(pPay, "blobCount", n);
+    json_add_int(pPay, "deltaCount", db_int(0, "SELECT count(*) FROM delta"));
     if( n>0 ){
+      i64 t;
       int a, b;
       Stmt q;
       db_prepare(&q, "SELECT total(size), avg(size), max(size)"
                  " FROM blob WHERE size>0");
       db_step(&q);
       t = db_column_int64(&q, 0);
-      cson_object_set(jo, "uncompressedArtifactSize",
-                      cson_value_new_integer((cson_int_t)t));
-      cson_object_set(jo, "averageArtifactSize",
-                      cson_value_new_integer((cson_int_t)db_column_int(&q, 1)));
-      cson_object_set(jo, "maxArtifactSize",
-                      cson_value_new_integer((cson_int_t)db_column_int(&q, 2)));
+      json_add_int(pPay, "uncompressedArtifactSize", t);
+      json_add_int(pPay, "averageArtifactSize", db_column_int(&q, 1));
+      json_add_int(pPay, "maxArtifactSize", db_column_int(&q, 2));
       db_finalize(&q);
       if( t/fsize < 5 ){
         b = 10;
@@ -2750,49 +2602,43 @@ cson_value * json_page_stat(void){
         b = 1;
       }
       a = t/fsize;
-      sqlite3_snprintf(BufLen,zBuf, "%d:%d", a, b);
-      SETBUF(jo, "compressionRatio");
+      json_add_strf(pPay, "compressionRatio", "%d:%d", a, b);
     }
-    n = db_int(0, "SELECT count(distinct mid) FROM mlink /*scan*/");
-    cson_object_set(jo, "checkinCount", cson_value_new_integer((cson_int_t)n));
-    n = db_int(0, "SELECT count(*) FROM filename /*scan*/");
-    cson_object_set(jo, "fileCount", cson_value_new_integer((cson_int_t)n));
-    n = db_int(0, "SELECT count(*) FROM tag  /*scan*/"
-               " WHERE +tagname GLOB 'wiki-*'");
-    cson_object_set(jo, "wikiPageCount", cson_value_new_integer((cson_int_t)n));
-    n = db_int(0, "SELECT count(*) FROM tag  /*scan*/"
-               " WHERE +tagname GLOB 'tkt-*'");
-    cson_object_set(jo, "ticketCount", cson_value_new_integer((cson_int_t)n));
+    json_add_int(pPay, "checkinCount",
+       db_int(0, "SELECT count(distinct mid) FROM mlink /*scan*/"));
+    json_add_int(pPay, "fileCount",
+       db_int(0, "SELECT count(*) FROM filename /*scan*/"));
+    json_add_int(pPay, "wikiPageCount",
+       db_int(0, "SELECT count(*) FROM tag  /*scan*/"
+                 " WHERE +tagname GLOB 'wiki-*'"));
+    json_add_int(pPay, "ticketCount",
+       db_int(0, "SELECT count(*) FROM tag  /*scan*/"
+                 " WHERE +tagname GLOB 'tkt-*'"));
   }/*full*/
   n = db_int(0, "SELECT julianday('now') - (SELECT min(mtime) FROM event)"
                 " + 0.99");
-  cson_object_set(jo, "ageDays", cson_value_new_integer((cson_int_t)n));
-  cson_object_set(jo, "ageYears", cson_value_new_double(n/365.2425));
-  sqlite3_snprintf(BufLen, zBuf, db_get("project-code",""));
-  SETBUF(jo, "projectCode");
-  cson_object_set(jo, "compiler",
-                  cson_value_new_string(COMPILER_NAME, strlen(COMPILER_NAME)));
+  json_add_int(pPay, "ageDays", n);
+  json_add_double(pPay, "ageYears", n/365.2425);
+  z = db_get("project-code","");
+  json_add_str(pPay, "projectCode", z);
+  fossil_free(z);
+  json_add_str(pPay, "compiler", COMPILER_NAME);
 
-  jv2 = cson_value_new_object();
-  jo2 = cson_value_get_object(jv2);
-  cson_object_set(jo, "sqlite", jv2);
-  sqlite3_snprintf(BufLen, zBuf, "%.19s [%.10s] (%s)", sqlite3_sourceid(),
-                   &sqlite3_sourceid()[20], sqlite3_libversion());
-  SETBUF(jo2, "version");
-  cson_object_set(jo2, "pageCount", cson_value_new_integer(
-                  (cson_int_t)db_int(0, "PRAGMA repository.page_count")));
-  cson_object_set(jo2, "pageSize", cson_value_new_integer(
-                  (cson_int_t)db_int(0, "PRAGMA repository.page_size")));
-  cson_object_set(jo2, "freeList", cson_value_new_integer(
-                  (cson_int_t)db_int(0, "PRAGMA repository.freelist_count")));
-  sqlite3_snprintf(BufLen, zBuf, "%s", db_text(0,"PRAGMA repository.encoding"));
-  SETBUF(jo2, "encoding");
-  sqlite3_snprintf(BufLen, zBuf, "%s",
-                   db_text(0, "PRAGMA repository.journal_mode"));
-  cson_object_set(jo2, "journalMode", *zBuf ?
-                 cson_value_new_string(zBuf, strlen(zBuf)) : cson_value_null());
-  return jv;
-#undef SETBUF
+  json_open_object(pPay, "sqlite");
+  json_add_strf(pPay, "version", "%.19s [%.10s] (%s)", sqlite3_sourceid(),
+                &sqlite3_sourceid()[20], sqlite3_libversion());
+  json_add_int(pPay, "pageCount", db_int(0, "PRAGMA repository.page_count"));
+  json_add_int(pPay, "pageSize", db_int(0, "PRAGMA repository.page_size"));
+  json_add_int(pPay, "freeList",
+               db_int(0, "PRAGMA repository.freelist_count"));
+  z = db_text(0, "PRAGMA repository.encoding");
+  json_add_str(pPay, "encoding", z);
+  fossil_free(z);
+  z = db_text(0, "PRAGMA repository.journal_mode");
+  json_add_str_or_null(pPay, "journalMode", z && z[0] ? z : 0);
+  fossil_free(z);
+  json_close(pPay);
+  json_close(pPay);
 }
 
 
@@ -2850,7 +2696,52 @@ void json_dispatch_missing_args_err( JsonPageDef const * pCommands,
   blob_reset(&cmdNames);
 }
 
-cson_value * json_page_dispatch_helper(JsonPageDef const * pages){
+/*
+** TEMPORARY, until all pages write to a Json: add the value v from cson,
+** and free it.
+**
+** A control character can only be in a string there, where it must have
+** an escape. cson does not see to that.
+*/
+static void json_add_cson(Json *p, const char *zKey, cson_value *v){
+  cson_output_opt opt = cson_output_opt_empty;
+  Blob raw = empty_blob;
+  Blob json = empty_blob;
+  const char *z;
+  int i, n;
+  if( v==0 ) return;
+  cson_output(v, cson_data_dest_Blob, &raw, &opt);
+  z = blob_buffer(&raw);
+  n = blob_size(&raw);
+  for(i=0; i<n; i++){
+    if( (unsigned char)z[i]<0x20 ){
+      blob_appendf(&json, "\\u%04x", z[i]);
+    }else{
+      blob_append_char(&json, z[i]);
+    }
+  }
+  json_add_raw(p, zKey, blob_str(&json));
+  blob_reset(&raw);
+  blob_reset(&json);
+  cson_value_free(v);
+}
+
+/*
+** Runs the page pDef, which writes its payload to pPay.
+*/
+static void json_run_page(const JsonPageDef *pDef, Json *pPay){
+  if( pDef->func ){
+    pDef->func(pPay);
+  }else{
+    json_add_cson(pPay, 0, pDef->xCson());
+  }
+}
+
+/*
+** Runs the page in the list "pages" with the name that is next in the
+** command path.
+*/
+void json_page_dispatch_helper(JsonPageDef const * pages, Json *pPay){
   JsonPageDef const * def;
   char const * cmd = json_command_arg(1+g.json.dispatchDepth);
   assert( NULL != pages );
@@ -2858,28 +2749,25 @@ cson_value * json_page_dispatch_helper(JsonPageDef const * pages){
     json_dispatch_missing_args_err(pages,
                                    "No subcommand specified. "
                                    "Try one of: ");
-    return NULL;
+    return;
   }
   def = json_handler_for_name( cmd, pages );
   if(!def){
     json_set_err(FSL_JSON_E_UNKNOWN_COMMAND,
                  "Unknown subcommand: %s", cmd);
-    return NULL;
+    return;
   }
-  else{
-    ++g.json.dispatchDepth;
-    return (*def->func)();
-  }
+  ++g.json.dispatchDepth;
+  json_run_page(def, pPay);
 }
 
 
 /*
 ** Impl of /json/rebuild. Requires admin privileges.
 */
-static cson_value * json_page_rebuild(void){
+static void json_page_rebuild(Json *pPay){
   if( !g.perm.Admin ){
     json_set_err(FSL_JSON_E_DENIED,"Requires 'a' privileges.");
-    return NULL;
   }else{
   /* Reminder: the db_xxx() ops "should" fail via the fossil core
      error handlers, which will cause a JSON error and exit(). i.e. we
@@ -2895,50 +2783,20 @@ static cson_value * json_page_rebuild(void){
     db_begin_transaction();
     rebuild_db(0, 0, 0);
     db_end_transaction(0);
-    return NULL;
   }
 }
 
 /*
 ** Impl of /json/g. Requires admin/setup rights.
 */
-static cson_value * json_page_g(void){
+static void json_page_g(Json *pPay){
   if(!g.perm.Admin || !g.perm.Setup){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'a' or 's' privileges.");
-    return NULL;
+    return;
   }
-  return json_g_to_json();
+  json_add_g(pPay, 0);
 }
-
-/* Impl in json_login.c. */
-cson_value * json_page_anon_password(void);
-/* Impl in json_artifact.c. */
-cson_value * json_page_artifact(void);
-/* Impl in json_branch.c. */
-cson_value * json_page_branch(void);
-/* Impl in json_diff.c. */
-cson_value * json_page_diff(void);
-/* Impl in json_dir.c. */
-cson_value * json_page_dir(void);
-/* Impl in json_login.c. */
-cson_value * json_page_login(void);
-/* Impl in json_login.c. */
-cson_value * json_page_logout(void);
-/* Impl in json_query.c. */
-cson_value * json_page_query(void);
-/* Impl in json_report.c. */
-cson_value * json_page_report(void);
-/* Impl in json_tag.c. */
-cson_value * json_page_tag(void);
-/* Impl in json_user.c. */
-cson_value * json_page_user(void);
-/* Impl in json_config.c. */
-cson_value * json_page_config(void);
-/* Impl in json_finfo.c. */
-cson_value * json_page_finfo(void);
-/* Impl in json_status.c. */
-cson_value * json_page_status(void);
 
 /*
 ** Mapping of names to JSON pages/commands.  Each name is a subpath of
@@ -2948,24 +2806,24 @@ static const JsonPageDef JsonPageDefs[] = {
 /* please keep alphabetically sorted (case-insensitive)
    for maintenance reasons. */
 {"anonymousPassword", json_page_anon_password, 0},
-{"artifact", json_page_artifact, 0},
+{"artifact", 0, 0, json_page_artifact},
 {"branch", json_page_branch,0},
 {"cap", json_page_cap, 0},
 {"config", json_page_config, 0 },
-{"diff", json_page_diff, 0},
-{"dir", json_page_dir, 0},
-{"finfo", json_page_finfo, 0},
+{"diff", 0, 0, json_page_diff},
+{"dir", 0, 0, json_page_dir},
+{"finfo", 0, 0, json_page_finfo},
 {"g", json_page_g, 0},
 {"HAI",json_page_version,0},
 {"login",json_page_login,0},
 {"logout",json_page_logout,0},
-{"query",json_page_query,0},
+{"query", 0, 0, json_page_query},
 {"rebuild",json_page_rebuild,0},
 {"report", json_page_report, 0},
 {"resultCodes", json_page_resultCodes,0},
 {"settings",json_page_settings,0},
 {"stat",json_page_stat,0},
-{"status", json_page_status, 0},
+{"status", 0, 0, json_page_status},
 {"tag", json_page_tag,0},
 /*{"ticket", json_page_nyi,0},*/
 {"timeline", json_page_timeline,0},
@@ -2987,8 +2845,10 @@ static const JsonPageDef JsonPageDefs[] = {
 */
 static int json_dispatch_root_command( char const * zCommand ){
   int rc = 0;
-  cson_value * payload = NULL;
+  Json payload;
+  Json response;
   JsonPageDef const * pageDef = NULL;
+  json_init(&payload);
   pageDef = json_handler_for_name(zCommand,&JsonPageDefs[0]);
   if( ! pageDef ){
     rc = FSL_JSON_E_UNKNOWN_COMMAND;
@@ -3004,11 +2864,10 @@ static int json_dispatch_root_command( char const * zCommand ){
   else{
     rc = 0;
     g.json.dispatchDepth = 1;
-    payload = (*pageDef->func)();
+    json_run_page(pageDef, &payload);
   }
-  payload = json_create_response(rc, NULL, payload);
-  json_send_response(payload);
-  cson_value_free(payload);
+  json_create_response(&response, rc, NULL, &payload);
+  json_send_response(&response);
   return rc;
 }
 
@@ -3023,8 +2882,8 @@ static int json_dispatch_root_command( char const * zCommand ){
 */
 void json_page_top(void){
   char const * zCommand;
-  assert(g.json.gc.a && "json_bootstrap_early() was not called!");
-  assert(g.json.cmd.a && "json_bootstrap_late() was not called!");
+  assert(g.json.isInit && "json_bootstrap_early() was not called!");
+  assert(g.json.azCmd && "json_bootstrap_late() was not called!");
   zCommand = json_command_arg(1);
   if(!zCommand || !*zCommand){
     json_dispatch_missing_args_err( JsonPageDefs,
@@ -3097,7 +2956,7 @@ void json_cmd_top(void){
     ;
   json_bootstrap_early();
   json_bootstrap_late();
-  if( 2 > cson_array_length_get(g.json.cmd.a) ){
+  if( g.json.nCmd<2 ){
     goto usage;
   }
 #if 0
@@ -3119,13 +2978,12 @@ void json_cmd_top(void){
   return;
   usage:
   {
-    cson_value * payload;
+    Json response;
     json_dispatch_missing_args_err( JsonPageDefs,
                                     "No subcommand specified."
                                     " Try one of: ");
-    payload = json_create_response(0, NULL, NULL);
-    json_send_response(payload);
-    cson_value_free(payload);
+    json_create_response(&response, 0, NULL, NULL);
+    json_send_response(&response);
     fossil_exit(1);
   }
 }
