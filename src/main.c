@@ -180,6 +180,7 @@ struct Global {
   int fSqlPrint;          /* True if --sqlprint flag is present */
   int fCgiTrace;          /* True if --cgitrace is enabled */
   int fQuiet;             /* True if -quiet flag is present */
+  int fNoPrompt;          /* Never prompt.  --no-prompt or FOSSIL_NO_PROMPT */
   int fJail;              /* True if running with a chroot jail */
   int fHttpTrace;         /* Trace outbound HTTP requests */
   int fAnyTrace;          /* Any kind of tracing */
@@ -849,6 +850,13 @@ int fossil_main(int argc, char **argv){
     g.isHTTP = 0;
     g.rcvid = 0;
     g.fQuiet = find_option("quiet", "q", 0)!=0;
+    if( find_option("no-prompt", 0, 0)!=0 ){
+      g.fNoPrompt = 1;
+      fossil_setenv("FOSSIL_NO_PROMPT", "1");  /* For "fossil all", etc. */
+    }else{
+      const char *zNoPrompt = fossil_getenv("FOSSIL_NO_PROMPT");
+      g.fNoPrompt = zNoPrompt && zNoPrompt[0] && !is_false(zNoPrompt);
+    }
     g.fSqlTrace = find_option("sqltrace", 0, 0)!=0;
     g.fSqlStats = find_option("sqlstats", 0, 0)!=0;
     g.fSystemTrace = find_option("systemtrace", 0, 0)!=0;

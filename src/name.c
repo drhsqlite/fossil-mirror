@@ -421,18 +421,21 @@ static int is_trailing_punct(char c){
   return c=='.' || c=='_' || c==')' || c=='>' || c=='!' || c=='?' || c==',';
 }
 
-
 /*
-** Convert a symbolic name into a RID.  Acceptable forms:
+** TOPIC: names
+**
+** Fossil supports the following conventions for refering to blob RIDs
+** by symbolic names:
 **
 **   *  artifact hash (optionally enclosed in [...])
 **   *  4-character or larger prefix of an artifact
 **   *  Symbolic Name
-**   *  "tag:" + symbolic name
+**   *  "tag:" + symbolic name (disambiguator for tags which have only
+**      hex digits)
 **   *  Date or date-time
-**   *  "date:" + Date or date-time
+**   *  "date:" + Date or date-time (disambiguator as for "tag:")
 **   *  symbolic-name ":" date-time
-**   *  "tip"
+**   *  "tip" (the latest check-in, regardless of its branch)
 **
 ** The following additional forms are available in local checkouts:
 **
@@ -448,8 +451,14 @@ static int is_trailing_punct(char c){
 **
 ** In those forms, BR may be any symbolic form but is assumed to be a
 ** check-in. Thus root:2021-02-01 would resolve to a check-in, possibly
-** in a branch and possibly in the trunk, but never a wiki edit or
-** forum post.
+** in a branch and possibly in the trunk, but never, e.g., a wiki edit
+** or forum post.
+*/
+
+
+/*
+** Convert a symbolic name into a RID.  Acceptable forms are documented
+** in the help topic "names".
 **
 ** Return the RID of the matching artifact.  Or return 0 if the name does not
 ** match any known object.  Or return -1 if the name is ambiguous.

@@ -85,6 +85,12 @@ local time.
 `--nocgi`: Prevent fossil from acting as a CGI by default even if the
 `GATEWAY_INTERFACE` environment variable is set.
 
+`--no-prompt`: (Sets `g.fNoPrompt`.) Never ask questions, request
+passwords, or start a text editor.  A command that cannot proceed
+without an answer fails, except that some commands, such as `commit`
+and `clean`, document an answer which they assume instead.  See also
+`FOSSIL_NO_PROMPT`.
+
 `--no-th-hook`: (Sets `g.fNoThHook`.) Override the `th1-hooks` setting
 and prevent any TH1 hooks from being executed.
 
@@ -150,6 +156,11 @@ on the contents and status of wiki pages.
 `FOSSIL_HOME`: Location of [configuration database][configdb].
 See the [configuration database location][configloc] description
 for additional information.
+
+`FOSSIL_NO_PROMPT`: If set to a value other than "0", "off", "no", or
+"false", act as if the `--no-prompt` option were used on every command.
+This is intended for scripts, automated agents, and other places where
+nobody is available to respond.
 
 `FOSSIL_REPOLIST_TITLE`: The page title of the "Repository List" page
 loaded by the `fossil all ui` or `fossil ui /` commands. Only used if

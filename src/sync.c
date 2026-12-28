@@ -146,6 +146,22 @@ static int client_sync_all_urls(
 
 
 /*
+** Determine whether autosync() for the given subsystem would pull from and
+** push to a remote repository, without doing so.
+*/
+void autosync_mode(const char *zSubsys, int *pbPull, int *pbPush){
+  char *zAutosync = db_get_for_subsystem("autosync", zSubsys);
+  int bOn = !g.fNoSync
+         && db_get("last-sync-url",0)!=0
+         && (zAutosync==0 || !is_false(zAutosync));
+  *pbPull = bOn;
+  *pbPush = bOn
+         && !db_get_boolean("dont-push",0)
+         && (zAutosync==0 || sqlite3_strglob("*pull*", zAutosync)!=0);
+  fossil_free(zAutosync);
+}
+
+/*
 ** If the repository is configured for autosyncing, then do an
 ** autosync.  Bits of the "flags" parameter determine details of behavior:
 **

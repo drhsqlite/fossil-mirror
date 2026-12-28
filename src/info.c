@@ -170,6 +170,95 @@ static void showParentProject(void){
 }
 
 /*
+** Append a member to the JSON object under construction in pOut, unless
+** zValue is NULL.
+*/
+static void info_json_member(Blob *pOut, const char *zKey, const char *zValue){
+  int n = blob_size(pOut);
+  if( zValue==0 ) return;
+  if( n>0 && blob_buffer(pOut)[n-1]!='{' ) blob_append(pOut, ",\n", 2);
+  blob_appendf(pOut, "%!j:%!j", zKey, zValue);
+}
+
+/*
+** Append to pOut the members of a JSON object which describe the current
+** check-out, for use by "fossil status --json".  vid is the RID of the
+** current check-out, or 0 if there is none.
+*/
+void status_json_header(Blob *pOut, int vid){
+  int bPull, bPush;
+  info_json_member(pOut, "repository", db_repository_filename());
+  info_json_member(pOut, "localRoot", g.zLocalRoot);
+  info_json_member(pOut, "configDb", g.zConfigDbName);
+  if( vid ){
+    blob_append(pOut, ",\n\"checkout\":", -1);
+    timeline_entry_json(pOut, vid, 0);
+  }
+  autosync_mode("commit", &bPull, &bPush);
+  blob_appendf(pOut, ",\n\"autosync\":{\"pull\":%s,\"push\":%s}",
+               bPull ? "true" : "false", bPush ? "true" : "false");
+  blob_appendf(pOut, ",\n\"forked\":%s",
+               vid && leaf_ambiguity(vid) ? "true" : "false");
+}
+
+/*
+** Implementation of "fossil info --json" for when the argument is omitted
+** or is the name of a repository.
+*/
+static void info_json(int bVerbose){
+  Blob out;
+  Stmt q;
+  int vid = g.localOpen ? db_lget_int("checkout", 0) : 0;
+
+  blob_init(&out, 0, 0);
+  blob_append_char(&out, '{');
+  if( g.repositoryOpen ){
+    info_json_member(&out, "projectName", db_get("project-name", "<unnamed>"));
+    info_json_member(&out, "projectCode", db_get("project-code", ""));
+    info_json_member(&out, "parentProjectName",
+                     db_get("parent-project-name", 0));
+    info_json_member(&out, "parentProjectCode",
+                     db_get("parent-project-code", 0));
+    info_json_member(&out, "repository", g.zRepositoryName);
+  }
+  if( g.localOpen ) info_json_member(&out, "localRoot", g.zLocalRoot);
+  info_json_member(&out, "configDb", g.zConfigDbName);
+  if( vid ){
+    blob_append(&out, ",\n\"checkout\":", -1);
+    timeline_entry_json(&out, vid, 0);
+  }
+  if( g.repositoryOpen ){
+    blob_appendf(&out, ",\n\"checkins\":%d",
+       db_int(-1, "SELECT count(*) FROM event WHERE type='ci' /*scan*/"));
+  }
+  if( bVerbose && g.repositoryOpen ){
+    int n = 0;
+    blob_append(&out, ",\n\"checkouts\":[", -1);
+    db_prepare(&q, "SELECT substr(name,7) FROM config"
+                   " WHERE name GLOB 'ckout:*' ORDER BY mtime DESC");
+    while( db_step(&q)==SQLITE_ROW ){
+      const char *zCkout = db_column_text(&q, 0);
+      if( !vfile_top_of_checkout(zCkout) ) continue;
+      blob_appendf(&out, "%s%!j", n++ ? "," : "", zCkout);
+    }
+    db_finalize(&q);
+    n = 0;
+    blob_append(&out, "],\n\"accessUrls\":[", -1);
+    db_prepare(&q, "SELECT substr(name,9) FROM config"
+                   " WHERE name GLOB 'baseurl:*' ORDER BY mtime DESC");
+    while( db_step(&q)==SQLITE_ROW ){
+      blob_appendf(&out, "%s%!j", n++ ? "," : "", db_column_text(&q, 0));
+    }
+    db_finalize(&q);
+    blob_append_char(&out, ']');
+  }
+  info_json_member(&out, "fossilVersion", RELEASE_VERSION);
+  info_json_member(&out, "fossilCheckin", MANIFEST_UUID);
+  fossil_print("%b}\n", &out);
+  blob_reset(&out);
+}
+
+/*
 ** COMMAND: info
 **
 ** Usage: %fossil info ?VERSION | REPOSITORY_FILENAME? ?OPTIONS?
@@ -189,6 +278,8 @@ static void showParentProject(void){
 ** file in a check-out.
 **
 ** Options:
+**    --json                     Output a JSON object.  If the argument is a
+**                               check-in, --verbose adds the changed files.
 **    -R|--repository REPO       Extract info from repository REPO
 **    -v|--verbose               Show extra information about repositories
 **
@@ -196,6 +287,7 @@ static void showParentProject(void){
 */
 void info_cmd(void){
   i64 fsize;
+  const int bJson = find_option("json",0,0)!=0;
   int verboseFlag = find_option("verbose","v",0)!=0;
   if( !verboseFlag ){
     verboseFlag = find_option("detail","l",0)!=0; /* deprecated */
@@ -209,6 +301,10 @@ void info_cmd(void){
     db_open_config(0, 0);
     db_open_repository(g.argv[2]);
     db_record_repository_filename(g.argv[2]);
+    if( bJson ){
+      info_json(1);
+      return;
+    }
     fossil_print("project-name: %s\n", db_get("project-name", "<unnamed>"));
     fossil_print("project-code: %s\n", db_get("project-code", "<none>"));
     showParentProject();
@@ -217,7 +313,14 @@ void info_cmd(void){
   }
   db_find_and_open_repository(OPEN_OK_NOT_FOUND,0);
   verify_all_options();
-  if( g.argc==2 ){
+  if( g.argc==2 && bJson ){
+    if( g.repositoryOpen ){
+      db_record_repository_filename(0);
+    }else{
+      db_open_config(0,1);
+    }
+    info_json(verboseFlag);
+  }else if( g.argc==2 ){
     int vid;
     if( g.repositoryOpen ){
       db_record_repository_filename(0);
@@ -265,7 +368,15 @@ void info_cmd(void){
     if( rid==0 ){
       fossil_fatal("no such object: %s", g.argv[2]);
     }
-    show_common_info(rid, "hash:", 1, 1);
+    if( bJson ){
+      Blob out;
+      blob_init(&out, 0, 0);
+      timeline_entry_json(&out, rid, verboseFlag);
+      fossil_print("%b\n", &out);
+      blob_reset(&out);
+    }else{
+      show_common_info(rid, "hash:", 1, 1);
+    }
   }else{
     fossil_fatal("Could not find or open a Fossil repository");
   }

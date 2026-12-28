@@ -194,6 +194,10 @@ int fossil_security_level(void){
 */
 static void prompt_for_passphrase(const char *zPrompt, Blob *pPassphrase){
   char *z;
+  if( g.fNoPrompt ){
+    fossil_fatal("cannot ask because of --no-prompt or FOSSIL_NO_PROMPT: %s",
+                 zPrompt);
+  }
 #if 0
   */
   ** If the FOSSIL_PWREADER environment variable is set, then it will
@@ -275,7 +279,7 @@ void prompt_for_password(
 int save_password_prompt(const char *passwd){
   Blob x;
   char c;
-  if( fossil_security_level()>=1 ) return 0;
+  if( fossil_security_level()>=1 || g.fNoPrompt ) return 0;
   prompt_user("remember password (Y/n)? ", &x);
   c = blob_str(&x)[0];
   blob_reset(&x);
@@ -297,11 +301,27 @@ char *prompt_for_user_password(const char *zUser){
 }
 
 /*
+** Return true if it is possible to ask the user for a password or similar.
+** That requires that standard input is a terminal and that prompts have not
+** been disabled by --no-prompt.
+*/
+int user_can_prompt(void){
+  return !g.fNoPrompt && fossil_isatty(fossil_fileno(stdin));
+}
+
+/*
 ** Prompt the user to enter a single line of text.
+**
+** Raise a fatal error if --no-prompt is used.  Commands that have a safe
+** answer for that case must check g.fNoPrompt before calling this routine.
 */
 void prompt_user(const char *zPrompt, Blob *pIn){
   char *z;
   char zLine[1000];
+  if( g.fNoPrompt ){
+    fossil_fatal("cannot ask because of --no-prompt or FOSSIL_NO_PROMPT: %s",
+                 zPrompt);
+  }
   blob_init(pIn, 0, 0);
   fossil_force_newline();
   fossil_print("%s", zPrompt);

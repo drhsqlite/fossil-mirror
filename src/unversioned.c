@@ -387,6 +387,10 @@ void unversioned_cmd(void){
     char *zCmd;             /* Command to run the text editor */
     Blob content;           /* Content of the unversioned file */
 
+    if( g.fNoPrompt ){
+      fossil_fatal("cannot start a text editor because of --no-prompt or"
+                   " FOSSIL_NO_PROMPT");
+    }
     zEditor = fossil_text_editor();
     if( zEditor==0 ){
       fossil_fatal("no text editor - set the VISUAL env variable");

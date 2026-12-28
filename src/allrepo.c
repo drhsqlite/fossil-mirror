@@ -226,7 +226,6 @@ void all_cmd(void){
     collect_argument(&extra, "force","f");
     collect_argument_value(&extra, "ignore", 0);
     collect_argument_value(&extra, "keep", 0);
-    collect_argument(&extra, "no-prompt",0);
     collect_argument(&extra, "temp",0);
     collect_argument(&extra, "verbose","v");
     collect_argument(&extra, "whatif",0);
