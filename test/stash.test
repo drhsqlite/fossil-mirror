@@ -177,11 +177,10 @@ stash-test 2 pop {
   ADDED  f0
 } -changes {
   ADDED      f0
-  MISSING    f1
+  DELETED    f1
   EDITED     f2
   RENAMED    f3  ->  f3n
 } -addremove {
-  DELETED  f1
 } -exists {f0 f2 f3n} -notexists {f1 f3}
 
 # Confirm there is no longer a stash saved
