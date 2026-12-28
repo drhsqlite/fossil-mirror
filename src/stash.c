@@ -345,6 +345,13 @@ static void stash_apply(int stashid, int nConflict){
     }else if( isRemoved ){
       fossil_print("DELETE %s\n", zOrig);
       file_delete(zOPath);
+      /* Schedule the file for removal, as "fossil rm" does.  Otherwise it
+      ** would be reported as MISSING and could not be committed. */
+      db_multi_exec(
+        "UPDATE vfile SET deleted=1 WHERE pathname=%Q %s AND vid=%d;"
+        "DELETE FROM vfile WHERE rid=0 AND deleted AND vid=%d",
+        zOrig, filename_collation(), vid, vid
+      );
     }else if( file_unsafe_in_tree_path(zNPath) ){
       /* Ignore the unsafe path */
     }else{
