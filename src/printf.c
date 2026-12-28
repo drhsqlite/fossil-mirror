@@ -480,7 +480,7 @@ int vxprintf(
           else if( flag_long )  v = va_arg(ap,long int);
           else                  v = va_arg(ap,int);
           if( v<0 ){
-            longvalue = -v;
+            longvalue = 0 - (u64)v;  /* -v overflows for the smallest i64 */
             prefix = '-';
           }else{
             longvalue = v;

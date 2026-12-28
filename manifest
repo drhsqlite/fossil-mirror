@@ -1,5 +1,5 @@
-C Fix\sartifact_to_json()\sin\s"fossil\ssql",\sbroken\sby\s[7aca1fb318].\sThe\scommand\smakes\severy\snew\sdatabase\sconnection\sthe\sone\sto\sthe\srepository,\sand\sthat\sincluded\sthe\sprivate\sconnection\sof\sthe\sJSON\sfunctions.\sThe\stest\smanifest-json-all-valid\sfound\sthis.
-D 2026-12-28T23:41:24.567
+C Avoid\sa\ssigned\soverflow\swhen\sprinting\sthe\ssmallest\s64-bit\sinteger,\swhich\sUBSan\sreported\sfor\sa\sreply\sof\s/json/query.\sThe\soutput\sis\sthe\ssame.
+D 2026-12-28T23:41:25.764
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -524,7 +524,7 @@ F src/pikchrshow.c 2d7c947dd9e4b4548c1e6077fcaa617104cb503712f53e65922241ea166d3
 F src/pivot.c 8d2906da54cb28697fa6516082e1ede033fe1400cfc3f2a153f7642e0ad86e9f
 F src/popen.c 1b97d68d5aa43c0d88af6c9324b32efc011920038a382f39097d6f204b2f3a4d
 F src/pqueue.c 4bc9471b252a8624435660be144d0031c40d8c10cb023321ab9234cda156eb02
-F src/printf.c 98064a2101eca5bd9fba73f4d98fc0af2b2fe7823b8ede91adafb5a766f29de9
+F src/printf.c 286ce897528806b41b65354300890d84158e39a0571134785ab8b4a8c3180b9b
 F src/publish.c 7f1acaaab4648bbcff7b6fac9a05f3bd6e723fe4a109ac5277cf1eb616ac9c68
 F src/purge.c fb06c41b1a7abfac95950c39258a9aa83390162163190bf11707b4fc182d4185
 F src/rebuild.c 3b2917f437b8d25a11b707223fe95f7edb20c37999666ec0d72e1fa2775f5290
@@ -1049,8 +1049,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c5d2e1c6e86dfecb9f69c834cb810c44da8dcf7470ded2ff7281dda0f25c7756
-R cea0aff59008bcd13709985c535ca751
+P aec0353bed759779d3ae743bda1d1d45e1d098080898f3bde798366ac98a4585
+R 88ffc04242524152afc812d817b27f4f
 U wyoung
-Z 5cf9a72d6deba1da6388e611dcd0c770
+Z 0c048dabb58509f787720071ea5ea85b
 # Remove this line to create a well-formed Fossil manifest.
