@@ -484,7 +484,7 @@ static void stash_diff(
         if( !bWebpage ) fossil_print("CHANGED %s\n", zNew);
         diff_print_index(zNew, pCfg, 0);
         diff_print_filenames(zOrig, zNew, pCfg, 0);
-        printf(DIFF_CANNOT_COMPUTE_SYMLINK);
+        diff_errmsg(0, DIFF_CANNOT_COMPUTE_SYMLINK, pCfg->diffFlags);
       }else{
         int isChanged = 0;
         content_get(rid, &a);

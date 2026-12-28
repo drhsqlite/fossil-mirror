@@ -2521,6 +2521,9 @@ int verify_comment(Blob *pComment, int mFlags){
 **    -M|--message-file FILE     Read the check-in comment from FILE
 **    -n|--dry-run               Do not actually create a new check-in. Just
 **                               show what would have happened. For debugging.
+**                               Problems that normally require confirmation
+**                               are reported and then ignored, unless
+**                               --no-prompt is also used.
 **    -v|--verbose               Show a diff in the commit message prompt
 **    --no-prompt                This option disables prompting the user for
 **                               input and assumes an answer of 'No' for every
@@ -2722,9 +2725,13 @@ void commit_cmd(void){
       "         '%s' over to branch '%s'.",
       rid_to_uuid(vid), zCurBranch, zNewBranch
    );
-    prompt_user("Commit anyway? (y/N) ", &ans);
-    cReply = blob_str(&ans)[0];
-    blob_reset(&ans);
+    if( dryRunFlag ){
+      cReply = 'y';
+    }else{
+      prompt_user("Commit anyway? (y/N) ", &ans);
+      cReply = blob_str(&ans)[0];
+      blob_reset(&ans);
+    }
     if( cReply!='y' && cReply!='Y' ){
       fossil_fatal("Abandoning commit because branch has changed");
     }
@@ -2811,6 +2818,9 @@ void commit_cmd(void){
     if( bIgnoreSkew!=0 ){
       cReply = 'y';
       fossil_warning("Clock skew ignored due to --ignore-clock-skew.");
+    }else if( dryRunFlag && !noPrompt ){
+      cReply = 'y';
+      fossil_warning("Clock skew ignored due to --dry-run.");
     }else if( !noPrompt ){
       prompt_user("continue in spite of time skew (y/N)? ", &ans);
       cReply = blob_str(&ans)[0];
@@ -2835,7 +2845,9 @@ void commit_cmd(void){
   ** should be committed.
   */
   if( select_commit_files() ){
-    if( !noPrompt ){
+    if( dryRunFlag && !noPrompt ){
+      cReply = 'y';
+    }else if( !noPrompt ){
       prompt_user("continue (y/N)? ", &ans);
       cReply = blob_str(&ans)[0];
       blob_reset(&ans);
@@ -2961,9 +2973,13 @@ void commit_cmd(void){
     ){
       fossil_warning("parent check-in [%.10s] branch changed from '%s' to '%s'",
                      rid_to_uuid(vid), zCurBranch, zNewBranch);
-      prompt_user("continue (y/N)? ", &ans);
-      cReply = blob_str(&ans)[0];
-      blob_reset(&ans);
+      if( dryRunFlag ){
+        cReply = 'y';
+      }else{
+        prompt_user("continue (y/N)? ", &ans);
+        cReply = blob_str(&ans)[0];
+        blob_reset(&ans);
+      }
       if( cReply!='y' && cReply!='Y' ){
         fossil_fatal("Abandoning commit because branch has changed");
       }
@@ -3135,7 +3151,20 @@ void commit_cmd(void){
     blob_zero(&content);
     blob_read_from_file(&content, zFullname, RepoFILE);
     /* Do not emit any warnings when they are disabled. */
-    if( !noWarningFlag ){
+    if( !noWarningFlag && dryRunFlag && !noPrompt ){
+      /* Report the problem but neither prompt nor modify the file */
+      Blob reason;
+      blob_init(&reason, 0, 0);
+      commit_warning(&content, crlfOk, binOk, encodingOk, sizeOk, 2,
+                     zFullname, &reason);
+      if( blob_size(&reason)>0 ){
+        Blob fname; /* Relative pathname of the file */
+        file_relative_name(zFullname, &fname, 0);
+        fossil_warning("WARNING: %b: %b", &fname, &reason);
+        blob_reset(&fname);
+      }
+      blob_reset(&reason);
+    }else if( !noWarningFlag ){
       abortCommit |= commit_warning(&content, crlfOk, binOk,
                                     encodingOk, sizeOk, noPrompt,
                                     zFullname, 0);
@@ -3225,7 +3254,10 @@ void commit_cmd(void){
     }
   }
   if( !noSign && !g.markPrivate && clearsign(&manifest, &manifest) ){
-    if( !noPrompt ){
+    if( dryRunFlag && !noPrompt ){
+      cReply = 'y';
+      fossil_warning("WARNING: unable to sign manifest");
+    }else if( !noPrompt ){
       prompt_user("unable to sign manifest.  continue (y/N)? ", &ans);
       cReply = blob_str(&ans)[0];
       blob_reset(&ans);

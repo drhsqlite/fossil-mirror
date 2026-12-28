@@ -3112,10 +3112,19 @@ int diff_width(DiffConfig *pCfg){
 }
 
 /*
-** Append the error message to pOut.
+** Append the error message to pOut, or write it to stdout if pOut is NULL.
+**
+** For DIFF_JSON, the message becomes a string that takes the place of the
+** usual "diff" array, and the object begun by diff_print_filenames() is
+** closed.
 */
 void diff_errmsg(Blob *pOut, const char *msg, int diffFlags){
-  if( diffFlags & DIFF_HTML ){
+  if( diffFlags & DIFF_JSON ){
+    int n = (int)strlen(msg);
+    while( n>0 && msg[n-1]=='\n' ) n--;
+    blob_append_json_literal(pOut, msg, n);
+    blob_append(pOut, "}\n", 2);
+  }else if( diffFlags & DIFF_HTML ){
     blob_appendf(pOut, "<p class=\"generalError\">%s</p>", msg);
   }else{
     blob_append(pOut, msg, -1);
@@ -3311,7 +3320,7 @@ int *text_diff(
 **   --html                       Format for HTML            DIFF_HTML
 **   -i|--internal                Use built-in diff, not an external tool
 **   --invert                     Invert the diff            DIFF_INVERT
-**   --json                       Output formatted as JSON
+**   --json                       Output formatted as JSON. Implies -v
 **   --label NAME                 Column label.  Can be repeated once.
 **   -n|--linenum                 Show line numbers          DIFF_LINENO
 **   -N|--new-file                Alias for --verbose

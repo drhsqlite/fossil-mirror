@@ -815,7 +815,7 @@ static void patch_diff(
 ){
   int nErr = 0;
   Stmt q;
-  int bWebpage = (pCfg->diffFlags & DIFF_WEBPAGE)!=0;
+  int bWebpage = (pCfg->diffFlags & (DIFF_WEBPAGE|DIFF_JSON|DIFF_TCL))!=0;
   Blob empty;
   blob_zero(&empty);
 

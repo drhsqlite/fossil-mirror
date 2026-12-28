@@ -498,7 +498,7 @@ void xsystem_unzip(int argc, char **argv){
     n = 4;
   }
   a[n] = 0;
-  sqlite3_shell(n,a);
+  g.iResultCode = sqlite3_shell(n,a);
 }
 
 /*

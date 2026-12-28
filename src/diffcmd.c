@@ -556,8 +556,8 @@ void diff_end(DiffConfig *pCfg, int nErr){
     sqlite3_free(tempDiffFilename);
     tempDiffFilename = 0;
   }
-  if( (pCfg->diffFlags & DIFF_JSON)!=0 && pCfg->nFile>0 ){
-    fossil_print("]\n");
+  if( (pCfg->diffFlags & (DIFF_JSON|DIFF_NUMSTAT|DIFF_BRIEF))==DIFF_JSON ){
+    fossil_print("%s\n", pCfg->nFile>0 ? "]" : "[]");
   }
 }
 
@@ -818,8 +818,10 @@ void diff_version_to_checkout(
   int asNewFile;            /* Treat non-existent files as empty files */
   int isNumStat;            /* True for --numstat */
 
-  asNewFile = (pCfg->diffFlags & (DIFF_VERBOSE|DIFF_NUMSTAT|DIFF_HTML))!=0;
-  isNumStat = (pCfg->diffFlags & (DIFF_NUMSTAT|DIFF_TCL|DIFF_HTML))!=0;
+  asNewFile = (pCfg->diffFlags &
+                 (DIFF_VERBOSE|DIFF_NUMSTAT|DIFF_HTML|DIFF_JSON))!=0;
+  isNumStat = (pCfg->diffFlags &
+                 (DIFF_NUMSTAT|DIFF_TCL|DIFF_HTML|DIFF_JSON))!=0;
   vid = db_lget_int("checkout", 0);
   vfile_check_signature(vid, CKSIG_ENOTFILE);
   blob_zero(&sql);
@@ -915,7 +917,7 @@ void diff_version_to_checkout(
       if( !isLink != !file_islink(zFullName) ){
         diff_print_index(zPathname, pCfg, 0);
         diff_print_filenames(zPathname, zPathname, pCfg, 0);
-        fossil_print("%s",DIFF_CANNOT_COMPUTE_SYMLINK);
+        diff_errmsg(0, DIFF_CANNOT_COMPUTE_SYMLINK, pCfg->diffFlags);
         continue;
       }
       if( srcid>0 ){
@@ -925,6 +927,8 @@ void diff_version_to_checkout(
       }
       if( isChnged==0
        || pCfg->diffFlags & DIFF_FILE_DELETED
+       || (pCfg->diffFlags & (DIFF_JSON|DIFF_FILE_ADDED))
+             ==(DIFF_JSON|DIFF_FILE_ADDED)     /* Report empty new files */
        || !file_same_as_blob(&content, zFullName)
       ){
         diff_print_index(zPathname, pCfg, pOut);
@@ -1037,7 +1041,8 @@ static void diff_two_versions(
 ){
   Manifest *pFrom, *pTo;
   ManifestFile *pFromFile, *pToFile;
-  int asNewFlag = (pCfg->diffFlags & (DIFF_VERBOSE|DIFF_NUMSTAT))!=0 ? 1 : 0;
+  int asNewFlag = (pCfg->diffFlags &
+                     (DIFF_VERBOSE|DIFF_NUMSTAT|DIFF_JSON))!=0 ? 1 : 0;
 
   pFrom = manifest_get_by_name(zFrom, 0);
   manifest_file_rewind(pFrom);
@@ -1060,7 +1065,8 @@ static void diff_two_versions(
     pCfg->diffFlags &= (~DIFF_FILE_MASK);
     if( cmp<0 ){
       if( file_dir_match(pFileDir, pFromFile->zName) ){
-        if( (pCfg->diffFlags & (DIFF_NUMSTAT|DIFF_HTML))==0 ){
+        if( (pCfg->diffFlags &
+             (DIFF_NUMSTAT|DIFF_HTML|DIFF_TCL|DIFF_JSON))==0 ){
           fossil_print("DELETED %s\n", pFromFile->zName);
         }
         pCfg->diffFlags |= DIFF_FILE_DELETED;
@@ -1435,7 +1441,7 @@ const char *diff_get_binary_glob(void){
 **   -w|--ignore-all-space       Ignore white space when comparing lines
 **   -i|--internal               Use internal diff logic
 **   --invert                    Invert the diff
-**   --json                      Output formatted as JSON
+**   --json                      Output formatted as JSON. Implies --verbose
 **   -n|--linenum                Show line numbers
 **   -N|--new-file               Alias for --verbose
 **   -s|--numstat                Show the number of added and deleted lines per
