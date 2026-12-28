@@ -1232,7 +1232,7 @@ void clean_cmd(void){
     dryRunFlag = find_option("whatif",0,0)!=0;
   }
   disableUndo = find_option("disable-undo",0,0)!=0;
-  noPrompt = find_option("no-prompt",0,0)!=0;
+  noPrompt = g.fNoPrompt;
   alwaysPrompt = find_option("prompt","i",0)!=0;
   allFileFlag = allDirFlag = find_option("force","f",0)!=0;
   dirsOnlyFlag = find_option("dirsonly",0,0)!=0;
@@ -1424,6 +1424,11 @@ void prompt_for_user_comment(Blob *pComment, Blob *pPrompt){
   char *zComment;
   int i;
 
+  if( g.fNoPrompt ){
+    fossil_fatal("cannot ask for a comment because of --no-prompt or"
+                 " FOSSIL_NO_PROMPT. Provide one using a command-line option"
+                 " such as -m.");
+  }
   zEditor = fossil_text_editor();
   if( zEditor==0 ){
     if( blob_size(pPrompt)>0 ){
@@ -2639,7 +2644,7 @@ void commit_cmd(void){
   allowFork = find_option("allow-fork",0,0)!=0;
   if( find_option("override-lock",0,0)!=0 ) allowFork = 1;
   allowOlder = find_option("allow-older",0,0)!=0;
-  noPrompt = find_option("no-prompt", 0, 0)!=0;
+  noPrompt = g.fNoPrompt;
   noWarningFlag = find_option("no-warnings", 0, 0)!=0;
   noVerify = find_option("no-verify",0,0)!=0;
   bTrace = find_option("trace",0,0)!=0;

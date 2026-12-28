@@ -1448,6 +1448,10 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **   --httptrace             Trace outbound HTTP requests
 **   --localtime             Display times using the local timezone
 **   --nocgi                 Do not act as CGI
+**   --no-prompt             Never ask questions, request passwords, or start a
+**                           text editor.  If the command cannot proceed
+**                           without an answer, it fails.  The same as setting
+**                           the FOSSIL_NO_PROMPT environment variable to 1.
 **   --no-th-hook            Do not run TH1 hooks
 **   -q|--quiet              Reduce the amount of output
 **   --sqlstats              Show SQL usage statistics when done
