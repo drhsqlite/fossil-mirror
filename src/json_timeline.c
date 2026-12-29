@@ -310,45 +310,59 @@ static int json_timeline_begin(const char *zEventType, Json *pPay){
 ** flags may optionally be a bitmask of json_get_changed_files flags,
 ** or 0 for defaults.
 */
+static void json_urlencode_sqlfunc(
+  sqlite3_context *context,
+  int argc,
+  sqlite3_value **argv
+){
+  char *z;
+  (void)argc;
+  z = mprintf("%T", sqlite3_value_text(argv[0]));
+  sqlite3_result_text(context, z, -1, fossil_free);
+}
+
 void json_add_changed_files(Json *p, const char *zKey, int rid, int flags){
-  Stmt q = empty_Stmt;
-  int n;
-  db_prepare(&q,
-         "SELECT (pid<=0) AS isnew,"
-         "       (fid==0) AS isdel,"
-         "       (SELECT name FROM filename WHERE fnid=mlink.fnid) AS name,"
-         "       (SELECT uuid FROM blob WHERE rid=fid) as uuid,"
-         "       (SELECT uuid FROM blob WHERE rid=pid) as parent,"
-         "       blob.size as size"
-         "  FROM mlink"
-         " LEFT JOIN blob ON blob.rid=fid"
-         " WHERE mid=%d AND pid!=fid"
-         " AND NOT mlink.isaux"
-         " ORDER BY name /*sort*/",
-         rid
-         );
-  for(n=0; SQLITE_ROW==db_step(&q); n++){
-    int const isNew = db_column_int(&q,0);
-    int const isDel = db_column_int(&q,1);
-    const char *zName = db_column_text(&q,2);
-    const char *zUuid = db_column_text(&q,3);
-    if( n==0 ) json_open_array(p, zKey);
-    json_open_object(p, 0);
-    json_add_str(p, "name", zName);
-    json_add_str(p, "uuid", zUuid);
-    if(!isNew && (flags & json_get_changed_files_ELIDE_PARENT)){
-      json_add_str(p, "parent", db_column_text(&q,4));
-    }
-    json_add_int(p, "size", db_column_int(&q,5));
-    json_add_str(p, "state", json_artifact_status_to_string(isNew,isDel));
-    /* reminder: g.zBaseURL is of course not set for CLI mode. */
-    if( !isDel ){
-      json_add_strf(p, "downloadPath", "/raw/%T?name=%s", zName, zUuid);
-    }
-    json_close(p);
+  static int once = 0;
+  int bParent = (flags & json_get_changed_files_ELIDE_PARENT)!=0;
+  if( !once ){
+    sqlite3_create_function(g.db, "urlencode", 1,
+                            SQLITE_UTF8|SQLITE_INNOCUOUS, 0,
+                            json_urlencode_sqlfunc, 0, 0);
+    once = 1;
   }
-  if( n>0 ) json_close(p);
-  db_finalize(&q);
+  json_add_sql(p, zKey,
+    "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array(json(obj)) END"
+    " FROM ("
+    "  SELECT json_patch(json_patch(json_patch("
+    "    json_object("
+    "      'name', name,"
+    "      'size', coalesce(size,0),"
+    "      'state', CASE WHEN isnew THEN 'added'"
+    "                    WHEN isdel THEN 'removed'"
+    "                    ELSE 'modified' END),"
+    "    CASE WHEN uuid IS NULL THEN '{}'"
+    "         ELSE json_object('uuid', uuid) END),"
+    "    CASE WHEN %d AND NOT isnew AND parent IS NOT NULL"
+    "         THEN json_object('parent', parent) ELSE '{}' END),"
+    "    CASE WHEN isdel THEN '{}'"
+    "         ELSE json_object('downloadPath',"
+    "              '/raw/'||urlencode(name)||'?name='||uuid) END)"
+    "  AS obj"
+    "  FROM ("
+    "    SELECT (pid<=0) AS isnew,"
+    "           (fid==0) AS isdel,"
+    "           (SELECT name FROM filename WHERE fnid=mlink.fnid) AS name,"
+    "           (SELECT uuid FROM blob WHERE rid=fid) AS uuid,"
+    "           (SELECT uuid FROM blob WHERE rid=pid) AS parent,"
+    "           blob.size AS size"
+    "      FROM mlink"
+    "      LEFT JOIN blob ON blob.rid=fid"
+    "     WHERE mid=%d AND pid!=fid"
+    "       AND NOT mlink.isaux"
+    "     ORDER BY name"
+    "  )"
+    ")",
+    bParent, rid);
 }
 
 static void json_timeline_branch(Json *pPay){

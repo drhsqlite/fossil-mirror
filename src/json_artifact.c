@@ -62,19 +62,14 @@ typedef struct ArtifactDispatchEntry {
 ** rid, unless it has none.
 */
 static void json_add_parents(Json *p, const char *zKey, int rid){
-  Stmt q = empty_Stmt;
-  int n;
-  db_prepare( &q,
-              "SELECT uuid FROM plink, blob"
-              " WHERE plink.cid=%d AND blob.rid=plink.pid"
-              " ORDER BY plink.isprim DESC",
-              rid );
-  for(n=0; SQLITE_ROW==db_step(&q); n++){
-    if( n==0 ) json_open_array(p, zKey);
-    json_add_column(p, 0, q.pStmt, 0);
-  }
-  if( n>0 ) json_close(p);
-  db_finalize(&q);
+  json_add_sql(p, zKey,
+    "SELECT CASE WHEN count(*)=0 THEN NULL"
+    " ELSE json_group_array(uuid) END FROM ("
+    "  SELECT uuid FROM plink, blob"
+    "   WHERE plink.cid=%d AND blob.rid=plink.pid"
+    "   ORDER BY plink.isprim DESC"
+    ")",
+    rid);
 }
 
 /*

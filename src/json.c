@@ -2464,17 +2464,14 @@ int json_set_err( int code, char const * fmt, ... ){
 ** it has none. See info_tags_of_checkin() for more details.
 */
 void json_add_tags(Json *p, const char *zKey, int rid){
-  char *zTags = info_tags_of_checkin(rid, 0);
-  const char *z = zTags ? zTags : "";
-  char *zTag;
-  int n;
-  for(n=0; (zTag = json_next_token(&z, ','))!=0; n++){
-    if( n==0 ) json_open_array(p, zKey);
-    json_add_str(p, 0, zTag);
-    fossil_free(zTag);
-  }
-  if( n>0 ) json_close(p);
-  fossil_free(zTags);
+  json_add_sql(p, zKey,
+    "SELECT CASE WHEN count(*)=0 THEN NULL"
+    " ELSE json_group_array(substr(tagname,5)) END"
+    " FROM tagxref, tag"
+    " WHERE tagxref.rid=%d AND tagxref.tagtype>0"
+    "   AND tag.tagid=tagxref.tagid"
+    "   AND tag.tagname GLOB 'sym-*'",
+    rid);
 }
 
 /*
