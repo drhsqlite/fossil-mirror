@@ -298,6 +298,9 @@ static int json_timeline_begin(const char *zEventType, Json *pPay){
   json_add_int(pPay, "limit", limit);
   db_multi_exec("%s", blob_str(&sql) /*safe-for-%s*/);
   blob_reset(&sql);
+  timeline_rid_reset();
+  db_multi_exec("INSERT INTO timeline_rid(rid)"
+                " SELECT rid FROM json_timeline ORDER BY rowid");
   return 0;
 }
 
@@ -445,8 +448,8 @@ static void json_timeline_ci(Json *pPay){
   if( json_timeline_begin("ci", pPay) ) return;
   db_prepare(&q, "SELECT "
              " rid AS rid"
-             " FROM json_timeline"
-             " ORDER BY rowid");
+             " FROM timeline_rid"
+             " ORDER BY seq");
   json_open_array(pPay, "timeline");
   while( (SQLITE_ROW == db_step(&q) )){
     if( !json_add_checkin(pPay, 0, db_column_int(&q,0), verboseFlag)
@@ -486,7 +489,9 @@ void json_timeline_event(Json *pPay){
              "  'comment', comment,"
              "  'user', user,"
              "  'eventType', eventType"
-             ") ORDER BY rowid) FROM json_timeline");
+             ") ORDER BY timeline_rid.seq)"
+             " FROM json_timeline JOIN timeline_rid"
+             "   ON timeline_rid.rid=json_timeline.rid");
   json_close(pPay);
 }
 
@@ -509,7 +514,9 @@ void json_timeline_wiki(Json *pPay){
              "  'comment', comment,"
              "  'user', user,"
              "  'eventType', eventType"
-             ") ORDER BY rowid) FROM json_timeline");
+             ") ORDER BY timeline_rid.seq)"
+             " FROM json_timeline JOIN timeline_rid"
+             "   ON timeline_rid.rid=json_timeline.rid");
   json_close(pPay);
 }
 
@@ -531,7 +538,7 @@ static void json_timeline_ticket(Json *pPay){
     ticketUuid (the actual ticket). This is different from the wiki
     timeline, where we only have the wiki page uuid.
    */
-  db_prepare(&q, "SELECT rid AS rid,"
+  db_prepare(&q, "SELECT json_timeline.rid AS rid,"
              " uuid AS uuid,"
              " mtime AS timestamp,"
 #if 0
@@ -541,8 +548,9 @@ static void json_timeline_ticket(Json *pPay){
              " eventType AS eventType,"
              " comment AS comment,"
              " brief AS briefComment"
-             " FROM json_timeline"
-             " ORDER BY rowid");
+             " FROM json_timeline JOIN timeline_rid"
+             "   ON timeline_rid.rid=json_timeline.rid"
+             " ORDER BY timeline_rid.seq");
   json_open_array(pPay, "timeline");
   while( (SQLITE_ROW == db_step(&q) )){
     int i;

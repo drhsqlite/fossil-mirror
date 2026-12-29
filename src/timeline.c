@@ -3888,6 +3888,35 @@ void print_timeline(Stmt *q, int nLimit, int width, const char *zFormat,
 }
 
 /*
+** Empty the TEMP table of timeline RIDs that --json and /json both read.
+*/
+void timeline_rid_reset(void){
+  db_multi_exec(
+    "CREATE TEMP TABLE IF NOT EXISTS timeline_rid("
+    "  seq INTEGER PRIMARY KEY,"
+    "  rid INTEGER NOT NULL"
+    ")"
+  );
+  db_multi_exec("DELETE FROM timeline_rid");
+}
+
+/*
+** Copy column iCol of every remaining row of pStmt into timeline_rid, in
+** the order the query returns them.
+*/
+void timeline_rid_load(Stmt *pStmt, int iCol){
+  Stmt ins = empty_Stmt;
+  timeline_rid_reset();
+  db_prepare(&ins, "INSERT INTO timeline_rid(rid) VALUES(:rid)");
+  while( db_step(pStmt)==SQLITE_ROW ){
+    db_bind_int(&ins, ":rid", db_column_int(pStmt, iCol));
+    db_step(&ins);
+    db_reset(&ins);
+  }
+  db_finalize(&ins);
+}
+
+/*
 ** Add to p, with the key zKey, a JSON object that describes artifact rid, for
 ** use by the --json option of commands such as "timeline", "info", and "status".  If
 ** bFiles is true then include the list of files changed by a check-in.
@@ -3951,6 +3980,7 @@ void timeline_entry_json(Json *p, const char *zKey, int rid, int bFiles){
     "       FROM mlink"
     "      WHERE mid=f.rid AND NOT mlink.isaux"
     "        AND (pid!=fid OR (pfnid>0 AND pfnid!=fnid))"
+    /*       Omit the deletion of the old name of a renamed file */
     "        AND (fid>0 OR fnid NOT IN"
     "              (SELECT pfnid FROM mlink"
     "                WHERE mid=f.rid AND pfnid>0 AND NOT isaux))"
@@ -3977,13 +4007,17 @@ void timeline_entry_json(Json *p, const char *zKey, int rid, int bFiles){
 static int add_timeline_json(Json *p, Stmt *q, int nLimit, int bFiles){
   int bMore;
   int nEntry = 0;
+  Stmt r = empty_Stmt;
+  timeline_rid_load(q, 0);
+  db_prepare(&r, "SELECT rid FROM timeline_rid ORDER BY seq");
   json_open_array(p, "entries");
-  while( (nLimit==0 || nEntry<nLimit) && db_step(q)==SQLITE_ROW ){
-    timeline_entry_json(p, 0, db_column_int(q, 0), bFiles);
+  while( (nLimit==0 || nEntry<nLimit) && db_step(&r)==SQLITE_ROW ){
+    timeline_entry_json(p, 0, db_column_int(&r, 0), bFiles);
     nEntry++;
   }
   json_close(p);
-  bMore = nLimit>0 && nEntry>=nLimit && db_step(q)==SQLITE_ROW;
+  bMore = nLimit>0 && nEntry>=nLimit && db_step(&r)==SQLITE_ROW;
+  db_finalize(&r);
   db_reset(q);
   return bMore;
 }
