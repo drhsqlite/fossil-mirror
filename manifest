@@ -1,5 +1,5 @@
-C Retire\sthe\sFOSSIL-1103\sknownBug\sin\sjson.test.\sReport\s104's\sbroken\sSQL\snow\sproduces\sthat\scode,\sand\sa\sSQLite\sfile\sthat\sis\snot\sa\srepository\sstill\sreturns\sFOSSIL-4103.
-D 2026-12-29T09:03:45.807
+C (help\sagents)\stext\supdates\sby\san\sLLM\sfor\san\sLLM\sbased\son\sa\sworking\ssession.
+D 2026-12-29T13:01:47.704
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -429,7 +429,7 @@ F src/diff.c d3edf34c68b87f3ea69f192166b28e245dee065a6ceb7fd6f248cfe7658d58c8
 F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
 F src/diff.tcl e3a2ec40d2652bb5048fa490d3ddb50d44a2e12bac8c55e93f0112a5b3207184
 F src/diffcmd.c c16a01d316db04d4ee9ac3dbe2a1f6c8590bbbfb3b03ab585dd84293c24526df
-F src/dispatch.c 1561231573ba6a5d0b38ce88103ba6275434596aecb98fba7eb3ac096b4a983d
+F src/dispatch.c 79501ae10b826caaeaa80e0085cb3774a6d713ec34cd1434a919fc66cbbabd49
 F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
 F src/encode.c ea230e412a21e60b1a1108acc48eb32f1ac4a9574792acbe9cdc96575f8895e6
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
@@ -1051,8 +1051,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2597fd9f1dc261d59694c82fa2fe1841706877b5a975e0dfc843717ce2b36c93
-R a53c871fa8c05b67347e41147ffe0553
-U wyoung
-Z 553509df5c3870056363eec20786e311
+P cadfb5dae79aa2c6688842c3785f61759269e6ba839fd14bb845985952851cdd
+R c0636985b5b7f3065a00bd84c007271b
+U stephan
+Z 56b82d6a6bde635cfe1e01ee5aaa5b00
 # Remove this line to create a well-formed Fossil manifest.

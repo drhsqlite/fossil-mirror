@@ -1558,6 +1558,20 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **   *  "fossil timeline -t ci -b BRANCH -p PATH" lists only the check-ins on
 **      one branch which changed one file or directory.
 **
+**   *  To see what a branch changes, do not compare it with the tip of trunk,
+**      as newer changes on trunk then show up in reverse.  Use the most
+**      recent merge into the branch, or its origin if there is none:
+**
+**        fossil diff --from merge-in:BRANCH --to BRANCH
+**
+**   *  To check a file for conflicts between two versions without changing
+**      the checkout, get both versions and their common ancestor using
+**      "fossil cat", then use "fossil 3-way-merge BASELINE V1 V2 OUTFILE".
+**
+**   *  "fossil wiki export checkin/HASH -" shows the wiki page attached to a
+**      check-in, if there is one.  HASH must be the complete hash, as shown
+**      by "fossil info VERSION".
+**
 **   *  "fossil search" searches check-in comments, the forum, and more, but
 **      only those which the repository's administrator has enabled.  If it
 **      reports that a search is disabled, use SQL, as shown below.
