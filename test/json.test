@@ -837,21 +837,15 @@ test_eq json-env-RC-1102a-code [dict get $JR resultCode] "FOSSIL-1102"
 
 # FOSSIL-1103 FSL_JSON_E_UNKNOWN
 #     Unknown error
-
-fossil_raw -input "CREATE TABLE spam(a integer, b text);\n" \
-    sqlite3 --no-repository bad.fossil
-fossil_json HAI -R bad.fossil -expectError
-test json-env-RC-1103-CLI-exit {$CODE != 0}
-if { $JR ne "" } {
-  test_json_envelope json-env-RC-1103-env {fossil timestamp command procTimeUs \
+# Report 104 has SQL that does not compile.  That is a fatal SQL error
+# with no more specific JSON code, so the reply is FOSSIL-1103.
+fossil_json report run 104 -expectError
+test json-RC-1103-CLI-exit {$CODE != 0}
+test_json_envelope json-RC-1103-env {fossil timestamp command procTimeUs \
     procTimeMs resultCode resultText} {payload}
-  test json-env-RC-1103-code {[dict exists $JR resultCode]\
-                           && [dict get $JR resultCode] eq "FOSSIL-1103"} \
-                           knownBug
-} else {
-  protOut "Want test case for FOSSIL-1103"
-  test json-RC-1103 0 knownBug
-}
+test_eq json-RC-1103-code [dict get $JR resultCode] "FOSSIL-1103"
+test json-RC-1103-text \
+    {[string match {*no such column*} [dict get $JR resultText]]}
 
 # FOSSIL-1104 FSL_JSON_E_TIMEOUT
 #     Timeout reached
@@ -954,6 +948,15 @@ if { $JR ne "" } {
 } else {
   test json-RC-4103 0 knownBug
 }
+
+# A SQLite database that is not a Fossil repository is also not valid.
+fossil_raw -input "CREATE TABLE spam(a integer, b text);\n" \
+    sqlite3 --no-repository bad.fossil
+fossil_json HAI -R bad.fossil -expectError
+test json-RC-4103-sqlite-CLI-exit {$CODE != 0}
+test_json_envelope json-RC-4103-sqlite {fossil timestamp command procTimeUs \
+    procTimeMs resultCode resultText} {payload}
+test_eq json-RC-4103-sqlite-code [dict get $JR resultCode] "FOSSIL-4103"
 
 ###############################################################################
 
