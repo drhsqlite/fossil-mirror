@@ -199,7 +199,7 @@ test json-HAI-api {[dict get $JR payload jsonApiVersion] >= 20120713}
 
 # Check for basic envelope fields in a HTTP result with a successful
 # command
-fossil_http_json /json/HAI
+fossil_http_json /json/HAI Muppet=Monster --localauth
 test_json_envelope_ok json-http-HAI
 test_json_payload json-http-HAI $HAIfields {}
 test json-http-HAI-api {[dict get $JR payload jsonApiVersion] >= 20120713}

@@ -116,10 +116,10 @@
            option --jsonp still works.
       <li> HTTP /json/anonymousPassword returns the captcha seed only.
            The client solves the captcha, as HTML anonymous login does.
-      <li> The new tag "json" for the [/help/robot-restrict|robot-restrict]
+      <li> The tag "json" for the [/help/robot-restrict|robot-restrict]
            setting keeps clients without a login from using the JSON API.  They
            get a JSON error instead of a captcha, also if the setting is "*".
-           Logging in still works.
+           Logging in still works.  That tag is now in the default setting.
       <li> JSON requests that write, including login and logout, need a
            same-origin POST and a matching Referer header, the same check
            that chat and ajax writes use.

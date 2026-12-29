@@ -497,6 +497,11 @@ set path /json/version?authToken=[string map {/ %2F} $token]
 set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
 test_eq json-hostile-robot-login [json_hostile_code $reply] -
 fossil unset robot-restrict
+set reply [fossil_http .rep.fossil [request_get /json/version] --ipaddr 9.9.9.9]
+test_eq json-hostile-robot-default [json_hostile_code $reply] FOSSIL-2002
+set reply [fossil_http .rep.fossil [request_get /json/anonymousPassword] \
+               --ipaddr 9.9.9.9]
+test_eq json-hostile-robot-default-anon [json_hostile_code $reply] -
 
 # Without indentation a reply is on one line.  It is indented by default on
 # the command line, and not in HTTP.
