@@ -36,6 +36,18 @@ options {
       "Check for compile_commands.json support."
 }
 
+# CFLAGS is a user value. Apply Fossil's default only when the user did
+# not supply CFLAGS. --fossil-debug and --no-opt change that default
+# from -g -Os to -g -O0. Project flags go in AS_CFLAGS so they cannot
+# override the user's selection.
+if {![env-is-set CFLAGS]} {
+  if {[opt-bool fossil-debug] || [opt-bool no-opt]} {
+    define CFLAGS {-g -O0}
+  } else {
+    define CFLAGS {-g -Os}
+  }
+}
+
 # Update the minimum required SQLite version number here, and also
 # in src/main.c near the sqlite3_libversion_number() call.  Take care
 # that both places agree!
@@ -127,8 +139,8 @@ if {[string equal false [get-define TCLSH]]} {
   }
 }
 
-define CFLAGS [get-env CFLAGS "-g -Os"]
-define EXTRA_CFLAGS "-Wall"
+define-append AS_CFLAGS "-Wall"
+define-append AS_CFLAGS -DHAVE_AUTOCONFIG_H
 define EXTRA_LDFLAGS ""
 define USE_SYSTEM_SQLITE 0
 define USE_LINENOISE 0
@@ -142,7 +154,7 @@ define SQLITE_OPTIONS_EXT ""
 # Maintain the C89/C90-style order of variable declarations before statements.
 # Check if the compiler supports the respective warning flag.
 if {[cctest -cflags -Wdeclaration-after-statement]} {
-  define-append EXTRA_CFLAGS -Wdeclaration-after-statement
+  define-append AS_CFLAGS -Wdeclaration-after-statement
 }
 
 
@@ -220,7 +232,7 @@ if {![opt-bool internal-sqlite]} {
     #
     set cmdline {}
     lappend cmdline {*}[get-define CCACHE]
-    lappend cmdline {*}[get-define CC] {*}[get-define CFLAGS]
+    lappend cmdline {*}[get-define CC] {*}[get-define AS_CFLAGS] {*}[get-define CFLAGS]
     lappend cmdline $::dirSrc/tools/sqlcompattest.c
     lappend cmdline -o conftest__
     lappend cmdline {*}[get-define LDFLAGS]
@@ -261,7 +273,7 @@ proc is_mingw {} {
 }
 
 if {[is_mingw]} {
-  define-append EXTRA_CFLAGS -DBROKEN_MINGW_CMDLINE
+  define-append AS_CFLAGS -DBROKEN_MINGW_CMDLINE
   define-append LIBS -lkernel32 -lws2_32
 } else {
   #
@@ -272,31 +284,26 @@ if {[is_mingw]} {
 }
 
 if {[string match *-solaris* [get-define host]]} {
-  define-append EXTRA_CFLAGS {-D__EXTENSIONS__}
+  define-append AS_CFLAGS {-D__EXTENSIONS__}
 }
 
 if {[opt-bool fossil-debug]} {
-  define CFLAGS {-g -O0 -Wall}
-  define-append CFLAGS -DFOSSIL_DEBUG
+  define-append AS_CFLAGS -DFOSSIL_DEBUG
   msg-result "Debugging support enabled"
 }
 
 if {[opt-bool no-opt]} {
-  define CFLAGS {-g -O0 -Wall}
-  msg-result "Builting without compiler optimization"
-  if {[opt-bool fossil-debug]} {
-    define-append CFLAGS -DFOSSIL_DEBUG
-  }
+  msg-result "Building without compiler optimization"
 }
 
 if {[opt-bool with-mman]} {
-  define-append EXTRA_CFLAGS -DUSE_MMAN_H
+  define-append AS_CFLAGS -DUSE_MMAN_H
   define USE_MMAN_H 1
   msg-result "Enabling \"sys/mman.h\" support"
 }
 
 if {[opt-bool with-see]} {
-  define-append EXTRA_CFLAGS -DUSE_SEE
+  define-append AS_CFLAGS -DUSE_SEE
   define USE_SEE 1
   define SQLITE3_ORIGIN 1
   msg-result "Enabling encryption support"
@@ -307,19 +314,19 @@ if {![opt-bool json]} {
 }
 
 if {[opt-bool with-exec-rel-paths]} {
-  define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_EXEC_REL_PATHS
+  define-append AS_CFLAGS -DFOSSIL_ENABLE_EXEC_REL_PATHS
   define FOSSIL_ENABLE_EXEC_REL_PATHS
   msg-result "Relative paths in external diff/gdiff enabled"
 }
 
 if {[opt-bool with-th1-docs] || [opt-bool with-all-features]} {
-  define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_TH1_DOCS
+  define-append AS_CFLAGS -DFOSSIL_ENABLE_TH1_DOCS
   define FOSSIL_ENABLE_TH1_DOCS
   msg-result "TH1 embedded documentation support enabled"
 }
 
 if {[opt-bool with-th1-hooks] || [opt-bool with-all-features]} {
-  define-append EXTRA_CFLAGS -DFOSSIL_ENABLE_TH1_HOOKS
+  define-append AS_CFLAGS -DFOSSIL_ENABLE_TH1_HOOKS
   define FOSSIL_ENABLE_TH1_HOOKS
   msg-result "TH1 hooks support enabled"
 }
@@ -334,7 +341,7 @@ if {[opt-bool static]} {
   define-append EXTRA_LDFLAGS -static
   msg-result "Trying to link statically"
 } else {
-  define-append EXTRA_CFLAGS -DFOSSIL_DYNAMIC_BUILD=1
+  define-append AS_CFLAGS -DFOSSIL_DYNAMIC_BUILD=1
   define FOSSIL_DYNAMIC_BUILD
 }
 
@@ -391,7 +398,7 @@ proc handle-zlib {} {
       user-error "With --with-zlib=tree, $::zlibdir must be configured and built first."
     }
     cc-with [list -cflags "-I$::zlibdir -L$::zlibdir"]
-    define-append EXTRA_CFLAGS -I$::zlibdir
+    define-append AS_CFLAGS -I$::zlibdir
     define-append LIBS $::zlibdir/libz.a
     set ::zlib_lib $::zlibdir/libz.a
     msg-result "Using zlib in source tree"
@@ -412,7 +419,7 @@ proc handle-zlib {} {
         if {$c eq ""} {
           msg-result "Found zlib.h in default include path"
         } else {
-          define-append EXTRA_CFLAGS "$c"
+          define-append AS_CFLAGS "$c"
           msg-result "Found zlib.h via $c"
         }
         set cfound $c
@@ -546,7 +553,7 @@ proc handle-with-openssl {} {
     }
     if {$found} {
       define FOSSIL_ENABLE_SSL
-      define-append EXTRA_CFLAGS $cflags
+      define-append AS_CFLAGS $cflags
       define-append EXTRA_LDFLAGS $ldflags
       if {[info exists ssllibs]} {
         define-append LIBS $ssllibs
@@ -564,7 +571,7 @@ proc handle-with-openssl {} {
       # Silence OpenSSL deprecation warnings on Mac OS X 10.7.
       if {[string match *-darwin* [get-define host]]} {
         if {[cctest -cflags {-Wdeprecated-declarations}]} {
-          define-append EXTRA_CFLAGS -Wdeprecated-declarations
+          define-append AS_CFLAGS -Wdeprecated-declarations
         }
       }
     } else {
@@ -797,8 +804,7 @@ proc handle-with-tcl {} {
   if {!$tclprivatestubs} {
     define-append LIBS $libs
   }
-  define-append EXTRA_CFLAGS $cflags
-  define-append CFLAGS $cflags
+  define-append AS_CFLAGS $cflags
   if {[info exists ::zlibpath] && $::zlibpath eq "tree"} {
     #
     # NOTE: When using zlib in the source tree, prevent Tcl from
@@ -896,7 +902,7 @@ if {[opt-bool fusefs]} {
               }]} {
     msg-result "FuseFS support disabled: <fuse.h> not found"
   } elseif {[cc-check-function-in-lib fuse_mount fuse]} {
-    define-append EXTRA_CFLAGS -DFOSSIL_HAVE_FUSEFS
+    define-append AS_CFLAGS -DFOSSIL_HAVE_FUSEFS
     define FOSSIL_HAVE_FUSEFS 1
     msg-result "FuseFS support enabled"
   }
@@ -940,7 +946,7 @@ if {!$outOfTreeBuild} {
 # be pointless, it can actually break correct tests.
 set fsan [opt-val with-sanitizer]
 if {[string length $fsan]} {
-  define-append  EXTRA_CFLAGS -fsanitize=$fsan
+  define-append  AS_CFLAGS -fsanitize=$fsan
   define-append EXTRA_LDFLAGS -fsanitize=$fsan
   if {[string first "undefined" $fsan] != -1} {
     # We need to link with libubsan if we're compiling under

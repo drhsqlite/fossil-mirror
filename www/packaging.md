@@ -131,9 +131,12 @@ accepted and does nothing.
 
 ### Compiler flags
 
-`configure` honors `CC`, `CFLAGS` and `LDFLAGS` from the environment. The
-default `CFLAGS` is `-g -Os`. To see the compiler commands, just run `make`:
-there is no quiet mode to turn off.
+`configure` honors `CC`, `CFLAGS` and `LDFLAGS` from the environment or the
+`./configure` command line. The default `CFLAGS` is `-g -Os`. User `CFLAGS`
+override that default, including `CFLAGS` set for `make`. Project flags such
+as `-Wall` stay in front of `CFLAGS`, so a later user flag can override them.
+To see the compiler commands, just run `make`: there is no quiet mode to turn
+off.
 
 ### Cross-compiling
 

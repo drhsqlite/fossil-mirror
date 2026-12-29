@@ -191,4 +191,21 @@ if {[test_assurance] ne "smoke" && $::tcl_platform(platform) eq "unix"} {
 
 ###############################################################################
 
+# Show the content of a file whose removal was committed after the --from
+# version, so that the current check-out no longer has a record of it.
+
+fossil commit -m "c2" file1.dat
+fossil diff --from prev -v file1.dat
+
+test_eq diff-deleted-file-2 [normalize_result] \
+    "DELETED  file1.dat
+Index: file1.dat
+==================================================================
+--- file1.dat\t
++++ /dev/null\t
+@@ -1,1 +0,0 @@
+-test file 1 (one line no term)."
+
+###############################################################################
+
 test_cleanup
