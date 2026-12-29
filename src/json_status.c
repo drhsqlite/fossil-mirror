@@ -27,7 +27,6 @@
 **
 */
 void json_page_status(Json *pPay){
-  Stmt q = empty_Stmt;
   int vid, nErr = 0;
   char * zTmp;
   i64 iMtime;
@@ -67,33 +66,28 @@ void json_page_status(Json *pPay){
   /* TODO: add parent artifact info */
   json_close(pPay);
 
-  /* Now get the list of non-pristine files... */
-  json_open_array(pPay, "files");
-
-  db_prepare(&q,
-    "SELECT pathname, origname, renamed, jsonChange, jsonErr"
-    "  FROM status_change ORDER BY pathname"
-  );
-  while( db_step(&q)==SQLITE_ROW ){
-    const char *zPathname = db_column_text(&q,0);
-    int isRenamed = db_column_int(&q,2);
-    char const * zStatus = db_column_text(&q,3);
-    nErr += db_column_int(&q, 4);
-    json_open_object(pPay, 0);
-    if( isRenamed ) json_add_column(pPay, "priorName", q.pStmt, 1);
-    json_add_str(pPay, "name", zPathname);
-    if( isRenamed && zStatus[0]!='?' ){
-      json_open_array(pPay, "status");
-      json_add_str(pPay, 0, zStatus);
-      json_add_str(pPay, 0, "renamed");
-      json_close(pPay);
-    }else{
-      json_add_str(pPay, "status", isRenamed ? "renamed" : zStatus);
-    }
+  /* Now get the list of non-pristine files.  priorName appears only
+  ** when renamed.  A renamed file whose jsonChange is not '?' has a
+  ** two-element status array.  Empty checkout stays "files": []. */
+  nErr = db_int(0, "SELECT coalesce(sum(jsonErr),0) FROM status_change");
+  if( !json_add_sql(pPay, "files",
+        "SELECT json_group_array(json(obj)) FROM ("
+        "  SELECT json_patch(json_object("
+        "    'name', pathname,"
+        "    'status', CASE"
+        "      WHEN renamed AND substr(jsonChange,1,1)!='?'"
+        "        THEN json(json_array(jsonChange,'renamed'))"
+        "      WHEN renamed THEN 'renamed'"
+        "      ELSE jsonChange END"
+        "  ), CASE WHEN renamed AND origname IS NOT NULL"
+        "          THEN json_object('priorName', origname)"
+        "          ELSE '{}' END) AS obj"
+        "  FROM status_change ORDER BY pathname"
+        ")")
+  ){
+    json_open_array(pPay, "files");
     json_close(pPay);
   }
-  db_finalize(&q);
-  json_close(pPay);
   json_add_int(pPay, "errorCount", nErr);
   json_close(pPay);
 
