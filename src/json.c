@@ -588,6 +588,37 @@ int json_add_rows(Json *p, const char *zKey, Stmt *pStmt){
 }
 
 /*
+** Run zFormat on the repository database.  The first column of the first
+** row must be a JSON value.  Add that value to p under zKey.  Repair UTF-8
+** the same way json_finish() does for a whole document.
+**
+** Return 1 if a non-NULL value was added.  Return 0 if the query returned
+** no row or NULL, and leave p unchanged.
+*/
+int json_add_sql(Json *p, const char *zKey, const char *zFormat, ...){
+  va_list ap;
+  Stmt q = empty_Stmt;
+  Blob text = BLOB_INITIALIZER;
+  char *zSql;
+  int bAdded = 0;
+
+  va_start(ap, zFormat);
+  zSql = vmprintf(zFormat, ap);
+  va_end(ap);
+  db_prepare(&q, "%s", zSql /*safe-for-%s*/);
+  fossil_free(zSql);
+  if( db_step(&q)==SQLITE_ROW && db_column_text(&q, 0)!=0 ){
+    blob_append(&text, db_column_text(&q, 0), db_column_bytes(&q, 0));
+    json_repair_utf8(&text);
+    json_add_raw(p, zKey, blob_str(&text));
+    blob_reset(&text);
+    bAdded = 1;
+  }
+  db_finalize(&q);
+  return bAdded;
+}
+
+/*
 ** Finish the document p, and set pOut to its text.  zIndent is the text by
 ** which to indent each level, or 0 to have the document on one line.
 **

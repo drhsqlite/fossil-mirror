@@ -117,23 +117,22 @@ static void json_report_get(Json *pPay){
 ** Impl of /json/report/list.
 */
 static void json_report_list(Json *pPay){
-  Stmt q;
   if(!g.perm.RdTkt){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'r' privileges.");
     return;
   }
-  db_prepare(&q, "SELECT"
-             " rn AS report,"
-             " title as title,"
-             " owner as owner"
-             " FROM reportfmt"
-             " ORDER BY title");
-  if( json_add_rows(pPay, 0, &q)==0 ){
+  if( !db_exists("SELECT 1 FROM reportfmt")
+   || !json_add_sql(pPay, 0,
+        "SELECT json_group_array(json_object("
+        "  'report', rn,"
+        "  'title', title,"
+        "  'owner', owner"
+        ") ORDER BY title) FROM reportfmt")
+  ){
     json_set_err(FSL_JSON_E_UNKNOWN,
                  "Quite unexpected: no ticket reports found.");
   }
-  db_finalize(&q);
 }
 
 /*

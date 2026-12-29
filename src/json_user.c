@@ -58,18 +58,24 @@ void json_page_user(Json *pPay){
 ** Impl of /json/user/list. Requires admin/setup rights.
 */
 static void json_user_list(Json *pPay){
-  Stmt q;
   if( !g.perm.Admin ){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'a' privileges.");
     return;
   }
-  db_prepare(&q, "SELECT" JSON_USER_COLUMNS " FROM user ORDER BY login");
-  if( json_add_rows(pPay, 0, &q)==0 ){
+  if( !db_exists("SELECT 1 FROM user")
+   || !json_add_sql(pPay, 0,
+        "SELECT json_group_array(json_object("
+        "  'uid', uid,"
+        "  'name', login,"
+        "  'capabilities', cap,"
+        "  'info', info,"
+        "  'timestamp', mtime"
+        ") ORDER BY login) FROM user")
+  ){
     json_set_err(FSL_JSON_E_UNKNOWN,
                  "Could not convert user list to JSON.");
   }
-  db_finalize(&q);
 }
 
 
