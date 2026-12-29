@@ -26,12 +26,14 @@ thus this command is named "g"...
 
 **Response payload example:** this is a debugging-only request, and has
 no stable response payload structure. The result object contains all
-kinds of details gleaned from the fossil environment.
+kinds of details gleaned from the fossil environment. It omits the CSRF
+token, the nonce, URL passwords, and the login authToken.
 
 Easter egg: this output can be added to ANY response by passing the
 `debugFossilG` boolean in the POST envelope or GET parameters, or as the
 `--json-debug-g` flag in CLI mode. This requires admin or setup
-privileges, though, and it is silently ignored for other users.
+privileges, though, and it is silently ignored for other users. Those
+secrets are omitted there as well.
 
 
 <a id="rebuild"></a>

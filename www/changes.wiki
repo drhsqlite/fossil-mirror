@@ -116,6 +116,11 @@
            option --jsonp still works.
       <li> HTTP /json/anonymousPassword returns the captcha seed only.
            The client solves the captcha, as HTML anonymous login does.
+      <li> /json/wiki/get and /json/wiki/list require "j", /json/user/list
+           and /json/user/get require "a", and /json/query requires "s",
+           matching the HTML pages.  /json/query also refuses ATTACH.
+           /json/g and debugFossilG omit the CSRF token, nonce, URL
+           passwords, and authToken.
       <li> The tag "json" for the [/help/robot-restrict|robot-restrict]
            setting keeps clients without a login from using the JSON API.  They
            get a JSON error instead of a captcha, also if the setting is "*".

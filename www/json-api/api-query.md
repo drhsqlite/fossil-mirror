@@ -5,7 +5,7 @@
 
 **Status:** implemented 20111008
 
-**Required privileges:** "a" or "s"
+**Required privileges:** "s"
 
 **Request:** `/json/query`
 

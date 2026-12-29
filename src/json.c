@@ -2103,27 +2103,16 @@ static void json_add_g(Json *p, const char *zKey){
   CSTR(g.url, hostname);
   CSTR(g.url, protocol);
   CSTR(g.url, path);
-  CSTR(g.url, user);
-  CSTR(g.url, passwd);
   CSTR(g.url, canonical);
-  CSTR(g.url, proxyAuth);
   CSTR(g.url, fossil);
   CSTR(g, zLogin);
   CSTR(g, zSSLIdentity);
   CSTR(g, zIpAddr);
-  CSTR(g, zNonce);
-  CSTR(g, zCsrfToken);
-
   json_open_object(p, "json");
   INT(g.json, isJsonMode);
   INT(g.json, resultCode);
   INT(g.json, errorDetailParanoia);
   INT(g.json, dispatchDepth);
-  if( g.json.pAuthToken ){
-    json_add_member(p, "authToken", g.json.pAuthToken);
-  }else{
-    json_add_null(p, "authToken");
-  }
   CSTR(g.json, jsonp);
   /* This was the list of the values which the JSON library kept.  There is
   ** no such list now. */

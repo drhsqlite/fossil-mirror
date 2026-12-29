@@ -59,9 +59,9 @@ void json_page_user(Json *pPay){
 */
 static void json_user_list(Json *pPay){
   Stmt q;
-  if(!g.perm.Admin && !g.perm.Setup){
+  if( !g.perm.Admin ){
     json_set_err(FSL_JSON_E_DENIED,
-                 "Requires 'a' or 's' privileges.");
+                 "Requires 'a' privileges.");
     return;
   }
   db_prepare(&q, "SELECT" JSON_USER_COLUMNS " FROM user ORDER BY login");
@@ -95,9 +95,9 @@ static int json_add_user(Json *p, int uid){
 */
 static void json_user_get(Json *pPay){
   char const * pUser = NULL;
-  if(!g.perm.Admin && !g.perm.Setup){
+  if( !g.perm.Admin ){
     json_set_err(FSL_JSON_E_DENIED,
-                 "Requires 'a' or 's' privileges.");
+                 "Requires 'a' privileges.");
     return;
   }
   pUser = json_find_option_cstr2("name", NULL, NULL, g.json.dispatchDepth+1);

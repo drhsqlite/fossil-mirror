@@ -1,0 +1,119 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# JSON capability checks that match the HTML pages: wiki needs "j",
+# user list and get need "a", query needs "s", and /json/g omits secrets.
+#
+
+test_setup
+
+set capsRepo .rep.fossil
+write_file page.wiki "wiki-secret-body\n"
+fossil wiki create SecretWiki page.wiki
+fossil user capabilities nobody g
+fossil user capabilities anonymous g
+fossil user new capreader capreader capreaderpw
+fossil user capabilities capreader o
+fossil user new capadmin capadmin capadminpw
+fossil user capabilities capadmin a
+fossil user new capsetup capsetup capsetuppw
+fossil user capabilities capsetup s
+
+proc json_caps_http {text} {
+  return [fossil_http $::capsRepo $text --ipaddr 9.9.9.9]
+}
+
+proc json_caps_login {user pw} {
+  set body [subst {{"payload":{"name":"$user","password":"$pw"}}}]
+  set reply [json_caps_http [request_post /json/login $body \
+      [list "Referer: http://x/"] application/json]]
+  set payload [dict get [json::values [json_decode [reply_body $reply]]] \
+                   payload]
+  set name [dict get $payload loginCookieName]
+  set token [string map {/ %2F} [dict get $payload authToken]]
+  return [list "Cookie: $name=$token"]
+}
+
+proc json_caps_code {reply} {
+  set values [json::values [json_decode [reply_body $reply]]]
+  return [expr {[dict exists $values resultCode]
+                ? [dict get $values resultCode] : "-"}]
+}
+
+proc json_caps_get {path headers} {
+  return [json_caps_http [request_get $path $headers]]
+}
+
+proc json_caps_post {path body headers} {
+  lappend headers "Referer: http://x/"
+  return [json_caps_http [request_post $path $body $headers application/json]]
+}
+
+set readerHdr [json_caps_login capreader capreaderpw]
+set adminHdr [json_caps_login capadmin capadminpw]
+set setupHdr [json_caps_login capsetup capsetuppw]
+
+set reply [json_caps_get /json/wiki/get?name=SecretWiki $readerHdr]
+test_eq json-caps-wiki-reader [json_caps_code $reply] FOSSIL-2002
+test json-caps-wiki-reader-body \
+    {![string match "*wiki-secret-body*" [reply_body $reply]]}
+
+set reply [json_caps_get /json/wiki/list $readerHdr]
+test_eq json-caps-wiki-list-reader [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_get /json/wiki/get?name=SecretWiki $adminHdr]
+test_eq json-caps-wiki-admin [json_caps_code $reply] -
+test json-caps-wiki-admin-body \
+    {[string match "*wiki-secret-body*" [reply_body $reply]]}
+
+set reply [json_caps_get /json/user/list $readerHdr]
+test_eq json-caps-user-list-reader [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_get /json/user/get?name=capreader $readerHdr]
+test_eq json-caps-user-get-reader [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_get /json/user/list $adminHdr]
+test_eq json-caps-user-list-admin [json_caps_code $reply] -
+
+set reply [json_caps_post /json/query \
+    {{"payload":{"sql":"SELECT 1 AS n"}}} $adminHdr]
+test_eq json-caps-query-admin [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_post /json/query \
+    {{"payload":{"sql":"SELECT 1 AS n"}}} $setupHdr]
+test_eq json-caps-query-setup [json_caps_code $reply] -
+test json-caps-query-setup-row {[string match "*\"n\":1*" [reply_body $reply]]
+    || [string match "*\"n\": 1*" [reply_body $reply]]}
+
+set reply [json_caps_post /json/query \
+    {{"payload":{"sql":"ATTACH ':memory:' AS extra"}}} $setupHdr]
+test json-caps-query-attach {[json_caps_code $reply] ne "-"}
+
+set reply [json_caps_get /json/g $setupHdr]
+set gbody [reply_body $reply]
+test_eq json-caps-g-ok [json_caps_code $reply] -
+test json-caps-g-secrets {![string match "*zCsrfToken*" $gbody]
+    && ![string match "*zNonce*" $gbody]
+    && ![string match "*authToken*" $gbody]
+    && ![string match "*\"passwd\"*" $gbody]}
+
+set reply [json_caps_get /json/version?debugFossilG=1 $setupHdr]
+set gbody [reply_body $reply]
+test_eq json-caps-debug-ok [json_caps_code $reply] -
+test json-caps-debug-secrets {![string match "*zCsrfToken*" $gbody]
+    && ![string match "*zNonce*" $gbody]
+    && ![string match "*authToken*" $gbody]
+    && ![string match "*\"passwd\"*" $gbody]
+    && [string match "*\"g\":*" $gbody]}
+
+test_cleanup

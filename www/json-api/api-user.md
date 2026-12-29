@@ -14,7 +14,7 @@ Jump to:
 
 **Status:** implemented 20110927.
 
-**Required privileges:** "a" or "s"
+**Required privileges:** "a"
 
 **Request:**
 
@@ -41,7 +41,7 @@ Jump to:
 
 **Status:** implemented 20110927.
 
-**Required privileges:** "a" or "s"
+**Required privileges:** "a"
 
 **Request:** `/json/user/list`
 

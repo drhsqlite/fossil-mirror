@@ -710,7 +710,7 @@ test json-wiki-preview-out-2 {[string last "<p>" $pv] == 0}
 
 fossil_json g
 test_json_envelope_ok json-g-env
-test json-g-g {[llength [dict keys [dict get $JR payload]]] >= 60};# 64 on my PC
+test json-g-g {[llength [dict keys [dict get $JR payload]]] >= 50};# secrets omitted
 
 fossil_json rebuild
 test_json_envelope json-rebuild-env \

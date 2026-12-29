@@ -20,7 +20,7 @@ arbitrarily large).
 
 **Status:** implemented 201109xx
 
-**Required privileges:** "j" or "o"
+**Required privileges:** "j"
 
 **Request:** `/json/wiki/list`
 
@@ -79,7 +79,7 @@ Fetches a single wiki page, including content and significant metadata.
 
 **Status:** implemented 20110922, but response format may change.
 
-**Required privileges:** "j" or "o"
+**Required privileges:** "j"
 
 **Request:**
 

@@ -39,13 +39,16 @@
 ** TODO: in CLI mode (only) use -S FILENAME to read the sql
 ** from a file.
 */
+int raw_sql_query_authorizer(void*,int,const char*,const char*,
+                             const char*,const char*);
+
 void json_page_query(Json *pPay){
   char const * zSql = NULL;
   char const * zFmt;
   Stmt q = empty_Stmt;
-  if(!g.perm.Admin && !g.perm.Setup){
+  if( !g.perm.Setup ){
     json_set_err(FSL_JSON_E_DENIED,
-                 "Requires 'a' or 's' privileges.");
+                 "Requires 's' privileges.");
     return;
   }
 
@@ -60,12 +63,14 @@ void json_page_query(Json *pPay){
 
   zFmt = json_find_option_cstr2("format",NULL,"f",3);
   if(!zFmt) zFmt = "o";
+  sqlite3_set_authorizer(g.db, raw_sql_query_authorizer, 0);
   db_prepare(&q,"%s", zSql/*safe-for-%s*/);
   if( 0 == sqlite3_column_count( q.pStmt ) ){
       json_set_err(FSL_JSON_E_USAGE,
                    "Input query has no result columns. "
                    "Only SELECT-like queries are supported.");
       db_finalize(&q);
+      sqlite3_set_authorizer(g.db, 0, 0);
       return;
   }
   json_open_object(pPay, 0);
@@ -81,4 +86,5 @@ void json_page_query(Json *pPay){
   json_close(pPay);
   json_close(pPay);
   db_finalize(&q);
+  sqlite3_set_authorizer(g.db, 0, 0);
 }

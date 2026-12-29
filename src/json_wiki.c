@@ -231,9 +231,9 @@ static void json_wiki_get(Json *pPay){
   char const * zPageName;
   char const * zSymName = NULL;
   int contentFormat = -1;
-  if( !g.perm.RdWiki && !g.perm.Read ){
+  if( !g.perm.RdWiki ){
     json_set_err(FSL_JSON_E_DENIED,
-                 "Requires 'o' or 'j' access.");
+                 "Requires 'j' access.");
     return;
   }
   zPageName = json_find_option_cstr2("name",NULL,"n",g.json.dispatchDepth+1);
@@ -418,9 +418,9 @@ static void json_wiki_list(Json *pPay){
   char const verbose = json_find_option_bool("verbose",NULL,"v",0);
   char fInvert = json_find_option_bool("invert",NULL,"i",0);
 
-  if( !g.perm.RdWiki && !g.perm.Read ){
+  if( !g.perm.RdWiki ){
     json_set_err(FSL_JSON_E_DENIED,
-                 "Requires 'j' or 'o' permissions.");
+                 "Requires 'j' permissions.");
     return;
   }
   blob_append(&sql,"SELECT"
