@@ -393,11 +393,12 @@ foreach {nameCase nameName nameType nameWant} [list \
 }
 
 ###############################################################################
-# An artifact dated at the last millisecond of a second.  Its event.mtime
-# can be a little later than the julianday() of its own D-card, and a name
-# for that second must find it, not the artifact before it.  These two
-# dates are ones for which that happens on x86-64.  They are in a
-# repository of their own, so that they do not change "the latest" above.
+# An artifact dated at the last millisecond of a second.  A name for that
+# second must find it, not the artifact before it, also if its event.mtime
+# is a little later than the julianday() of its own D-card, as Fossil
+# before 2.29 stored it.  These are two dates for which that happened.
+# They are in a repository of their own, so that they do not change "the
+# latest" above.
 
 set nameMsRepo [file join [pwd] name-ms.fossil]
 fossil new --admin-user alice --date-override "2025-01-01 00:00:00" $nameMsRepo
@@ -412,18 +413,28 @@ foreach {nameCase nameDate} {
       "D $nameDate.999\nH late$nameCase\nU alice\nW 4\npost\n" \
       -R $nameMsRepo --user alice]
   test name-last-ms-setup-$nameCase {[string length $nameWant] == 64}
-  set nameDigits [string map {- {} T {} : {}} $nameDate]
-  foreach {nameForm nameName} [list \
-    plain    $nameDate \
-    zulu     ${nameDate}Z \
-    milli    $nameDate.999 \
-    date     date:$nameDate \
-    utc      utc:$nameDate \
-    compact  $nameDigits \
-  ] {
-    fossil whatis -R $nameMsRepo $nameName
-    test name-last-ms-$nameCase-$nameForm \
-        {[string match "*Post: late$nameCase*" $RESULT]}
+  fossil sql -R $nameMsRepo "SELECT count(*) FROM event
+      WHERE mtime=julianday('$nameDate.999')"
+  test name-last-ms-exact-$nameCase {[string trim $RESULT] eq "1"}
+  # The date as it is stored now, and as it was stored.
+  foreach nameUlp {{} -old} {
+    if {$nameUlp ne ""} {
+      fossil sql -R $nameMsRepo "UPDATE event SET mtime=mtime+4.7e-10
+          WHERE mtime=julianday('$nameDate.999')"
+    }
+    set nameDigits [string map {- {} T {} : {}} $nameDate]
+    foreach {nameForm nameName} [list \
+      plain    $nameDate \
+      zulu     ${nameDate}Z \
+      milli    $nameDate.999 \
+      date     date:$nameDate \
+      utc      utc:$nameDate \
+      compact  $nameDigits \
+    ] {
+      fossil whatis -R $nameMsRepo $nameName
+      test name-last-ms-$nameCase-$nameForm$nameUlp \
+          {[string match "*Post: late$nameCase*" $RESULT]}
+    }
   }
 }
 

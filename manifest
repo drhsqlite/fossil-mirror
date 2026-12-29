@@ -1,5 +1,5 @@
-C When\sresolving\stimestamp-formatted\ssymbolic\snames,\sadd\sapprox.\s0.5ms\sof\sfudge\sfactor\sto\saccount\sfor\smanifests\swith\san\sSS.999\stimestamp\spart\sgetting\srounded\sinconsistently\sacross\splatforms,\sresulting\sin\sselection\sof\sa\sclearly-wrong\sresult\s(the\sprevious\sartifact\sin\sthe\stimeline).\sProblem\snoticed\sin\sthe\swild\sby\sdrh\sfor\s[https://sqlite.org/bugs/info/2026-12-27T03:34:24Z]\s(which\sshould\spoint\sto\sa\stop-level\spost,\snot\sthe\sresponse\sto\sa\sdifferent\spost\smade\simmediately\sbefore\sthat).
-D 2026-12-29T19:40:23.406
+C Formatting\sof\s%g\swith\sa\sprecision\sof\s17\sor\smore\snow\sgoes\sthrough\sSQLite\s%\\!.17g,\sallowing\sthem\sto\sbe\srepresented\smore\saccurately.\s5.9M\stest\snumbers\sround-tripped\swith\sfidelity.
+D 2026-12-29T20:13:44.927
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -518,7 +518,7 @@ F src/merge.c 00ca05089e085d8bfc2c04c48b5ed36ba6628ee707a10323cb5e33c770c979de
 F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
-F src/name.c 5ea977ceaa4b4c2b3c5b7c8877cfc17fba23ac9f6c1ff34f2c0102fb983b80e0
+F src/name.c e0d98b40180444c224f3fa8c3dad8682cb4e31710e0d9c61c8b934b40eb590fa
 F src/patch.c eba817e8649318f1447b0dbb82b260ac493e3c208adc2b9f4472f73dbc54fb1b
 F src/path.c c50d4b68876f83c628e0445a4576ede10024091e19eb88b67e5187aef13d31ec
 F src/piechart.c 9f764d8695b0fda40f4f9fbd1a10d9bbdae7973274de7f60d86794178d61eb15
@@ -526,7 +526,7 @@ F src/pikchrshow.c 2d7c947dd9e4b4548c1e6077fcaa617104cb503712f53e65922241ea166d3
 F src/pivot.c 8d2906da54cb28697fa6516082e1ede033fe1400cfc3f2a153f7642e0ad86e9f
 F src/popen.c 1b97d68d5aa43c0d88af6c9324b32efc011920038a382f39097d6f204b2f3a4d
 F src/pqueue.c 4bc9471b252a8624435660be144d0031c40d8c10cb023321ab9234cda156eb02
-F src/printf.c 820da1e7d9087d5c2f0dca3b748c9aeaf3fcdb4fa544171a86042f980ce10f3c
+F src/printf.c 25a6d217e68e57dac7b7495d8c1323012f4f8a41f083be7664183c119cc7f976
 F src/publish.c 7f1acaaab4648bbcff7b6fac9a05f3bd6e723fe4a109ac5277cf1eb616ac9c68
 F src/purge.c fb06c41b1a7abfac95950c39258a9aa83390162163190bf11707b4fc182d4185
 F src/rebuild.c 3b2917f437b8d25a11b707223fe95f7edb20c37999666ec0d72e1fa2775f5290
@@ -673,7 +673,7 @@ F test/merge_renames_2.test 40f5f1ce636e0a3326bf31f8686b0670d9436e111aa25384ae90
 F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66d0fee7a
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
-F test/name.test 7d51585caa7850da049f194746383caf3480980331d5c8bd5723a368fa1f95c7
+F test/name.test 5b7b0ba96db41b3c1246e253ceafd44c52efc22e7bd6f75d55a0adff3f35ca63
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P fb95c149c0f8438557e1636d957caf97cffe39770f3b501de98c1a90f7102822
-R b8c5e9e907826e4d527b1b1a34da5984
+P a9ff11814f84918de750f9addc608243c5d7e5e998b00663ac92bea1de06498e
+R f0c763098a67c4dd95905e64489d615a
 U stephan
-Z 608ae79600bf8fc9182a5cfc8f15289b
+Z 84a43fb4e29fd444ab0053e36c6a7607
 # Remove this line to create a well-formed Fossil manifest.

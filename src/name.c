@@ -168,8 +168,8 @@ char *fossil_expand_datetime(const char *zIn,int bVerifyNotAHash,int bRoundUp){
 ** comparison.  So add in missing factional seconds or seconds or time.
 **
 ** The mtime of an event can differ from the julianday() of its own D-card
-** by a few units in the last place, because it was converted to text and
-** back on its way into the database.  Hence an event at SS.999 can be
+** by a few units in the last place if it was stored by a version of Fossil
+** before 2.29, which lost some precision in "%.17g".  Hence an event at SS.999 can be
 ** slightly later than the upper bound computed here.  Queries should allow
 ** for that by adding half a millisecond (5.787e-9 days) to the bound:
 **
