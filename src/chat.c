@@ -457,7 +457,7 @@ void chat_send_webpage(void){
   if( 0==g.perm.Chat ) {
     chat_emit_permissions_error(0);
     return;
-  }else if( g.eAuthMethod==AUTH_COOKIE && 0==cgi_csrf_safe(1) ){
+  }else if( 0==cgi_csrf_safe(1) ){
     chat_emit_csrf_error();
     return;
   }
@@ -1067,7 +1067,7 @@ void chat_download_webpage(void){
 ** WEBPAGE: chat-delete hidden loadavg-exempt
 **
 ** Delete the chat entry identified by the name query parameter.
-** Invoking fetch("chat-delete/"+msgid) from javascript in the client
+** Invoking a POST to chat-delete/msgid from javascript in the client
 ** will delete a chat entry from the CHAT table.
 **
 ** This routine both deletes the identified chat entry and also inserts
@@ -1087,6 +1087,10 @@ void chat_delete_webpage(void){
   char *zOwner;
   login_check_credentials();
   if( !g.perm.Chat ) return;
+  if( 0==cgi_csrf_safe(1) ){
+    chat_emit_csrf_error();
+    return;
+  }
   chat_create_tables();
   mdel = atoi(PD("name","0"));
   zOwner = db_text(0, "SELECT xfrom FROM chat WHERE msgid=%d", mdel);
@@ -1333,7 +1337,8 @@ void chat_command(void){
     const char *zAs = find_option("as",0,1);
     const char *zMsg = find_option("message","m",1);
     int allowUnsafe = find_option("unsafe",0,0)!=0;
-    const int mFlags = HTTP_GENERIC | HTTP_QUIET | HTTP_NOCOMPRESS;
+    const int mFlags = HTTP_GENERIC | HTTP_QUIET | HTTP_NOCOMPRESS
+                       | HTTP_REFERER;
     int i;
     const char *zPw;
     char *zLMTime;
