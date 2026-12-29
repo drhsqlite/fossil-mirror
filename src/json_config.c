@@ -148,7 +148,6 @@ static const struct JsonConfigProperty {
 **
 */
 static void json_config_get(Json *pPay){
-  Stmt q = empty_Stmt;
   Blob sql = empty_blob;
   char const * zName = NULL;
   int confMask = 0;
@@ -205,14 +204,18 @@ static void json_config_get(Json *pPay){
     blob_append(&sql, " OR name GLOB 'skin:*'", -1);
   }
   blob_append(&sql," ORDER BY name", -1);
-  db_prepare(&q, "%s", blob_sql_text(&sql));
-  blob_reset(&sql);
-  json_open_object(pPay, 0);
-  while( (SQLITE_ROW==db_step(&q)) ){
-    json_add_str(pPay, db_column_text(&q,0), db_column_text(&q,1));
+  /* json_add_str() omits a NULL value, so those rows stay out of the
+  ** object.  An empty selection is {}.  Filter NULL outside the inner
+  ** WHERE, because that clause is a chain of OR terms. */
+  if( !json_add_sql(pPay, 0,
+        "SELECT json_group_object(name, CAST(value AS TEXT))"
+        " FROM (%s) WHERE value IS NOT NULL",
+        blob_sql_text(&sql))
+  ){
+    json_open_object(pPay, 0);
+    json_close(pPay);
   }
-  db_finalize(&q);
-  json_close(pPay);
+  blob_reset(&sql);
 }
 
 /*
