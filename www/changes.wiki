@@ -111,6 +111,9 @@
            semicolon, which also kept them from being compressed.
       <li> The name given in the "jsonp" parameter must be a JavaScript name
            such as "app.callback[1]".
+      <li> HTTP ignores the "jsonp" parameter unless the new
+           [/help/json-jsonp|json-jsonp] setting is on.  The command-line
+           option --jsonp still works.
       <li> The new tag "json" for the [/help/robot-restrict|robot-restrict]
            setting keeps clients without a login from using the JSON API.  They
            get a JSON error instead of a captcha, also if the setting is "*".

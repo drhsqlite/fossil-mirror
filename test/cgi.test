@@ -1409,12 +1409,11 @@ foreach {cgiName cgiQuery cgiVars cgiWant} {
   json       {}      {HTTP_ACCEPT application/json}  application/json
   any        {}      {HTTP_ACCEPT text/html,*/*}     application/json
   html       {}      {HTTP_ACCEPT text/html}  {text/plain; charset=utf-8}
-  jsonp      jsonp=f {}                  {text/javascript; charset=utf-8}
+  jsonp      jsonp=f {}                              application/json
   latin1     {}      {HTTP_ACCEPT_CHARSET iso-8859-1} application/json
   charsets   {}      {HTTP_ACCEPT_CHARSET {utf-8, iso-8859-1;q=0.5}
                       HTTP_ACCEPT */*}               application/json
-  latin1-jsonp jsonp=f {HTTP_ACCEPT_CHARSET iso-8859-1}
-      {text/javascript; charset=utf-8}
+  latin1-jsonp jsonp=f {HTTP_ACCEPT_CHARSET iso-8859-1} application/json
 } {
   set cgiReply [cgi_send [cgi_scgi [concat [list \
     CONTENT_LENGTH 0 SCGI 1 REQUEST_METHOD GET SCRIPT_NAME {} \
@@ -1423,6 +1422,23 @@ foreach {cgiName cgiQuery cgiVars cgiWant} {
   test_eq cgi-json-type-$cgiName \
       [reply_header $cgiReply Content-Type] $cgiWant
 }
+fossil settings json-jsonp on
+foreach {cgiName cgiQuery cgiWant} {
+  jsonp-on      jsonp=f {text/javascript; charset=utf-8}
+  latin1-jsonp-on jsonp=f {text/javascript; charset=utf-8}
+} {
+  set cgiVars {}
+  if {$cgiName eq "latin1-jsonp-on"} {
+    set cgiVars {HTTP_ACCEPT_CHARSET iso-8859-1}
+  }
+  set cgiReply [cgi_send [cgi_scgi [concat [list \
+    CONTENT_LENGTH 0 SCGI 1 REQUEST_METHOD GET SCRIPT_NAME {} \
+    PATH_INFO /json/version QUERY_STRING $cgiQuery SERVER_NAME x \
+    SERVER_PORT 80 REMOTE_ADDR 127.0.0.1] $cgiVars]] --scgi --localauth]
+  test_eq cgi-json-type-$cgiName \
+      [reply_header $cgiReply Content-Type] $cgiWant
+}
+fossil unset json-jsonp
 set cgiReply [cgi_admin [request_get /json/version \
                              [list "Accept-Encoding: gzip"]]]
 test_eq cgi-json-gzip [reply_header $cgiReply Content-Encoding] gzip

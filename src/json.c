@@ -1709,6 +1709,22 @@ static void json_append_command(char *zPart){
 }
 
 /*
+** SETTING: json-jsonp    boolean default=off
+**
+** If this setting is on, HTTP JSON requests may wrap the reply in a
+** JavaScript callback named by the "jsonp" parameter.  The default is
+** off, so a foreign page cannot read a JSON reply by loading it as a
+** script.  Same-origin pages use ordinary fetch() instead.  The
+** command-line option --jsonp is not affected.
+*/
+/*
+** True if HTTP may honor the jsonp parameter.  CLI always may.
+*/
+static int json_jsonp_allowed(void){
+  return !g.isHTTP || db_get_boolean("json-jsonp", 0);
+}
+
+/*
 ** True if zName may be the name of a JSONP callback. It goes into a
 ** script, so it must be nothing but a name such as "a", "a.b" or "a[1]".
 ** NULL counts as valid.
@@ -1749,13 +1765,16 @@ void json_bootstrap_late(){
          && "g.json.isJsonMode should have been set up by now.");
   g.json.resultCode = 0;
   g.json.iCmdOffset = -1;
-  g.json.jsonp = PD("jsonp",NULL);
-  if( !json_is_jsonp_name(g.json.jsonp) ){
-    g.json.jsonp = 0;  /* found again below, for the error message */
-  }
   if( !g.isHTTP && g.fullHttpReply ){
     /* workaround for server mode, so we see it as CGI mode. */
     g.isHTTP = 1;
+  }
+  g.json.jsonp = 0;
+  if( json_jsonp_allowed() ){
+    g.json.jsonp = PD("jsonp",NULL);
+    if( !json_is_jsonp_name(g.json.jsonp) ){
+      g.json.jsonp = 0;  /* found again below, for the error message */
+    }
   }
 
   if(g.isHTTP){
@@ -1855,7 +1874,7 @@ void json_bootstrap_late(){
   }
 
 
-  if(!g.json.jsonp){
+  if(!g.json.jsonp && json_jsonp_allowed()){
     const char *zJsonp = json_find_option_cstr("jsonp",NULL,NULL);
     if( !json_is_jsonp_name(zJsonp) ){
       json_err(FSL_JSON_E_INVALID_ARGS,

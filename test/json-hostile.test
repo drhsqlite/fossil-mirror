@@ -387,7 +387,20 @@ write_file latin1-2.txt "caf\xe9 cr\xe8me \xc3\xa9\n"
 fossil_raw test-diff --json latin1-1.txt latin1-2.txt
 json_hostile_check diff-latin1 $RESULT " cr\u00e8me \u00e9"
 
-# JSONP, in HTTP and on the command line.
+# HTTP ignores jsonp unless the json-jsonp setting is on.
+set reply [json_hostile_http /json/version?jsonp=callback]
+test_match json-hostile-jsonp-off-type [reply_header $reply Content-Type] \
+    ^application/json
+test json-hostile-jsonp-off \
+    {![catch {json_decode [reply_body $reply]}]
+     && [string index [string trim [reply_body $reply]] 0] eq "\{"}
+set reply [json_hostile_http /json/version?jsonp=alert(1)//]
+test_match json-hostile-jsonp-off-bad [reply_header $reply Content-Type] \
+    ^application/json
+
+fossil settings json-jsonp on
+
+# JSONP, in HTTP with the setting on, and on the command line.
 set reply [json_hostile_http /json/version?jsonp=callback]
 test_match json-hostile-jsonp-type [reply_header $reply Content-Type] \
     ^text/javascript
@@ -424,6 +437,7 @@ foreach {name jsonp} {code alert(1)// newline {a\nb}} {
   test_eq json-hostile-jsonp-bad-post-$name [json_hostile_code $reply] \
       FOSSIL-3001
 }
+fossil unset json-jsonp
 fossil_raw json version --jsonp "alert(1)//" -expectError
 test json-hostile-jsonp-bad-cli {$CODE != 0
     && [string match "*FOSSIL-3001*" $RESULT]

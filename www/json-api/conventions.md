@@ -110,11 +110,13 @@ in a common request envelope with the following properties:
   means to indent 7 spaces per object/array depth level.  CLI mode
   adds extra indentation by default, whereas CGI/server modes produce
   unindented output by default.
-- `jsonp`: Optional String (client function name). Requests which
-  include this will be returned with `Content-Type
-  text/javascript` and will be wrapped up in a function call
-  using the given name. e.g. if `jsonp=foo` then the result would look like:\  
+- `jsonp`: Optional String (client function name). On the command
+  line, and on HTTP if the `json-jsonp` setting is on, a request that
+  includes this is returned with `Content-Type text/javascript` and
+  wrapped in a function call of that name. e.g. if `jsonp=foo` then
+  the result would look like:\
 `foo( {...the response envelope...} )`
+  HTTP ignores `jsonp` unless that setting is on.
 
 The API allows most of those (normally all but the payload) to come in
 as either GET parameters or properties of the top-level POSTed request
@@ -446,8 +448,9 @@ to the value 1.
 
 The API supports JSONP-style output. The caller specifies the callback
 name and the JSON response will be wrapped in a function call to that
-name. For HTTP mode pass the `jsonp=string` option (via GET or POST
-envelope) and for CLI use `--jsonp string`.
+name. For CLI use `--jsonp string`. HTTP ignores `jsonp` unless the
+[/help/json-jsonp|json-jsonp] setting is on. Same-origin pages should
+use ordinary `fetch()` instead. This API does not send CORS headers.
 
 For example, if we pass the JSONP name `myCallback` then a response will
 look like:
