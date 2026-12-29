@@ -2568,7 +2568,7 @@ int verify_comment(Blob *pComment, int mFlags){
 **                               new check-in, rather that the current user.
 **    -w|--wiki FILE             Adds FILE's content as a wiki page associated
 **                               with this check-in.
-**    --wm|--wiki-mimetype TYPE  Mimetype for --wiki-file. Default is from the
+**    --wm|--wiki-mimetype TYPE  Mimetype for --wiki FILE. Default is from the
 **                               file extension: .md=markdown, .wiki=fossil,
 **                               otherwise plain text. Accepts "markdown",
 **                               "wiki", and "plain" as aliases.

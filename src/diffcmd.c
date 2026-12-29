@@ -1367,7 +1367,7 @@ const char *diff_get_binary_glob(void){
 **
 ** Show the difference between the current version of each of the FILEs
 ** specified (as they exist on disk) and that same file as it was checked-
-** out.  Or if the FILE arguments are omitted, show all committed changes
+** out.  Or if the FILE arguments are omitted, show all uncommitted changes
 ** currently in the working check-out.  The "gdiff" variant means to
 ** use a GUI diff specified by the "gdiff-command" setting.  If 
 ** gdiff-command is unset or is an empty string, then "gdiff" behaves
