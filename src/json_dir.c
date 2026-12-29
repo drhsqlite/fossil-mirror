@@ -23,6 +23,20 @@
 #endif
 
 /*
+** SQL function urlencode(X):  URL-encode X, leaving '/' unchanged.
+*/
+static void json_urlencode_sqlfunc(
+  sqlite3_context *context,
+  int argc,
+  sqlite3_value **argv
+){
+  char *z;
+  (void)argc;
+  z = mprintf("%T", sqlite3_value_text(argv[0]));
+  sqlite3_result_text(context, z, -1, fossil_free);
+}
+
+/*
 ** Impl of /json/dir. 98% of it was taken directly
 ** from browse.c::page_dir()
 */
@@ -33,9 +47,7 @@ void json_page_dir(Json *pPay){
   char * zUuid = NULL;
   char const * zCI = NULL;
   Manifest * pM = NULL;
-  Stmt q = empty_Stmt;
   int rid = 0;
-  int n = 0;
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED, "Requires 'o' permissions.");
     return;
@@ -161,50 +173,46 @@ void json_page_dir(Json *pPay){
     );
   }
 
-  if(zCI){
-    db_prepare( &q, "SELECT"
-                "  n as name,"
-                "  fn as fullname,"
-                "  u as uuid,"
-                "  sz as size,"
-                "  mtime as mtime "
-                "FROM json_dir_files ORDER BY n");
-  }else{/* UUIDs are all NULL. */
-    db_prepare( &q, "SELECT n, fn FROM json_dir_files ORDER BY n");
-  }
-
   json_open_object(pPay, 0);
   json_add_str(pPay, "name", zD && *zD ? zD : "/");
   json_add_str(pPay, "checkin", zUuid);
-  for(; SQLITE_ROW==db_step(&q); n++){
-    const char *zName = db_column_text(&q,0);
-    int isDir = zName[0]=='/';
-    if( n==0 ) json_open_array(pPay, "entries");
-    json_open_object(pPay, 0);
-    if( isDir ){
-      json_add_bool(pPay, "isDir", 1);
-      zName++;
+  /* Directory names keep a leading '/' in json_dir_files.  Strip it and
+  ** mark isDir.  File-only keys appear only with --checkin.  An empty
+  ** directory omits entries. */
+  if( zCI ){
+    static int once = 0;
+    if( !once ){
+      sqlite3_create_function(g.db, "urlencode", 1,
+                              SQLITE_UTF8|SQLITE_INNOCUOUS, 0,
+                              json_urlencode_sqlfunc, 0, 0);
+      once = 1;
     }
-    json_add_str(pPay, "name", zName);
-    if( zCI && !isDir){
-      /* Don't add the uuid/size for dir entries - that data refers to
-         one of the files in that directory :/. Entries with no
-         --checkin may refer to N versions, and therefore we cannot
-         associate a single size and uuid with them (and fetching all
-         would be overkill for most use cases).
-      */
-      const char *zFull = db_column_text(&q,1);
-      const char *zFile = db_column_text(&q,2);
-      json_add_str(pPay, "uuid", zFile);
-      json_add_int(pPay, "size", db_column_int64(&q,3));
-      json_add_int(pPay, "timestamp", db_column_int64(&q,4));
-      json_add_strf(pPay, "downloadPath", "/raw/%T?name=%t", zFull, zFile);
-    }
-    json_close(pPay);
+    json_add_sql(pPay, "entries",
+      "SELECT CASE WHEN count(*)=0 THEN NULL"
+      " ELSE json_group_array(json(obj)) END FROM ("
+      "  SELECT CASE WHEN substr(n,1,1)='/' THEN"
+      "    json_object('isDir', json('true'), 'name', substr(n,2))"
+      "  ELSE json_patch(json_patch(json_object('name', n),"
+      "    CASE WHEN u IS NULL THEN '{}'"
+      "         ELSE json_object('uuid', u) END),"
+      "    json_object("
+      "      'size', sz,"
+      "      'timestamp', mtime,"
+      "      'downloadPath', '/raw/'||urlencode(fn)||'?name='||u"
+      "    )) END AS obj"
+      "  FROM json_dir_files ORDER BY n"
+      ")");
+  }else{
+    json_add_sql(pPay, "entries",
+      "SELECT CASE WHEN count(*)=0 THEN NULL"
+      " ELSE json_group_array(json(obj)) END FROM ("
+      "  SELECT CASE WHEN substr(n,1,1)='/' THEN"
+      "    json_object('isDir', json('true'), 'name', substr(n,2))"
+      "  ELSE json_object('name', n) END AS obj"
+      "  FROM json_dir_files ORDER BY n"
+      ")");
   }
-  if( n>0 ) json_close(pPay);
   json_close(pPay);
-  db_finalize(&q);
   if(pM){
     manifest_destroy(pM);
   }
