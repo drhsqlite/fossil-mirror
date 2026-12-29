@@ -58,21 +58,6 @@ typedef struct ArtifactDispatchEntry {
 
 
 /*
-** Adds an array holding the parent UUIDs (as strings) of the check-in
-** rid, unless it has none.
-*/
-static void json_add_parents(Json *p, const char *zKey, int rid){
-  json_add_sql(p, zKey,
-    "SELECT CASE WHEN count(*)=0 THEN NULL"
-    " ELSE json_group_array(uuid) END FROM ("
-    "  SELECT uuid FROM plink, blob"
-    "   WHERE plink.cid=%d AND blob.rid=plink.pid"
-    "   ORDER BY plink.isprim DESC"
-    ")",
-    rid);
-}
-
-/*
 ** Adds an artifact Object for the given rid, which must refer to a
 ** Check-in. Returns 0 if there is no such check-in, else 1.
 */
@@ -80,22 +65,21 @@ int json_add_checkin(Json *p, const char *zKey, int rid, int showFiles){
   int found = 0;
   Stmt q = empty_Stmt;
 
+  json_ensure_checkin_fact_view();
   db_prepare(&q,
-             "SELECT b.uuid, "
-             " cast(strftime('%%s',e.mtime) as int), "
-             " strftime('%%s',e.omtime),"
-             " e.user, "
-             " e.comment"
-             " FROM blob b, event e"
-             " WHERE b.rid=%d"
-             "   AND e.objid=%d",
-             rid, rid
-             );
+             "SELECT uuid, timestamp, originTime, user, comment,"
+             "       euser, ecomment, tagsJson, parentsJson"
+             "  FROM json_checkin_fact"
+             " WHERE rid=%d AND timestamp IS NOT NULL",
+             rid);
   if( db_step(&q)==SQLITE_ROW ){
     const char *zUuid = db_column_text(&q, 0);
-    const char *zUser;
-    const char *zComment;
-    char * zEUser, * zEComment;
+    const char *zUser = db_column_text(&q, 3);
+    const char *zComment = db_column_text(&q, 4);
+    const char *zEUser = db_column_text(&q, 5);
+    const char *zEComment = db_column_text(&q, 6);
+    const char *zTags = db_column_text(&q, 7);
+    const char *zParents = db_column_text(&q, 8);
     i64 mtime, omtime;
     found = 1;
     json_open_object(p, zKey);
@@ -110,36 +94,26 @@ int json_add_checkin(Json *p, const char *zKey, int rid, int showFiles){
       json_add_int(p, "originTime", omtime);
     }
 
-    zUser = db_column_text(&q,3);
-    zEUser = db_text(0,
-                   "SELECT value FROM tagxref WHERE tagid=%d AND rid=%d",
-                   TAG_USER, rid);
     if(zEUser){
       json_add_str(p, "user", zEUser);
       if(0!=fossil_strcmp(zEUser,zUser)){
         json_add_str(p, "originUser", zUser);
       }
-      free(zEUser);
     }else{
       json_add_str(p, "user", zUser);
     }
 
-    zComment = db_column_text(&q,4);
-    zEComment = db_text(0,
-                   "SELECT value FROM tagxref WHERE tagid=%d AND rid=%d",
-                   TAG_COMMENT, rid);
     if(zEComment){
       json_add_str(p, "comment", zEComment);
       if(0 != fossil_strcmp(zEComment,zComment)){
         json_add_str(p, "originComment", zComment);
       }
-      free(zEComment);
     }else{
       json_add_str(p, "comment", zComment);
     }
 
-    json_add_parents(p, "parents", rid);
-    json_add_tags(p, "tags", rid);
+    if( zParents ) json_add_raw(p, "parents", zParents);
+    if( zTags ) json_add_raw(p, "tags", zTags);
     if( showFiles ){
       json_add_changed_files(p, "files", rid,
                              json_get_changed_files_ELIDE_PARENT);

@@ -619,6 +619,62 @@ int json_add_sql(Json *p, const char *zKey, const char *zFormat, ...){
 }
 
 /*
+** Create the TEMP VIEW of check-in facts that /json and --json project
+** into their own keys.  Tags and parents are JSON arrays.  An empty tags
+** or parents array is NULL so /json can omit the key.
+*/
+void json_ensure_checkin_fact_view(void){
+  db_multi_exec(
+    "CREATE TEMP VIEW IF NOT EXISTS json_checkin_fact AS SELECT"
+    "  blob.rid AS rid,"
+    "  blob.uuid AS uuid,"
+    "  event.type AS type,"
+    "  strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ', event.mtime) AS date,"
+    "  CAST(strftime('%%s', event.mtime) AS INT) AS timestamp,"
+    "  CAST(strftime('%%s', event.omtime) AS INT) AS originTime,"
+    "  event.user AS user,"
+    "  event.comment AS comment,"
+    "  (SELECT value FROM tagxref WHERE tagid=%d AND rid=blob.rid) AS euser,"
+    "  (SELECT value FROM tagxref WHERE tagid=%d AND rid=blob.rid) AS ecomment,"
+    "  CAST(coalesce("
+    "    (SELECT value FROM tagxref WHERE tagid=%d AND rid=blob.rid),"
+    "    event.user) AS TEXT) AS displayUser,"
+    "  CAST(coalesce("
+    "    (SELECT value FROM tagxref WHERE tagid=%d AND rid=blob.rid),"
+    "    event.comment) AS TEXT) AS displayComment,"
+    "  (SELECT CAST(value AS TEXT) FROM tagxref"
+    "    WHERE tagid=%d AND rid=blob.rid AND tagtype>0) AS branch,"
+    "  (SELECT uuid FROM plink, blob AS B"
+    "    WHERE cid=blob.rid AND isprim AND B.rid=pid) AS parent,"
+    "  (SELECT json_group_array(uuid ORDER BY mtime)"
+    "     FROM plink, blob AS B"
+    "    WHERE cid=blob.rid AND NOT isprim AND B.rid=pid) AS mergedFromJson,"
+    "  (SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array(uuid) END"
+    "     FROM (SELECT B.uuid AS uuid FROM plink, blob AS B"
+    "            WHERE plink.cid=blob.rid AND B.rid=plink.pid"
+    "            ORDER BY plink.isprim DESC)) AS parentsJson,"
+    "  (SELECT CASE WHEN count(*)=0 THEN NULL"
+    "          ELSE json_group_array(substr(tagname,5)) END"
+    "     FROM tagxref, tag"
+    "    WHERE tagxref.rid=blob.rid AND tagxref.tagtype>0"
+    "      AND tag.tagid=tagxref.tagid"
+    "      AND tag.tagname GLOB 'sym-*') AS tagsJson,"
+    "  (SELECT json_group_array(uuid ORDER BY mtime)"
+    "     FROM plink, blob AS B"
+    "    WHERE pid=blob.rid AND isprim AND B.rid=cid) AS childrenJson,"
+    "  (SELECT json_group_array(uuid ORDER BY mtime)"
+    "     FROM plink, blob AS B"
+    "    WHERE pid=blob.rid AND NOT isprim AND B.rid=cid) AS mergedIntoJson,"
+    "  blob.rid IN leaf AS leaf,"
+    "  EXISTS(SELECT 1 FROM tagxref WHERE tagid=%d AND rid=blob.rid"
+    "          AND tagtype>0) AS closed,"
+    "  blob.rid IN private AS private"
+    " FROM blob LEFT JOIN event ON event.objid=blob.rid",
+    TAG_USER, TAG_COMMENT, TAG_USER, TAG_COMMENT, TAG_BRANCH, TAG_CLOSED
+  );
+}
+
+/*
 ** Add the remaining rows of pStmt under zKey.  If bObject is true, each
 ** row is an object whose keys are the column names; if two columns share
 ** a name, the last one counts.  A BLOB becomes a string.  nLimit>0 stops

@@ -2842,6 +2842,7 @@ void db_open_repository(const char *zDbName){
   g.zRepositoryName = fossil_strdup(zDbName);
   if( !bOpened ) db_open_or_attach(g.zRepositoryName, "repository");
   g.repositoryOpen = 1;
+  json_ensure_checkin_fact_view();
   db_multi_exec("PRAGMA repository.cache_size=-32000");
   if( g.localOpen ) db_repository_sync_full();
   sqlite3_file_control(g.db, "repository", SQLITE_FCNTL_DATA_VERSION,
