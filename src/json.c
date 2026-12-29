@@ -619,6 +619,131 @@ int json_add_sql(Json *p, const char *zKey, const char *zFormat, ...){
 }
 
 /*
+** Add the remaining rows of pStmt under zKey.  If bObject is true, each
+** row is an object whose keys are the column names; if two columns share
+** a name, the last one counts.  A BLOB becomes a string.  nLimit>0 stops
+** after that many rows.  Return the number of rows added.
+**
+** An empty result is an empty array, or JSON null if bNullIfEmpty is true.
+** The conversion SELECT uses only bound values and JSON functions, so it
+** can run while a ticket-report authorizer is in force.
+*/
+int json_add_stmt_rows(
+  Json *p,
+  const char *zKey,
+  Stmt *pStmt,
+  int bObject,
+  int nLimit,
+  int bNullIfEmpty
+){
+  int nCol = db_column_count(pStmt);
+  int n = 0;
+  int nOut = 0;
+  int i;
+  int bOpen = 0;
+  Blob sql = empty_blob;
+  Blob text = empty_blob;
+  Stmt qj = empty_Stmt;
+
+  if( bObject ){
+    /* json_object() keeps a NULL value.  json_patch() would drop that key.
+    ** If two columns share a name, only the last one is bound. */
+    blob_append(&sql, "SELECT json_object(", -1);
+    for(i=0; i<nCol; i++){
+      const char *zName = db_column_name(pStmt, i);
+      int j, iValue = i;
+      for(j=0; j<i; j++){
+        if( fossil_strcmp(db_column_name(pStmt, j), zName)==0 ){
+          iValue = -1;
+          break;
+        }
+      }
+      if( iValue<0 ) continue;
+      for(j=i+1; j<nCol; j++){
+        if( fossil_strcmp(db_column_name(pStmt, j), zName)==0 ) iValue = j;
+      }
+      blob_append_sql(&sql, "%s:k%d,:v%d", nOut++ ? "," : "", i, iValue);
+    }
+    blob_append(&sql, ")", -1);
+  }else{
+    blob_append(&sql, "SELECT json_array(", -1);
+    for(i=0; i<nCol; i++){
+      blob_append_sql(&sql, "%s:v%d", i ? "," : "", i);
+    }
+    blob_append(&sql, ")", -1);
+  }
+  db_prepare(&qj, "%s", blob_sql_text(&sql));
+  blob_reset(&sql);
+
+  while( (nLimit<=0 || n<nLimit) && db_step(pStmt)==SQLITE_ROW ){
+    n++;
+    for(i=0; i<nCol; i++){
+      char *zKeyParam = mprintf(":k%d", i);
+      char *zValParam;
+      int iValue = i;
+      if( bObject ){
+        const char *zName = db_column_name(pStmt, i);
+        int j;
+        for(j=0; j<i; j++){
+          if( fossil_strcmp(db_column_name(pStmt, j), zName)==0 ){
+            iValue = -1;
+            break;
+          }
+        }
+        if( iValue<0 ){
+          fossil_free(zKeyParam);
+          continue;
+        }
+        for(j=i+1; j<nCol; j++){
+          if( fossil_strcmp(db_column_name(pStmt, j), zName)==0 ) iValue = j;
+        }
+        db_bind_text(&qj, zKeyParam, zName);
+      }
+      zValParam = mprintf(":v%d", iValue);
+      switch( db_column_type(pStmt, iValue) ){
+        case SQLITE_NULL:
+          db_bind_null(&qj, zValParam);
+          break;
+        case SQLITE_INTEGER:
+          db_bind_int64(&qj, zValParam, db_column_int64(pStmt, iValue));
+          break;
+        case SQLITE_FLOAT:
+          db_bind_double(&qj, zValParam, db_column_double(pStmt, iValue));
+          break;
+        default: {
+          const char *z = db_column_text(pStmt, iValue);
+          db_bind_text(&qj, zValParam, z ? z : "");
+          break;
+        }
+      }
+      fossil_free(zKeyParam);
+      fossil_free(zValParam);
+    }
+    if( db_step(&qj)==SQLITE_ROW && db_column_text(&qj, 0)!=0 ){
+      if( !bOpen ){
+        json_open_array(p, zKey);
+        bOpen = 1;
+      }
+      blob_append(&text, db_column_text(&qj, 0), db_column_bytes(&qj, 0));
+      json_repair_utf8(&text);
+      json_add_raw(p, 0, blob_str(&text));
+      blob_reset(&text);
+    }
+    db_reset(&qj);
+  }
+  db_finalize(&qj);
+  if( bOpen ){
+    json_close(p);
+  }else if( bNullIfEmpty ){
+    json_add_null(p, zKey);
+  }else{
+    json_open_array(p, zKey);
+    json_close(p);
+  }
+  return n;
+}
+
+/*
 ** Finish the document p, and set pOut to its text.  zIndent is the text by
 ** which to indent each level, or 0 to have the document on one line.
 **

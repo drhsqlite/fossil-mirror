@@ -75,15 +75,7 @@ void json_page_query(Json *pPay){
   }
   json_open_object(pPay, 0);
   json_add_column_names(pPay, "columns", &q);
-  json_open_array(pPay, "rows");
-  while( db_step(&q)==SQLITE_ROW ){
-    if( zFmt[0]=='a' ){
-      json_add_row_array(pPay, 0, &q);
-    }else{
-      json_add_row(pPay, 0, &q);
-    }
-  }
-  json_close(pPay);
+  json_add_stmt_rows(pPay, "rows", &q, zFmt[0]!='a', 0, 0);
   json_close(pPay);
   db_finalize(&q);
   sqlite3_set_authorizer(g.db, 0, 0);

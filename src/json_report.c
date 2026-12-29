@@ -155,7 +155,6 @@ static void json_report_run(Json *pPay){
   char * zErr = NULL;
   Blob sql = empty_blob;
   int limit = 0;
-  int i;
 
   if(!g.perm.RdTkt){
     json_set_err(FSL_JSON_E_DENIED,
@@ -217,21 +216,9 @@ static void json_report_run(Json *pPay){
     json_add_str(pPay, "sqlcode", blob_str(&sql));
   }
   json_add_column_names(pPay, "columnNames", &q);
-  for( i = 0 ; (limit<=0 || i<limit) && SQLITE_ROW==db_step(&q); ++i ){
-    if( i==0 ) json_open_array(pPay, "tickets");
-    if( 'a'==*zFmt ){
-      json_add_row_array(pPay, 0, &q);
-    }else{
-      json_add_row(pPay, 0, &q);
-    }
-  }
+  json_add_stmt_rows(pPay, "tickets", &q, 'a'!=*zFmt, limit>0 ? limit : 0, 1);
   report_unrestrict_sql();
   db_finalize(&q);
-  if( i>0 ){
-    json_close(pPay);
-  }else{
-    json_add_null(pPay, "tickets");
-  }
   json_close(pPay);
   goto end;
 
