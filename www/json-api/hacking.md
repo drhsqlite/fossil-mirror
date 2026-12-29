@@ -272,20 +272,58 @@ A command other than `fossil json` uses `json_init()` first, and
 <a id="query-to-json"></a>
 ## Converting SQL Query Results to JSON
 
-`json_add_rows()` runs a query and adds its result as an array, with an
-object for each row:
+Prefer a query that already returns JSON.  `json_add_sql()` runs one
+SELECT whose first column is a JSON value, repairs UTF-8 the same way
+`json_finish()` does, and adds that value under the given key.  A list
+or object from the repository is usually `json_group_array()` or
+`json_group_object()`:
+
+```c
+json_add_sql(pPay, "branches",
+  "SELECT json_group_array(name) FROM ("
+  "  SELECT name FROM tag WHERE ..."
+  ")");
+```
+
+This SQLite returns `[]` and `{}` for an empty `json_group_array` or
+`json_group_object`.  That matches endpoints that always send an array
+or object.  When the reply omits the key instead, return SQL NULL for
+no rows: `json_add_sql()` leaves the document unchanged on NULL.
+
+`json_object()` keeps a NULL value as JSON `null`.  Several handlers
+omit a key instead, the same way `json_add_str()` does.  Optional keys
+use `json_patch()`:
+
+```c
+json_patch(json_object('name', name),
+  CASE WHEN uuid IS NULL THEN '{}'
+       ELSE json_object('uuid', uuid) END)
+```
+
+A Boolean stays a Boolean only if the SQL produces JSON true or false.
+`json(iif(isLeaf,'true','false'))` is one way.  A 0 or 1 would change
+the reply type.  `json_object()` cannot hold a BLOB, so cast repository
+values with `CAST(value AS TEXT)`.
+
+When the rows of a prepared statement are the payload, use
+`json_add_stmt_rows()`.  `/json/query` and `/json/report/run` do that
+because the column list is not known in advance:
 
 ```c
 Stmt q = empty_Stmt;
 db_prepare(&q, "SELECT a AS a, b AS b, c AS c FROM foo");
-json_add_rows(pPay, "rows", &q);
+json_add_stmt_rows(pPay, "rows", &q, 1, 0, 0);
 db_finalize(&q);
 // side note: if db_prepare()/finalize() fail (==they exit())
 // then a JSON-format error reponse will be generated.
 ```
 
-`json_add_row()` adds the current row as an object, and
-`json_add_row_array()` as an array, without the names of the columns.
+The fourth argument is true when each row is an object whose keys are
+the column names, and false when each row is an array of values.  A
+positive fifth argument stops after that many rows.  The last argument
+makes an empty result JSON `null` instead of `[]`.
+
+`json_add_row()` adds the current row as an object.
 `json_add_column()` adds a single column. Numbers stay numbers, and NULL
 becomes `null`. A BLOB is read as text, up to its first zero byte. **The
 moral of this story is:** *do not use these functions to fetch binary

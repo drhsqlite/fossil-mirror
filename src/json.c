@@ -564,30 +564,6 @@ void json_add_row(Json *p, const char *zKey, Stmt *pStmt){
 }
 
 /*
-** Add an array for the current row of pStmt.
-*/
-void json_add_row_array(Json *p, const char *zKey, Stmt *pStmt){
-  int i;
-  json_open_array(p, zKey);
-  for(i=0; i<db_column_count(pStmt); i++){
-    json_add_column(p, 0, pStmt->pStmt, i);
-  }
-  json_close(p);
-}
-
-/*
-** Run pStmt, and add an array with an object for each row.  Return the
-** number of rows.
-*/
-int json_add_rows(Json *p, const char *zKey, Stmt *pStmt){
-  int n;
-  json_open_array(p, zKey);
-  for(n=0; db_step(pStmt)==SQLITE_ROW; n++) json_add_row(p, 0, pStmt);
-  json_close(p);
-  return n;
-}
-
-/*
 ** Run zFormat on the repository database.  The first column of the first
 ** row must be a JSON value.  Add that value to p under zKey.  Repair UTF-8
 ** the same way json_finish() does for a whole document.
