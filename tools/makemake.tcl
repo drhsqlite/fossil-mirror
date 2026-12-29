@@ -140,6 +140,7 @@ set src {
   merge3
   moderate
   name
+  narrow
   patch
   path
   piechart

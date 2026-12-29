@@ -107,6 +107,7 @@ SRC = \
   $(SRCDIR)/merge3.c \
   $(SRCDIR)/moderate.c \
   $(SRCDIR)/name.c \
+  $(SRCDIR)/narrow.c \
   $(SRCDIR)/patch.c \
   $(SRCDIR)/path.c \
   $(SRCDIR)/piechart.c \
@@ -387,6 +388,7 @@ TRANS_SRC = \
   $(OBJDIR)/merge3_.c \
   $(OBJDIR)/moderate_.c \
   $(OBJDIR)/name_.c \
+  $(OBJDIR)/narrow_.c \
   $(OBJDIR)/patch_.c \
   $(OBJDIR)/path_.c \
   $(OBJDIR)/piechart_.c \
@@ -539,6 +541,7 @@ OBJ = \
  $(OBJDIR)/merge3.o \
  $(OBJDIR)/moderate.o \
  $(OBJDIR)/name.o \
+ $(OBJDIR)/narrow.o \
  $(OBJDIR)/patch.o \
  $(OBJDIR)/path.o \
  $(OBJDIR)/piechart.o \
@@ -898,6 +901,7 @@ $(OBJDIR)/headers:	$(OBJDIR)/page_index.h $(OBJDIR)/builtin_data.h $(OBJDIR)/mak
 	$(OBJDIR)/merge3_.c:$(OBJDIR)/merge3.h \
 	$(OBJDIR)/moderate_.c:$(OBJDIR)/moderate.h \
 	$(OBJDIR)/name_.c:$(OBJDIR)/name.h \
+	$(OBJDIR)/narrow_.c:$(OBJDIR)/narrow.h \
 	$(OBJDIR)/patch_.c:$(OBJDIR)/patch.h \
 	$(OBJDIR)/path_.c:$(OBJDIR)/path.h \
 	$(OBJDIR)/piechart_.c:$(OBJDIR)/piechart.h \
@@ -1692,6 +1696,14 @@ $(OBJDIR)/name.o:	$(OBJDIR)/name_.c $(OBJDIR)/name.h $(SRCDIR)/config.h
 	$(XTCC) -o $(OBJDIR)/name.o -c $(OBJDIR)/name_.c
 
 $(OBJDIR)/name.h:	$(OBJDIR)/headers
+
+$(OBJDIR)/narrow_.c:	$(SRCDIR)/narrow.c $(OBJDIR)/translate
+	$(OBJDIR)/translate $(SRCDIR)/narrow.c >$@
+
+$(OBJDIR)/narrow.o:	$(OBJDIR)/narrow_.c $(OBJDIR)/narrow.h $(SRCDIR)/config.h
+	$(XTCC) -o $(OBJDIR)/narrow.o -c $(OBJDIR)/narrow_.c
+
+$(OBJDIR)/narrow.h:	$(OBJDIR)/headers
 
 $(OBJDIR)/patch_.c:	$(SRCDIR)/patch.c $(OBJDIR)/translate
 	$(OBJDIR)/translate $(SRCDIR)/patch.c >$@

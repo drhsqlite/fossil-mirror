@@ -1,0 +1,179 @@
+#
+# Copyright (c) 2026 D. Richard Hipp
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# Narrow clones: which files are in scope, and which artifacts a narrow
+# clone can omit.
+#
+
+require_no_open_checkout
+
+test_setup
+
+# Run "fossil test-narrow" with ARGS and return the number of filenames and
+# the number of artifacts that it reports as omitted.
+#
+proc narrow_omitted {args} {
+  global RESULT
+  fossil test-narrow {*}$args
+  if {![regexp {omitted: +([0-9,]+) +([0-9,]+) } $RESULT all names blobs]} {
+    return "no report: $RESULT"
+  }
+  return [list $names $blobs]
+}
+
+# The filenames that "fossil test-narrow" lists with ARGS, which must have
+# either --list or --omitted.
+#
+proc narrow_list {args} {
+  global RESULT
+  fossil test-narrow {*}$args
+  set out {}
+  foreach line [split $RESULT \n] {
+    if {[string match " *filenames*" $line]} break
+    lappend out [string trim $line]
+  }
+  return $out
+}
+
+###############################################################################
+# src/one.c has two versions, and so does doc/big.txt.  doc/same.txt has the
+# same content as src/same.c.  doc/move.txt is renamed to src/move.c without
+# a change.  That makes 6 artifacts for file content, plus root.txt.
+
+file mkdir src doc
+write_file root.txt "root\n"
+write_file src/one.c "one\n"
+write_file src/same.c "same\n"
+write_file doc/same.txt "same\n"
+write_file doc/big.txt "big\n"
+write_file doc/move.txt "move\n"
+fossil add root.txt src doc
+fossil commit -m c1
+write_file src/one.c "one, version 2\n"
+write_file doc/big.txt "big, version 2\n"
+fossil commit -m c2
+fossil mv --hard doc/move.txt src/move.c
+fossil commit -m c3
+
+# Artifacts that were never pushed are not omitted.
+#
+test narrow-unsent {[narrow_omitted --include src/*] eq {4 0}}
+fossil_sql "DELETE FROM unsent"
+
+test narrow-no-scope {[narrow_omitted] eq {0 0}}
+
+# Omitted are root.txt and both versions of doc/big.txt.  The content of
+# doc/same.txt and doc/move.txt also has a name in src.
+#
+test narrow-include {[narrow_omitted --include src/*] eq {4 3}}
+test narrow-include-list {
+  [narrow_list --omitted --include src/*] eq
+  {doc/big.txt doc/move.txt doc/same.txt root.txt}
+}
+test narrow-include-kept {
+  [narrow_list --list --include src/*] eq {src/move.c src/one.c src/same.c}
+}
+test narrow-kept-all {
+  [narrow_list -l] eq [lsort [concat [narrow_list -l -X src] \
+                                     [narrow_list --omitted -X src]]]
+}
+test narrow-exclude {[narrow_omitted --exclude doc/*] eq {3 2}}
+test narrow-exclude-root {[narrow_list --omitted -X root.txt] eq {root.txt}}
+
+# A name that matches both lists is excluded, and "*" matches "/".
+#
+test narrow-both {
+  [narrow_list --omitted --include src/*,root.txt -X *.c] eq
+  {doc/big.txt doc/move.txt doc/same.txt src/move.c src/one.c src/same.c}
+}
+
+# A name without any GLOB character is a file, or a directory with everything
+# under it.  It does not match just the start of a name.
+#
+test narrow-dir {
+  [narrow_list -l --include src] eq [narrow_list -l --include src/*]
+}
+test narrow-dir-slash {[narrow_omitted --include src/] eq {4 3}}
+test narrow-dir-exclude {[narrow_omitted --exclude doc] eq {3 2}}
+test narrow-dir-file {
+  [narrow_list --omitted --exclude doc/big.txt,root.txt] eq
+  {doc/big.txt root.txt}
+}
+test narrow-dir-partial {
+  [narrow_omitted --exclude do,doc/big,oc -expectError] eq {0 0}
+}
+test narrow-dir-and-glob {
+  [narrow_list --omitted --include src -X {*/[os]*.c}] eq
+  {doc/big.txt doc/move.txt doc/same.txt root.txt src/one.c src/same.c}
+}
+
+# Both options can be repeated, which is the same as one longer list.
+#
+test narrow-repeat {
+  [narrow_list -l --include src --include root.txt,doc -X *.c -X doc/big.txt]
+  eq [narrow_list -l --include src,root.txt,doc --exclude *.c,doc/big.txt]
+}
+test narrow-repeat-list {
+  [narrow_list --omitted --include src --include root.txt] eq
+  {doc/big.txt doc/move.txt doc/same.txt}
+}
+
+# Omit everything: only the 7 artifacts of files are, not the check-ins.
+#
+test narrow-exclude-all {[narrow_omitted --exclude *] eq {7 7}}
+
+# It is an error if --include leaves nothing in scope.
+#
+foreach {name opts} {
+  1 {--include none}
+  2 {--include sr}
+  3 {--include none/*}
+  4 {--include src --exclude src}
+} {
+  fossil test-narrow {*}$opts -expectError
+  test narrow-empty-$name {[string match "*no file is in scope*" $RESULT]}
+}
+
+# There is a warning for each entry that matches no file, and only for those.
+# As the warnings are on stderr, they need -expectError.
+#
+fossil test-narrow --include src,scr,*.x -X doc/big.txt,docs -expectError
+foreach {name entry count} {
+  1 {--include "scr"} 1
+  2 {--include "*.x"} 1
+  3 {--exclude "docs"} 1
+  4 {} 3
+} {
+  set n [regexp -all "***=$entry matches no file" $RESULT]
+  test narrow-unused-$name {$n==$count}
+}
+test narrow-unused-report {[regexp {omitted: +4 +3 } $RESULT]}
+fossil test-narrow --include src -X doc/big.txt
+test narrow-unused-none {![string match "*matches no file*" $RESULT]}
+
+# An artifact that is also an attachment is not omitted.
+#
+write_file page.wiki "a page\n"
+fossil wiki create narrowpage page.wiki
+fossil attachment add narrowpage doc/big.txt
+fossil_sql "DELETE FROM unsent"
+test narrow-attachment {[narrow_omitted --exclude doc/*] eq {3 1}}
+
+# The report does not change the repository.
+#
+fossil test-phantoms --count
+test narrow-unchanged {[string trim $RESULT] eq ""}
+
+###############################################################################
+
+test_cleanup

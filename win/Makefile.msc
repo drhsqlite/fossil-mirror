@@ -458,6 +458,7 @@ SRC   = "$(OX)\add_.c" \
         "$(OX)\merge3_.c" \
         "$(OX)\moderate_.c" \
         "$(OX)\name_.c" \
+        "$(OX)\narrow_.c" \
         "$(OX)\patch_.c" \
         "$(OX)\path_.c" \
         "$(OX)\piechart_.c" \
@@ -738,6 +739,7 @@ OBJ   = "$(OX)\add$O" \
         "$(OX)\merge3$O" \
         "$(OX)\moderate$O" \
         "$(OX)\name$O" \
+        "$(OX)\narrow$O" \
         "$(OX)\patch$O" \
         "$(OX)\path$O" \
         "$(OX)\piechart$O" \
@@ -990,6 +992,7 @@ APPTARGETS = $(APPTARGETS) openssl
 	echo "$(OX)\merge3.obj" >> $@
 	echo "$(OX)\moderate.obj" >> $@
 	echo "$(OX)\name.obj" >> $@
+	echo "$(OX)\narrow.obj" >> $@
 	echo "$(OX)\patch.obj" >> $@
 	echo "$(OX)\path.obj" >> $@
 	echo "$(OX)\piechart.obj" >> $@
@@ -1841,6 +1844,12 @@ realclean: clean
 "$(OX)\name_.c" : "$(SRCDIR)\name.c"
 	"$(OBJDIR)\translate$E" $** > $@
 
+"$(OX)\narrow$O" : "$(OX)\narrow_.c" "$(OX)\narrow.h"
+	$(TCC) /Fo$@ /Fd$(@D)\ -c "$(OX)\narrow_.c"
+
+"$(OX)\narrow_.c" : "$(SRCDIR)\narrow.c"
+	"$(OBJDIR)\translate$E" $** > $@
+
 "$(OX)\patch$O" : "$(OX)\patch_.c" "$(OX)\patch.h"
 	$(TCC) /Fo$@ /Fd$(@D)\ -c "$(OX)\patch_.c"
 
@@ -2290,6 +2299,7 @@ realclean: clean
 			"$(OX)\merge3_.c":"$(OX)\merge3.h" \
 			"$(OX)\moderate_.c":"$(OX)\moderate.h" \
 			"$(OX)\name_.c":"$(OX)\name.h" \
+			"$(OX)\narrow_.c":"$(OX)\narrow.h" \
 			"$(OX)\patch_.c":"$(OX)\patch.h" \
 			"$(OX)\path_.c":"$(OX)\path.h" \
 			"$(OX)\piechart_.c":"$(OX)\piechart.h" \
