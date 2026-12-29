@@ -89,13 +89,18 @@
            cookie.
       </ol>
   <li> The [./json-api/index.md|JSON API] is now part of every build, and
-       "configure --json" does nothing.  This gives every server the
-       /json pages, which obey the same user capabilities as other pages.
-       It uses the JSON functions of SQLite instead of the cson library, and
-       checks its replies, so that they are valid JSON in valid UTF-8 no
-       matter what text is in the repository.  Numbers from SQL queries in
-       them are no longer rounded to six decimal places.
-       Also:<ol type="a">
+       <tt>configure --json</tt> does nothing.  This gives every server the
+       <tt>/json</tt> pages, which obey the same user capabilities as sister
+       pages returning HTML.
+       It uses SQLite's built-in <tt><a href="https://sqlite.org/json1.html">json1</a></tt>
+       facilities instead of the vendored CSON amalgamation, allowing us
+       to push JSON generation up into the SQL layer, reducing the size of
+       the C code we carry while gaining security and correctness benefits.
+       Among these are:<ol type="a">
+       <li> Replies are valid UTF-8 encoded JSON no matter what text is
+            in the repository.
+       <li> Numbers from SQL queries in them are no longer rounded to
+            six decimal places.
       <li> /json/report/get gives the time of every report.  It was null for
            reports made or edited in the UI.
       <li> /json/finfo and /json/artifact say that a file which a merge added
@@ -110,24 +115,19 @@
       <li> Replies have the Content-Type "application/json" without a stray
            semicolon, which also kept them from being compressed.
       <li> The name given in the "jsonp" parameter must be a JavaScript name
-           such as "app.callback[1]".
+           such as <tt>app.callback&#91;1&#93;</tt>.
       <li> HTTP ignores the "jsonp" parameter unless the new
            [/help/json-jsonp|json-jsonp] setting is on.  The command-line
            option --jsonp still works.
       <li> HTTP /json/anonymousPassword returns the captcha seed only.
            The client solves the captcha, as HTML anonymous login does.
-      <li> /json/wiki/get and /json/wiki/list require "j", /json/user/list
-           and /json/user/get require "a", and /json/query requires "s",
-           matching the HTML pages.  /json/query also refuses ATTACH.
-           /json/g and debugFossilG omit the CSRF token, nonce, URL
-           passwords, and authToken.
       <li> The tag "json" for the [/help/robot-restrict|robot-restrict]
            setting keeps clients without a login from using the JSON API.  They
            get a JSON error instead of a captcha, also if the setting is "*".
            Logging in still works.  That tag is now in the default setting.
       <li> JSON requests that write, including login and logout, need a
            same-origin POST and a matching Referer header, the same check
-           that chat and ajax writes use.
+           that chat and Ajax writes use.
       <li> The JSON in other pages, and the output of "fossil diff --json", are
            now also valid UTF-8 if a file or other text is not.
       </ol>
