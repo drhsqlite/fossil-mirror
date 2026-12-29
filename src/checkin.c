@@ -113,39 +113,36 @@ static void locate_unmanaged_files(
 }
 
 /*
-** Generate text describing all changes.
-**
-** If pJson is not 0, the output goes to the JSON object that is open in it, as
-** its members "changes" and "merges", instead of to report.  Then the flags
-** that select optional columns are ignored.
+** Stage classified checkout changes in TEMP table status_change.
+** flags selects the same files as status_report().  /json/status reads
+** jsonChange; status --json reads cliChange.
 **
 ** We assume that vfile_check_signature has been run.
 */
-static void status_report(
-  Blob *report,          /* Append the status report here */
-  Json *pJson,           /* Or add it here, if this is not 0 */
-  unsigned flags         /* Filter and other configuration flags */
-){
+void status_stage_changes(unsigned flags, int bPathArgs){
   Stmt q;
-  int nErr = 0;
-  Blob rewrittenOrigName, rewrittenPathname;
   Blob sql = BLOB_INITIALIZER, where = BLOB_INITIALIZER;
   const char *zName;
   int i;
 
-  if( pJson ){
-    flags &= ~(C_MTIME|C_SIZE|C_COMMENT|C_CLASSIFY);
-    json_open_array(pJson, "changes");
-  }
+  db_multi_exec(
+    "CREATE TEMP TABLE IF NOT EXISTS status_change("
+    "  pathname TEXT,"
+    "  origname TEXT,"
+    "  renamed INTEGER,"
+    "  managed INTEGER,"
+    "  mtime TEXT,"
+    "  size INTEGER,"
+    "  cliChange TEXT,"
+    "  jsonChange TEXT,"
+    "  jsonErr INTEGER,"
+    "  cliErr INTEGER"
+    ");"
+    "DELETE FROM status_change;"
+  );
 
-  /* Skip the file report if no files are requested at all. */
-  if( !(flags & (C_ALL | C_EXTRA)) ){
-     goto skipFiles;
-  }
-
-  /* Assemble the path-limiting WHERE clause, if any. */
   blob_zero(&where);
-  for(i=2; i<g.argc; i++){
+  for(i=2; bPathArgs && i<g.argc; i++){
     Blob fname;
     file_tree_name(g.argv[i], &fname, 0, 1);
     zName = blob_str(&fname);
@@ -162,103 +159,82 @@ static void status_report(
     );
   }
 
-  /* Obtain the list of managed files if appropriate. */
   blob_zero(&sql);
   if( flags & C_ALL ){
-    /* Start with a list of all managed files. */
     blob_append_sql(&sql,
-      "SELECT pathname, %s as mtime, %s as size, deleted, chnged, rid,"
+      "SELECT pathname, deleted, chnged, rid,"
       "       coalesce(origname!=pathname,0) AS renamed, 1 AS managed,"
-      "       origname"
+      "       origname,"
+      "       %s as mtime, %s as size"
       "  FROM vfile LEFT JOIN blob USING (rid)"
       " WHERE is_selected(id)%s",
       flags & C_MTIME ? "datetime(checkin_mtime(:vid, rid), "
                         "'unixepoch', toLocal())" : "''" /*safe-for-%s*/,
       flags & C_SIZE ? "coalesce(blob.size, 0)" : "0" /*safe-for-%s*/,
       blob_sql_text(&where));
-
-    /* Exclude unchanged files unless requested. */
     if( !(flags & C_UNCHANGED) ){
       blob_append_sql(&sql,
           " AND (chnged OR deleted OR rid=0 OR pathname!=origname)");
     }
   }
-
-  /* If C_EXTRA, add unmanaged files to the query result too. */
   if( flags & C_EXTRA ){
     if( blob_size(&sql) ){
       blob_append_sql(&sql, " UNION ALL");
     }
     blob_append_sql(&sql,
-      " SELECT pathname, %s, %s, 0, 0, 0, 0, 0, NULL"
+      " SELECT pathname, 0, 0, 0, 0, 0, NULL, %s, %s"
       " FROM sfile WHERE pathname NOT IN (%s)%s",
       flags & C_MTIME ? "datetime(mtime, 'unixepoch', toLocal())" : "''",
       flags & C_SIZE ? "size" : "0",
       fossil_all_reserved_names(0), blob_sql_text(&where));
   }
   blob_reset(&where);
-
-  /* Pre-create the "ok" temporary table so the checkin_mtime() SQL function
-   * does not lead to SQLITE_ABORT_ROLLBACK during execution of the OP_OpenRead
-   * SQLite opcode.  checkin_mtime() calls mtime_of_manifest_file() which
-   * creates a temporary table if it doesn't already exist, thus invalidating
-   * the prepared statement in the middle of its execution. */
+  if( blob_size(&sql)==0 ) return;
   db_multi_exec("CREATE TEMP TABLE IF NOT EXISTS ok(rid INTEGER PRIMARY KEY)");
-
-  /* Append an ORDER BY clause then compile the query. */
   blob_append_sql(&sql, " ORDER BY pathname");
   db_prepare(&q, "%s", blob_sql_text(&sql));
   blob_reset(&sql);
-
-  /* Bind the check-out version ID to the query if needed. */
   if( (flags & C_ALL) && (flags & C_MTIME) ){
     db_bind_int(&q, ":vid", db_lget_int("checkout", 0));
   }
 
-  /* Execute the query and assemble the report. */
-  blob_zero(&rewrittenPathname);
-  blob_zero(&rewrittenOrigName);
   while( db_step(&q)==SQLITE_ROW ){
     const char *zPathname = db_column_text(&q, 0);
+    int isManaged = db_column_int(&q, 5);
+    int isDeleted = db_column_int(&q, 1);
+    int isChnged = db_column_int(&q, 2);
+    int isNew = isManaged && !db_column_int(&q, 3);
+    int isRenamed = db_column_int(&q, 4);
+    const char *zOrigName = db_column_text(&q, 6);
+    const char *zMtime = db_column_text(&q, 7);
+    int size = db_column_int(&q, 8);
     const char *zClass = 0;
-    int isManaged = db_column_int(&q, 7);
-    const char *zMtime = db_column_text(&q, 1);
-    int size = db_column_int(&q, 2);
-    int isDeleted = db_column_int(&q, 3);
-    int isChnged = db_column_int(&q, 4);
-    int isNew = isManaged && !db_column_int(&q, 5);
-    int isRenamed = db_column_int(&q, 6);
-    const char *zOrigName = 0;
+    const char *zJson = "unmodified";
+    int jsonErr = 0;
+    int cliErr = 0;
     char *zFullName = mprintf("%s%s", g.zLocalRoot, zPathname);
     int isMissing = !file_isfile_or_link(zFullName);
+    int notAFile = isMissing && file_access(zFullName, F_OK)==0;
 
-    /* Determine the file change classification, if any. */
     if( isDeleted ){
-      if( flags & C_DELETED ){
-        zClass = "DELETED";
-      }
+      if( flags & C_DELETED ) zClass = "DELETED";
+      zJson = "deleted";
     }else if( isMissing ){
-      if( file_access(zFullName, F_OK)==0 ){
-        if( flags & C_MISSING ){
-          zClass = "NOT_A_FILE";
-        }
+      if( notAFile ){
+        if( flags & C_MISSING ) zClass = "NOT_A_FILE";
         if( flags & C_FATAL ){
           fossil_warning("not a file: %s", zFullName);
-          nErr++;
+          cliErr = 1;
         }
       }else{
-        if( flags & C_MISSING ){
-          zClass = "MISSING";
-        }
+        if( flags & C_MISSING ) zClass = "MISSING";
         if( flags & C_FATAL ){
           fossil_warning("missing file: %s", zFullName);
-          nErr++;
+          cliErr = 1;
         }
       }
     }else if( isNew ){
-      if( flags & C_ADDED ){
-        zClass = "ADDED";
-      }
+      if( flags & C_ADDED ) zClass = "ADDED";
     }else if( (flags & (C_UPDATED | C_CHANGED)) && isChnged==2 ){
       zClass = "UPDATED_BY_MERGE";
     }else if( (flags & C_ADDED) && isChnged==3 ){
@@ -288,62 +264,145 @@ static void status_report(
       zClass = "EXTRA";
     }
     if( (flags & C_RENAMED) && isRenamed ){
-      zOrigName = db_column_text(&q,8);
-      if( zClass==0 ){
-        zClass = "RENAMED";
+      if( zClass==0 ) zClass = "RENAMED";
+    }
+
+    /* /json/status keeps its own classification order. */
+    if( isDeleted ){
+      zJson = "deleted";
+    }else if( isNew ){
+      zJson = "new";
+    }else if( isMissing ){
+      zJson = notAFile ? "notAFile" : "missing";
+      jsonErr = 1;
+    }else if( isChnged ){
+      switch( isChnged ){
+        case 1:
+          zJson = file_contains_merge_marker(zFullName) ? "conflict" : "edited";
+          break;
+        case 2: zJson = "updatedByMerge"; break;
+        case 3: zJson = "addedByMerge"; break;
+        case 4: zJson = "updatedByIntegrate"; break;
+        case 5: zJson = "addedByIntegrate"; break;
+        case 6: zJson = "+exec"; break;
+        case 7: zJson = "+symlink"; break;
+        case 8: zJson = "-exec"; break;
+        case 9: zJson = "unlink"; break;
       }
     }
 
-    /* Only report files for which a change classification was determined. */
-    if( zClass ){
-      if( flags & C_COMMENT ){
-        blob_append(report, "# ", 2);
+    db_multi_exec(
+      "INSERT INTO status_change(pathname,origname,renamed,managed,"
+      " mtime,size,cliChange,jsonChange,jsonErr,cliErr)"
+      " VALUES(%Q,%Q,%d,%d,%Q,%d,%Q,%Q,%d,%d)",
+      zPathname, zOrigName, isRenamed, isManaged, zMtime, size,
+      zClass, zJson, jsonErr, cliErr
+    );
+    free(zFullName);
+  }
+  db_finalize(&q);
+}
+
+/*
+** Stage the files that /json/status reports.
+*/
+void status_stage_for_json(void){
+  status_stage_changes(C_ALL & ~C_UNCHANGED, 0);
+}
+
+/*
+** Generate text describing all changes.
+**
+** If pJson is not 0, the output goes to the JSON object that is open in it, as
+** its members "changes" and "merges", instead of to report.  Then the flags
+** that select optional columns are ignored.
+**
+** We assume that vfile_check_signature has been run.
+*/
+static void status_report(
+  Blob *report,          /* Append the status report here */
+  Json *pJson,           /* Or add it here, if this is not 0 */
+  unsigned flags         /* Filter and other configuration flags */
+){
+  Stmt q;
+  int nErr = 0;
+  Blob rewrittenOrigName, rewrittenPathname;
+
+  if( pJson ){
+    flags &= ~(C_MTIME|C_SIZE|C_COMMENT|C_CLASSIFY);
+    json_open_array(pJson, "changes");
+  }
+
+  /* Skip the file report if no files are requested at all. */
+  if( !(flags & (C_ALL | C_EXTRA)) ){
+     goto skipFiles;
+  }
+
+  status_stage_changes(flags, 1);
+  blob_zero(&rewrittenPathname);
+  blob_zero(&rewrittenOrigName);
+  db_prepare(&q,
+    "SELECT pathname, mtime, size, renamed, origname, cliChange, cliErr"
+    "  FROM status_change ORDER BY pathname"
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zPathname = db_column_text(&q, 0);
+    const char *zMtime = db_column_text(&q, 1);
+    int size = db_column_int(&q, 2);
+    int isRenamed = db_column_int(&q, 3);
+    const char *zOrigName = isRenamed ? db_column_text(&q, 4) : 0;
+    const char *zClass = db_column_text(&q, 5);
+    char *zFullName;
+    nErr += db_column_int(&q, 6);
+    if( zClass==0 ) continue;
+    zFullName = mprintf("%s%s", g.zLocalRoot, zPathname);
+    if( flags & C_COMMENT ){
+      blob_append(report, "# ", 2);
+    }
+    if( flags & C_CLASSIFY ){
+      blob_appendf(report, "%-10s ", zClass);
+    }
+    if( flags & C_MTIME ){
+      blob_append(report, zMtime, -1);
+      blob_append(report, "  ", 2);
+    }
+    if( flags & C_SIZE ){
+      blob_appendf(report, "%7d ", size);
+    }
+    if( flags & C_RELPATH ){
+      file_relative_name(zFullName, &rewrittenPathname, 0);
+      zPathname = blob_str(&rewrittenPathname);
+      if( zPathname[0]=='.' && zPathname[1]=='/' ){
+        zPathname += 2;
       }
-      if( flags & C_CLASSIFY ){
-        blob_appendf(report, "%-10s ", zClass);
-      }
-      if( flags & C_MTIME ){
-        blob_append(report, zMtime, -1);
-        blob_append(report, "  ", 2);
-      }
-      if( flags & C_SIZE ){
-        blob_appendf(report, "%7d ", size);
-      }
-      if( flags & C_RELPATH ){
-        /* If C_RELPATH, display paths relative to current directory. */
-        file_relative_name(zFullName, &rewrittenPathname, 0);
-        zPathname = blob_str(&rewrittenPathname);
-        if( zPathname[0]=='.' && zPathname[1]=='/' ){
-          zPathname += 2;  /* no unnecessary ./ prefix */
+      if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
+        char *zOrigFullName = mprintf("%s%s", g.zLocalRoot, zOrigName);
+        file_relative_name(zOrigFullName, &rewrittenOrigName, 0);
+        zOrigName = blob_str(&rewrittenOrigName);
+        fossil_free(zOrigFullName);
+        if( zOrigName[0]=='.' && zOrigName[1]=='/' ){
+          zOrigName += 2;
         }
-        if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
-          char *zOrigFullName = mprintf("%s%s", g.zLocalRoot, zOrigName);
-          file_relative_name(zOrigFullName, &rewrittenOrigName, 0);
-          zOrigName = blob_str(&rewrittenOrigName);
-          fossil_free(zOrigFullName);
-          if( zOrigName[0]=='.' && zOrigName[1]=='/' ){
-            zOrigName += 2;  /* no unnecessary ./ prefix */
-          }
-        }
       }
-      if( pJson ){
-        json_open_object(pJson, 0);
-        json_add_str(pJson, "change", zClass);
-        json_add_str(pJson, "name", zPathname);
-        json_add_str(pJson, "oldName", zOrigName);
-        json_close(pJson);
-      }else{
-        if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
-          blob_appendf(report, "%s  ->  ", zOrigName);
-        }
-        blob_appendf(report, "%s\n", zPathname);
+    }
+    if( pJson ){
+      json_open_object(pJson, 0);
+      json_add_str(pJson, "change", zClass);
+      json_add_str(pJson, "name", zPathname);
+      json_add_str(pJson, "oldName", zOrigName);
+      json_close(pJson);
+    }else{
+      if( (flags & (C_FILTER ^ C_RENAMED)) && zOrigName ){
+        blob_appendf(report, "%s  ->  ", zOrigName);
       }
+      blob_appendf(report, "%s\n", zPathname);
     }
     free(zFullName);
   }
   blob_reset(&rewrittenPathname);
   blob_reset(&rewrittenOrigName);
   db_finalize(&q);
+  goto skipFiles;
 
   /* If C_MERGE, put merge contributors at the end of the report. */
 skipFiles:

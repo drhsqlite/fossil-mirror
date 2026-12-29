@@ -45,6 +45,7 @@ void json_page_status(Json *pPay){
       return;
   }
   vfile_check_signature(vid, 0);
+  status_stage_for_json();
   /* TODO: dupe show_common_info() state */
   json_open_object(pPay, "checkout");
 
@@ -70,56 +71,16 @@ void json_page_status(Json *pPay){
   json_open_array(pPay, "files");
 
   db_prepare(&q,
-    "SELECT pathname, deleted, chnged, rid, "
-    " coalesce(origname!=pathname,0) AS renamed,"
-    " origname"
-    "  FROM vfile "
-    " WHERE is_selected(id)"
-    "   AND (chnged OR deleted OR rid=0 OR pathname!=origname) ORDER BY 1"
+    "SELECT pathname, origname, renamed, jsonChange, jsonErr"
+    "  FROM status_change ORDER BY pathname"
   );
   while( db_step(&q)==SQLITE_ROW ){
     const char *zPathname = db_column_text(&q,0);
-    int isDeleted = db_column_int(&q, 1);
-    int isChnged = db_column_int(&q,2);
-    int isNew = db_column_int(&q,3)==0;
-    int isRenamed = db_column_int(&q,4);
-    char const * zStatus = "unmodified";
-    char * zFullName = mprintf("%s%s", g.zLocalRoot, zPathname);
-    if( isDeleted ){
-      zStatus = "deleted";
-    }else if( isNew ){
-      zStatus = "new" /* maintenance reminder: MUST come
-                         BEFORE the isChnged checks. */;
-    }else if( !file_isfile_or_link(zFullName) ){
-      if( file_access(zFullName, F_OK)==0 ){
-        zStatus = "notAFile";
-        ++nErr;
-      }else{
-        zStatus = "missing";
-        ++nErr;
-      }
-    }else if( isChnged ){
-      switch( isChnged ){
-        /* These numbers from checkin.c: status_report() */
-        case 1:
-          if( file_contains_merge_marker(zFullName) ){
-            zStatus = "conflict";
-          }else{
-            zStatus = "edited";
-          }
-          break;
-        case 2: zStatus = "updatedByMerge"; break;
-        case 3: zStatus = "addedByMerge"; break;
-        case 4: zStatus = "updatedByIntegrate"; break;
-        case 5: zStatus = "addedByIntegrate"; break;
-        case 6: zStatus = "+exec"; break;
-        case 7: zStatus = "+symlink"; break;
-        case 8: zStatus = "-exec"; break;
-        case 9: zStatus = "unlink"; break;
-      }
-    }
+    int isRenamed = db_column_int(&q,2);
+    char const * zStatus = db_column_text(&q,3);
+    nErr += db_column_int(&q, 4);
     json_open_object(pPay, 0);
-    if( isRenamed ) json_add_column(pPay, "priorName", q.pStmt, 5);
+    if( isRenamed ) json_add_column(pPay, "priorName", q.pStmt, 1);
     json_add_str(pPay, "name", zPathname);
     if( isRenamed && zStatus[0]!='?' ){
       json_open_array(pPay, "status");
@@ -130,7 +91,6 @@ void json_page_status(Json *pPay){
       json_add_str(pPay, "status", isRenamed ? "renamed" : zStatus);
     }
     json_close(pPay);
-    free(zFullName);
   }
   db_finalize(&q);
   json_close(pPay);
