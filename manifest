@@ -1,5 +1,5 @@
-C Fixed\sa\sbug\sin\s`fossil\sdiff\s--verbose\s--from\sNAME`\sthat\scaused\sit\sto\nreport\szero\sdiffs\sdespite\s`-v`\sfor\sfiles\sthat\swere\sremoved\sacross\sthe\ndiff's\sspan.\s\sOne-word\sfix\sin\sthe\sSQL,\splus\sa\sbacking\stest.
-D 2026-12-28T23:49:41.313
+C Aligned\sthe\sbuild\ssystem\swith\n[https://msteveb.github.io/autosetup/articles/handling-cflags/\s|\npublished\sAutosetup\spolicy],\sto\sallow\supstream\schanges\sto\smerge\sin\ncleanly.
+D 2026-12-29T00:18:37.604
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -13,11 +13,11 @@ F BUILD.txt a92d9dc35ad8b4dfb7c1e35278362da66ccbc5a41ee6decdd8727e17fd4542e0
 F COPYRIGHT-BSD2.txt f99187d1905883d3b3cff4c5f97687290b1f3edf
 F Dockerfile 609deb40ad1d5fed540cab1ec0a99aedf9b5c9e75d877cea4da6ffdf02b6009c
 F Makefile.classic 25ea72b6fe8959b5bbd638363af82dec3ba475c09ea79918deda199eb15c3d3a
-F Makefile.in 0179e801e4c3ad5fb24f555c9cf6d165e92732693e4e6990ca2235ea4a4badcb
+F Makefile.in 0c3f970c421bdc0299c1f0f8941809f83c81369b4579373e1ee700524f9be5b5
 F Makefile.osx-jaguar 1ef6fd900a465cbfab191ae03df559cb6a309131cdf9bebbd7ed38fe4d7cb674
 F README.md 597251593cf09dbd57f456d4cc3b74de75cd758f5ebff9654a99e3678b6dccbc
 F VERSION 64a13b480b4a6962246f7338be9405a4a51de56cf8a203baaacb9cc46305e867
-F auto.def bc62dc54eacd30174691f2620688436a1257e371d53c166beefac383fbb50d8b
+F auto.def db2574143586af08d0df78d45fa21a2f4c597436052cfb3a36427a407f6f2a5f
 F autosetup/LICENSE 34b2f1d7acba3eeb992e4281307640989cd08d0a
 F autosetup/README.autosetup a78ff8c4a3d2636a4268736672a74bf14a82f42687fcf0631a70c516075c031e
 F autosetup/autosetup 9416ffdcdd6e2dbf7f6d1e5c890078518930f8af7722a950eacc28c7f151d2d6 x
@@ -971,7 +971,7 @@ F www/mirrorlimitations.md e143bf1b745cf95a049e77745ad63db8d278863f92fe3d0f65c0f
 F www/mirrortogithub.md 88421f30a77e9e52fd72e0ee2094a1b71126a92307bd63b93789812d438307d6
 F www/mkindex.tcl 4095d1b91193900ace873c8213d9d2658d45ce3ec6f441ad3b6e12a274e71229 x
 F www/newrepo.wiki 8192ea396a087f94064c6a13cb03b81bf26d8be4809cd1d8a3d42eb3d508094c
-F www/packaging.md 9a958792301b7aa9132bde0a64d33cefdd8aead0797e58e4ad790ce6e200ff3e
+F www/packaging.md 7a0e3db4db966a783c28ea11051fc580779698ba02713181d33a4b800336675c
 F www/password.wiki b00115320bd1a6ebb4dc778b85ad60c1d8e3dc0749a8df2da249319338ba1db3
 F www/patchcmd.md eec1e87eb12649e85ff434833e63c2e169195e70333ca4510238b298f54a955e
 F www/permutedindex.html 196e28c0111694bd9a74c1a7a498cef7bdcbf994adf7dfc92da694577ffacdfc
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 7031f0d81eca72c1e3cc3047a76a9ffccb4cdb0000dd306f339edda606f11ea6
-R 6c73ddf1294a8decee8a13c3bf20c021
+P c34038527b1d1249156505d5e227df2b1d8acd20093b1436adc12681a8ca5907
+R 25840740a6c8ba3f5cf1c863369cfacb
 U wyoung
-Z bee51cb27b11ef2a7f579e6527282252
+Z e8740d7ecd39d196f7de6d2a1565614e
 # Remove this line to create a well-formed Fossil manifest.
