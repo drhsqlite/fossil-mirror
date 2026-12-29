@@ -120,11 +120,15 @@ static void json_branch_list(Json *pPay){
   }
 
   branch_prepare_list_query(&q, branchListFlags, 0, 0, 0); /* Allow a user? */
-  json_open_array(pPay, "branches");
-  while((SQLITE_ROW==db_step(&q))){
-    json_add_column(pPay, 0, q.pStmt, 0);
+  /* The prepared SELECT already orders by name.  json_group_array() keeps
+  ** that order, and an empty list is []. */
+  if( !json_add_sql(pPay, "branches",
+        "SELECT json_group_array(name) FROM (%s)",
+        sqlite3_sql(q.pStmt))
+  ){
+    json_open_array(pPay, "branches");
+    json_close(pPay);
   }
-  json_close(pPay);
   json_close(pPay);
   db_finalize(&q);
 }
