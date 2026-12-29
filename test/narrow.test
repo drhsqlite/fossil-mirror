@@ -175,5 +175,122 @@ fossil test-phantoms --count
 test narrow-unchanged {[string trim $RESULT] eq ""}
 
 ###############################################################################
+# Prune copies of the repository.  src/old.c is renamed to doc/new.txt, and
+# changed twice after that.  Its versions are stored as a chain of deltas:
+# the one in src is a delta of the 1st one in doc, which is a delta of the 2nd.
+# Private content is not omitted, even after a sync has cleared the UNSENT
+# table, as that sync does not send it.
+
+proc sql_in {repo sql} {
+  return [string map {\r ""} [fossil_sql $sql $repo]]
+}
+proc rid_of {text} {
+  global RESULT
+  write_file rid_of.tmp $text
+  fossil sha3sum rid_of.tmp
+  return "(SELECT rid FROM blob WHERE uuid='[lindex $RESULT 0]')"
+}
+proc prune_copy {repo args} {
+  file delete $repo
+  fossil backup $repo
+  fossil test-narrow-prune --force {*}$args $repo
+}
+
+set body [string repeat "A line that all of the versions have in common.\n" 20]
+write_file src/old.c "version 1\n$body"
+fossil add src/old.c
+fossil commit -m c4
+fossil mv --hard src/old.c doc/new.txt
+write_file doc/new.txt "version 2\n$body"
+fossil commit -m c5
+write_file doc/new.txt "version 3\n$body"
+fossil commit -m c6
+set v1 [rid_of "version 1\n$body"]
+set v2 [rid_of "version 2\n$body"]
+set v3 [rid_of "version 3\n$body"]
+test narrow-prune-setup {
+  [fossil_sql "SELECT (SELECT srcid FROM delta WHERE rid=$v1)=$v2,
+                      (SELECT srcid FROM delta WHERE rid=$v2)=$v3"] eq {1|1}
+}
+write_file doc/private.txt "private\n"
+fossil add doc/private.txt
+fossil commit --private -m c7
+fossil_sql "DELETE FROM unsent"
+test narrow-private {
+  [fossil_sql "SELECT count(*) FROM private WHERE rid=[rid_of private\n]"] eq 1
+}
+
+# The omitted artifacts are root.txt, version 1 of doc/big.txt (version 2 is
+# an attachment) and versions 2 and 3 of doc/new.txt.
+#
+set nEvent [fossil_sql "SELECT count(*) FROM event"]
+prune_copy narrow.fossil --include src
+test narrow-prune {[string match "4 artifacts deleted*" $RESULT]}
+test narrow-prune-phantoms {
+  [sql_in narrow.fossil {
+     SELECT group_concat(name) FROM (
+       SELECT DISTINCT name FROM phantom, mlink, filename
+        WHERE fid=phantom.rid AND filename.fnid=mlink.fnid ORDER BY name)
+  }] eq {doc/big.txt,doc/new.txt,root.txt}
+}
+test narrow-prune-scope {
+  [sql_in narrow.fossil \
+     "SELECT name, value FROM config WHERE name GLOB 'narrow-*'"] eq
+  {narrow-include|src}
+}
+test narrow-prune-history {
+  [sql_in narrow.fossil "SELECT count(*) FROM event"] eq $nEvent
+}
+test narrow-prune-undelta {
+  [sql_in narrow.fossil "SELECT count(*) FROM delta WHERE rid=$v1"] eq 0
+}
+test narrow-prune-content {
+  [sql_in narrow.fossil "SELECT count(*) FROM blob
+     WHERE rid IN ($v1,[rid_of private\n]) AND content(uuid) IS NOT NULL"] eq 2
+}
+fossil test-integrity -R narrow.fossil
+test narrow-prune-integrity {[string match "* 0 errors*" $RESULT]}
+
+# A rebuild keeps the phantoms and the scope.  There is nothing more to delete
+# after that.
+#
+fossil rebuild narrow.fossil
+test narrow-prune-rebuild {
+  [sql_in narrow.fossil "SELECT (SELECT count(*) FROM phantom),
+     (SELECT value FROM config WHERE name='narrow-include')"] eq {4|src}
+}
+fossil test-narrow-prune -f --include src narrow.fossil
+test narrow-prune-again {[string match "0 artifacts deleted*" $RESULT]}
+
+# If the end of a delta chain is already a phantom, then an artifact to keep
+# cannot be expanded.  The chain that it needs is not deleted.
+#
+file delete chain.fossil
+fossil backup chain.fossil
+fossil sql -R chain.fossil "
+  INSERT INTO phantom VALUES($v3);
+  UPDATE blob SET size=-1, content=NULL WHERE rid=$v3"
+fossil test-narrow-prune -f --include src chain.fossil
+test narrow-prune-chain {
+  [string match "2 artifacts deleted*" $RESULT] &&
+  [sql_in chain.fossil "SELECT (SELECT srcid FROM delta WHERE rid=$v1)=$v2,
+     (SELECT size>=0 FROM blob WHERE rid=$v2)"] eq {1|1}
+}
+
+# An error leaves the repository as it is, and so does any answer but "y".
+#
+file delete same.fossil
+fossil backup same.fossil
+fossil test-narrow-prune -f --include none same.fossil -expectError
+test narrow-prune-error {[string match "*no file is in scope*" $RESULT]}
+fossil test-narrow-prune same.fossil -expectError
+test narrow-prune-usage {[string match "*Usage:*" $RESULT]}
+fossil_maybe_answer n test-narrow-prune --include src same.fossil -expectError
+test narrow-prune-unchanged {
+  [sql_in same.fossil "SELECT (SELECT count(*) FROM phantom),
+     (SELECT count(*) FROM config WHERE name GLOB 'narrow-*')"] eq {0|0}
+}
+
+###############################################################################
 
 test_cleanup

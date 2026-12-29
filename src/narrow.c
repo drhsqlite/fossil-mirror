@@ -20,6 +20,14 @@
 ** A narrow clone is a clone that omits the content of some files.  It
 ** holds all check-ins and every other control artifact, so its history is
 ** complete.  The files whose content is held are said to be "in scope".
+**
+** The scope is in two rows of the CONFIG table of the repository, named
+** "narrow-include" and "narrow-exclude".  Each is a list in the format of the
+** --include and --exclude options. A repository that has neither row is not
+** narrow.
+**
+** Omitted content is an ordinary phantom.  Nothing marks it as omitted on
+** purpose, as this follows from the scope.
 */
 #include "config.h"
 #include "narrow.h"
@@ -96,7 +104,8 @@ int narrow_in_scope(Glob *pInclude, Glob *pExclude, const char *zName){
 ** Only the content of a file can be omitted, and only if none of the names
 ** that the content ever had is in scope.  An artifact that is also used in
 ** some other way, such as an attachment, is not omitted.  Neither is an
-** artifact that has not been pushed, as this might be the only copy.
+** artifact that is private or that has not been pushed, as this might be
+** the only copy.
 */
 void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
   Stmt q, ins;
@@ -124,8 +133,95 @@ void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
     " EXCEPT SELECT objid FROM event"
     " EXCEPT SELECT rid FROM tagxref"
     " EXCEPT SELECT blob.rid FROM attachment, blob WHERE blob.uuid=src"
+    " EXCEPT SELECT rid FROM private"
     " EXCEPT SELECT rid FROM unsent;"
   );
+}
+
+/*
+** Save the scope in the repository.  A NULL or empty zInclude or zExclude
+** means that there is no such list.
+*/
+void narrow_set_scope(const char *zInclude, const char *zExclude){
+  db_begin_transaction();
+  db_unset("narrow-include", 0);
+  db_unset("narrow-exclude", 0);
+  if( zInclude && zInclude[0] ) db_set("narrow-include", zInclude, 0);
+  if( zExclude && zExclude[0] ) db_set("narrow-exclude", zExclude, 0);
+  db_end_transaction(0);
+}
+
+/*
+** Load the scope of the repository into *ppInclude and *ppExclude, which
+** the caller must free using glob_free().  Return false if the repository
+** is not narrow.
+**
+** This does not use db_get(), as that falls back to the global_config table.
+*/
+int narrow_get_scope(Glob **ppInclude, Glob **ppExclude){
+  char *zInclude;
+  char *zExclude;
+  zInclude = db_text(0,"SELECT value FROM config WHERE name='narrow-include'");
+  zExclude = db_text(0,"SELECT value FROM config WHERE name='narrow-exclude'");
+  *ppInclude = glob_create(zInclude);
+  *ppExclude = glob_create(zExclude);
+  fossil_free(zInclude);
+  fossil_free(zExclude);
+  return *ppInclude!=0 || *ppExclude!=0;
+}
+
+/*
+** If the repository is narrow, delete all content that is out of scope.
+** The deleted artifacts become phantoms.  Return how many there are.
+**
+** This does not make the repository file smaller.  Use VACUUM for that.
+*/
+int narrow_prune(void){
+  Glob *pInclude, *pExclude;
+  Bag toUndelta;
+  Stmt q;
+  int rid;
+  int nPrune;
+
+  if( !narrow_get_scope(&pInclude, &pExclude) ) return 0;
+  db_begin_transaction();
+  narrow_compute_omit(pInclude, pExclude);
+  glob_free(pInclude);
+  glob_free(pExclude);
+
+  /* Expand the artifacts to keep that are a delta of one to delete */
+  bag_init(&toUndelta);
+  db_prepare(&q, "SELECT rid FROM delta"
+                 " WHERE srcid IN narrow_omit AND rid NOT IN narrow_omit");
+  while( db_step(&q)==SQLITE_ROW ){
+    bag_insert(&toUndelta, db_column_int(&q, 0));
+  }
+  db_finalize(&q);
+  for(rid=bag_first(&toUndelta); rid>0; rid=bag_next(&toUndelta, rid)){
+    content_undelta(rid);
+    verify_before_commit(rid);
+  }
+  bag_clear(&toUndelta);
+
+  /* An artifact cannot be expanded if its delta chain ends at a phantom.
+  ** Keep all of that chain, so that it works again when the phantom gets
+  ** its content. */
+  do{
+    db_multi_exec("DELETE FROM narrow_omit WHERE rid IN"
+                  " (SELECT srcid FROM delta WHERE rid NOT IN narrow_omit)");
+  }while( db_changes()>0 );
+
+  nPrune = db_int(0, "SELECT count(*) FROM blob"
+                     " WHERE rid IN narrow_omit AND size>=0");
+  db_multi_exec(
+    "UPDATE blob SET rcvid=0, size=-1, content=NULL"
+    " WHERE rid IN narrow_omit AND size>=0;"
+    "DELETE FROM delta WHERE rid IN narrow_omit;"
+    "INSERT OR IGNORE INTO phantom SELECT rid FROM narrow_omit;"
+  );
+  content_clear_cache(0);
+  db_end_transaction(0);
+  return nPrune;
 }
 
 /*
@@ -139,6 +235,27 @@ static char *narrow_find_list(const char *zLong, const char *zShort){
     zList = zList ? mprintf("%z,%s", zList, zArg) : mprintf("%s", zArg);
   }
   return zList;
+}
+
+/*
+** Compute the TEMP tables of narrow_compute_omit() for a scope that comes
+** from the command line.  It is a fatal error if zInclude leaves no file in
+** scope.
+*/
+static void narrow_check_scope(const char *zInclude, const char *zExclude){
+  Glob *pInclude = glob_create(zInclude);
+  Glob *pExclude = glob_create(zExclude);
+  narrow_compute_omit(pInclude, pExclude);
+  if( pInclude!=0
+   && db_exists("SELECT 1 FROM filename")
+   && !db_exists("SELECT 1 FROM narrow_name")
+  ){
+    fossil_fatal("no file is in scope with --include \"%s\"", zInclude);
+  }
+  narrow_warn_unused(pInclude, "--include");
+  narrow_warn_unused(pExclude, "--exclude");
+  glob_free(pInclude);
+  glob_free(pExclude);
 }
 
 /*
@@ -176,8 +293,6 @@ static char *narrow_find_list(const char *zLong, const char *zShort){
 void test_narrow_cmd(void){
   char *zInclude;
   char *zExclude;
-  Glob *pInclude;
-  Glob *pExclude;
   int listFlag;
   int omittedFlag;
   int nName, nNameOmit;       /* Number of filenames */
@@ -195,17 +310,7 @@ void test_narrow_cmd(void){
   verify_all_options();
   if( g.argc!=2 ) usage("?OPTIONS?");
 
-  pInclude = glob_create(zInclude);
-  pExclude = glob_create(zExclude);
-  narrow_compute_omit(pInclude, pExclude);
-  if( pInclude!=0
-   && db_exists("SELECT 1 FROM filename")
-   && !db_exists("SELECT 1 FROM narrow_name")
-  ){
-    fossil_fatal("no file is in scope with --include \"%s\"", zInclude);
-  }
-  narrow_warn_unused(pInclude, "--include");
-  narrow_warn_unused(pExclude, "--exclude");
+  narrow_check_scope(zInclude, zExclude);
   if( listFlag || omittedFlag ){
     db_prepare(&q, "SELECT name FROM filename"
                    " WHERE (fnid IN narrow_name)<>%d ORDER BY name",
@@ -242,8 +347,72 @@ void test_narrow_cmd(void){
   fossil_print("kept artifacts that are a delta of an omitted one: %d\n",
     db_int(0, "SELECT count(*) FROM delta"
               " WHERE srcid IN narrow_omit AND rid NOT IN narrow_omit"));
-  glob_free(pInclude);
-  glob_free(pExclude);
+  fossil_free(zInclude);
+  fossil_free(zExclude);
+}
+
+/*
+** COMMAND: test-narrow-prune
+**
+** Usage: %fossil test-narrow-prune ?OPTIONS? REPOSITORY
+**
+** Turn REPOSITORY into a narrow clone, by deleting the content of all files
+** that --include and --exclude omit.  See the [[test-narrow]] command for
+** the meaning of these options.  At least one of them is required.
+**
+** This is for testing only.  USE IT ONLY ON A COPY OF A REPOSITORY.  The
+** content is permanently deleted, and other commands do not know yet about
+** narrow clones.  A sync downloads the content again, and a commit from
+** a check-out of REPOSITORY can delete the omitted files from the project.
+**
+** The user is prompted to confirm unless the --force option is used.
+**
+** Options:
+**    -f|--force              Do not prompt for confirmation
+**    -X|--exclude LIST       Files, directories and GLOBs to omit
+**    --include LIST          Files, directories and GLOBs to keep
+*/
+void test_narrow_prune_cmd(void){
+  char *zInclude;
+  char *zExclude;
+  int forceFlag;
+  int nPrune;
+  i64 szBefore;
+
+  zExclude = narrow_find_list("exclude", "X");
+  zInclude = narrow_find_list("include", 0);
+  forceFlag = find_option("force","f",0)!=0;
+
+  /* We should be done with options.. */
+  verify_all_options();
+  if( g.argc!=3 || (zInclude==0 && zExclude==0) ){
+    usage("?--include LIST? ?--exclude LIST? REPOSITORY");
+  }
+  db_open_repository(g.argv[2]);
+  narrow_check_scope(zInclude, zExclude);
+  if( !forceFlag ){
+    Blob ans;
+    char cReply;
+    prompt_user(
+         "This permanently deletes content from the repository.\n"
+         "Use it only on a copy.  Continue (y/N)? ", &ans);
+    cReply = blob_str(&ans)[0];
+    if( cReply!='y' && cReply!='Y' ){
+      fossil_exit(1);
+    }
+  }
+  szBefore = file_size(g.argv[2], ExtFILE);
+  db_begin_transaction();
+  narrow_set_scope(zInclude, zExclude);
+  nPrune = narrow_prune();
+  db_end_transaction(0);
+  db_unprotect(PROTECT_ALL);
+  db_multi_exec("VACUUM");
+  db_protect_pop();
+  db_close(1);
+  fossil_print("%,d artifacts deleted\n", nPrune);
+  fossil_print("repository size: %,lld bytes, was %,lld\n",
+               file_size(g.argv[2], ExtFILE), szBefore);
   fossil_free(zInclude);
   fossil_free(zExclude);
 }

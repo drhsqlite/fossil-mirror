@@ -1,5 +1,5 @@
-C Start\sthe\snarrow-clone\sbranch,\sfor\sclones\sthat\shold\sthe\sfull\shistory\sbut\sonly\sthe\scontent\sof\sselected\sfiles.\sThis\sfirst\sstep\sadds\sthe\stest-narrow\scommand,\swhich\sreports\show\smuch\ssmaller\sa\srepository\swould\sbe\sif\sthe\scontent\sof\sfiles\sselected\sby\s--include\sand\s--exclude\swere\somitted.\n
-D 2026-12-29T20:19:56.667
+C Save\sthe\sscope\sof\sa\snarrow\sclone\sin\sthe\sCONFIG\stable,\sand\sadd\sthe\stest-narrow-prune\scommand,\swhich\sdeletes\sthe\scontent\sof\sall\sfiles\sthat\sare\sout\sof\sscope\sfrom\sa\scopy\sof\sa\srepository.\sContent\sthat\sis\sprivate\sor\sthat\swas\snot\spushed\sis\skept,\swhich\salso\sfixes\sthe\sreport\sof\stest-narrow.\n
+D 2026-12-29T21:38:41.964
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -519,7 +519,7 @@ F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
 F src/name.c a187f6c462e393637c0c6d2f5d0ea8464b4826b48bff65594cac4879495226bd
-F src/narrow.c b669af789d84c2b5e3cf90e5a8ede6a12ab50c005cad8fb8939007eb46f8b47b
+F src/narrow.c 68ab1b090b51dcf9be23dda7c0f329ff896f322d0f3658ddc7886d389d19c8eb
 F src/patch.c eba817e8649318f1447b0dbb82b260ac493e3c208adc2b9f4472f73dbc54fb1b
 F src/path.c c50d4b68876f83c628e0445a4576ede10024091e19eb88b67e5187aef13d31ec
 F src/piechart.c 9f764d8695b0fda40f4f9fbd1a10d9bbdae7973274de7f60d86794178d61eb15
@@ -615,7 +615,7 @@ F src/xsystem.c 9c280a9dbfd89758bc7dc63f143f8c35af9a263d37cdcc2467c72b9c2f5fb275
 F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md 0a773a72a0aa29bf574e315cd53d2a3ec97e4a58c38d691f8334080fbe6448e1
+F test/README.md 7d353df83198fcff69df10eb0d9a3b2d2a04a69eaf5bd80f8b87db3b33713a56
 F test/addremove.test 3dfd55b98df3ecc3094782610ee8c3440a1b3e17677d8ef2a96146dd75be0c01
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
@@ -675,7 +675,7 @@ F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test a4f31b50310575dc80664adc76336017611310815c0a85e54b79f12f40c3b49a
-F test/narrow.test b3475f4c854eb4db88ba2deec2e2b1faac37b07291d0792843ee467e264ad53b
+F test/narrow.test c2063f5613d9c6cf384362b68d1773ce25fa2a532f533fb676883ad4006103ac
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1045,11 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 6b3fef1f02bb8ef4e45e06eba15f25194f066ed88b39c3b45b7b3efe0e4dd9c2
-R 4f56fa47ab8929652358fb89aa3ca1fd
-T *branch * narrow-clone
-T *sym-narrow-clone *
-T -sym-trunk *
+P 7327d350a2567f8a463f7ac1e5940cccb0a36715ef80507c468203be4cb0ef17
+R d58e73f6e48fe5a26c5a8a1a50bd0b47
 U mgagnon
-Z 129a7423a84d737192d7cb3123126756
+Z cb2f90fa50a42d2cddc82f1a86eaf08b
 # Remove this line to create a well-formed Fossil manifest.
