@@ -178,22 +178,26 @@ which was started with the `--localauth` flag, the `authToken` is ignored
 The Anonymous user requires special handling because he has a random
 password.
 
-First fetch the password and the so-called "captcha seed" via this
-request:
+First fetch the so-called "captcha seed" via this request:
 
 `/json/anonymousPassword`
 
-It will return a payload in the form:
+HTTP returns a payload in the form:
 
 ```json
 {
-"seed": a_32_bit_unsigned_integer,
-"password": "1234abcd" /*hexadecimal STRING*/
+"seed": a_32_bit_unsigned_integer
 }
 ```
 
-The "seed" and "password" values of the response payload must be set as
-the "anonymousSeed" and "password" fields (respectively) of the
+The client must solve the captcha for that seed, the same way HTML
+anonymous login shows a captcha for the visitor to read.  HTTP does
+not return the decoded password.  The command-line form
+`fossil json anonymousPassword` still includes `password`, because
+that caller already has the repository.
+
+The "seed" value and the captcha answer must be set as the
+"anonymousSeed" and "password" fields (respectively) of the
 subsequent login request. The login request is identical to
 non-anonymous login except that extra "anonymousSeed" property is
 required.

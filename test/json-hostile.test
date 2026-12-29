@@ -479,7 +479,11 @@ set reply [json_hostile_http /json/version]
 test_eq json-hostile-robot-local [json_hostile_code $reply] -
 set reply [fossil_http .rep.fossil [request_get /json/anonymousPassword] \
                --ipaddr 9.9.9.9]
-set login [dict get [json::values [json_decode [reply_body $reply]]] payload]
+set anonHttp [dict get [json::values [json_decode [reply_body $reply]]] payload]
+test json-hostile-anon-http-seed {[dict exists $anonHttp seed]
+    && ![dict exists $anonHttp password]}
+fossil_raw json anonymousPassword
+set login [dict get [json::values [json_decode $RESULT]] payload]
 set path /json/login
 set body [subst {{"payload":{"name":"anonymous",
     "anonymousSeed":[dict get $login seed],

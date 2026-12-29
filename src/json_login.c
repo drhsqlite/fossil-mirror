@@ -190,7 +190,12 @@ void json_page_anon_password(Json *pPay){
   unsigned const int seed = captcha_seed();
   json_open_object(pPay, 0);
   json_add_int(pPay, "seed", seed);
-  json_add_str(pPay, "password", captcha_decode(seed, 0));
+  if( !g.isHTTP ){
+    /* CLI has the repository, so it may print the captcha answer.
+    ** HTTP returns only the seed.  The client solves the captcha,
+    ** as HTML anonymous login does. */
+    json_add_str(pPay, "password", captcha_decode(seed, 0));
+  }
   json_close(pPay);
 }
 

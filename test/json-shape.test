@@ -414,10 +414,12 @@ json_shape_http http-user-list {} /json/user/list "" $shapeCookie
 json_shape_http http-logout {} /json/logout {{}} $shapeCookie
 json_shape_http http-logout-nobody {} /json/logout {{}} {}
 json_shape_http http-anonymousPassword {} /json/anonymousPassword "" {}
+fossil_raw json anonymousPassword
+set shapeAnon [dict get [json::values [json_decode $RESULT]] payload]
 json_shape_http http-login-anonymous {} /json/login \
     [subst {{"payload":{"name":"anonymous",
-      "anonymousSeed":[json_shape_get payload seed],
-      "password":"[json_shape_get payload password]"}}}] {}
+      "anonymousSeed":[dict get $shapeAnon seed],
+      "password":"[dict get $shapeAnon password]"}}}] {}
 
 ###############################################################################
 # Requests that write

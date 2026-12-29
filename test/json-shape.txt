@@ -2225,7 +2225,6 @@ timestamp integer
 command string
 fossil string
 payload object
-payload.password string
 payload.seed integer
 procTimeMs integer
 procTimeUs integer
