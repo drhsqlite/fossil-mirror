@@ -179,9 +179,8 @@ static void json_tag_find(Json *pPay){
   char const * zType = NULL;
   char const * zType2 = NULL;
   char fRaw = 0;
-  Stmt q = empty_Stmt;
+  Blob sql = empty_blob;
   int limit = 0;
-  int n = 0;
   int tagid = 0;
 
   if( !g.perm.Read ){
@@ -234,23 +233,25 @@ static void json_tag_find(Json *pPay){
   }
 
   if( fRaw ){
-    db_prepare(&q,
-               "SELECT blob.uuid FROM tagxref, blob"
+    blob_append_sql(&sql,
+               "SELECT blob.uuid AS uuid FROM tagxref, blob"
                " WHERE tagid=(SELECT tagid FROM tag WHERE tagname=%Q)"
                "   AND tagxref.tagtype>0"
-               "   AND blob.rid=tagxref.rid"
-               "%s LIMIT %d",
-               zName,
-               (limit>0)?"":"--", limit
-               );
+               "   AND blob.rid=tagxref.rid",
+               zName);
+    if( limit>0 ) blob_append_sql(&sql, " LIMIT %d", limit);
+    if( !json_add_sql(pPay, "artifacts",
+          "SELECT CASE WHEN count(*)=0 THEN NULL"
+          " ELSE json_group_array(uuid) END FROM (%s)",
+          blob_sql_text(&sql))
+    ){
+      json_add_null(pPay, "artifacts");
+    }
   }else{
-    char const * zSqlBase = /*modified from timeline_query_for_tty()*/
-      " SELECT"
-#if 0
-      "   blob.rid AS rid,"
-#endif
+    blob_append_sql(&sql,
+      "SELECT"
       "   uuid AS uuid,"
-      "   cast(strftime('%s',event.mtime) as int) AS timestamp,"
+      "   cast(strftime('%%s',event.mtime) as int) AS timestamp,"
       "   coalesce(ecomment,comment) AS comment,"
       "   coalesce(euser,user) AS user,"
       "   CASE event.type"
@@ -263,35 +264,25 @@ static void json_tag_find(Json *pPay){
       "   AS eventType"
       " FROM event, blob"
       " WHERE blob.rid=event.objid"
-      ;
-    /* FIXME: re-add tags. */
-    db_prepare(&q,
-               "%s"
-               "  AND event.type GLOB '%q'"
-               "  AND blob.rid IN ("
-               "    SELECT rid FROM tagxref"
-               "      WHERE tagtype>0 AND tagid=%d"
-               "  )"
-               " ORDER BY event.mtime DESC"
-               "%s LIMIT %d",
-               zSqlBase /*safe-for-%s*/, zType, tagid,
-               (limit>0)?"":"--", limit
-               );
-  }
-  while( db_step(&q)==SQLITE_ROW ){
-    if( n++==0 ) json_open_array(pPay, "artifacts");
-    if( fRaw ){
-      json_add_column(pPay, 0, q.pStmt, 0);
-    }else{
-      json_add_row(pPay, 0, &q);
+      "  AND event.type GLOB '%q'"
+      "  AND blob.rid IN ("
+      "    SELECT rid FROM tagxref"
+      "      WHERE tagtype>0 AND tagid=%d"
+      "  )"
+      " ORDER BY event.mtime DESC",
+      zType, tagid);
+    if( limit>0 ) blob_append_sql(&sql, " LIMIT %d", limit);
+    if( !json_add_sql(pPay, "artifacts",
+          "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array("
+          " json_object('uuid',uuid,'timestamp',timestamp,"
+          "  'comment',comment,'user',user,'eventType',eventType)"
+          ") END FROM (%s)",
+          blob_sql_text(&sql))
+    ){
+      json_add_null(pPay, "artifacts");
     }
   }
-  db_finalize(&q);
-  if( n>0 ){
-    json_close(pPay);
-  }else{
-    json_add_null(pPay, "artifacts");
-  }
+  blob_reset(&sql);
   json_close(pPay);
 }
 
@@ -307,8 +298,6 @@ static void json_tag_list(Json *pPay){
   char const * zCheckin = NULL;
   char fRaw = 0;
   char fTicket = 0;
-  int n = 0;
-  Stmt q = empty_Stmt;
 
   if( !g.perm.Read ){
     json_set_err(FSL_JSON_E_DENIED,
@@ -351,26 +340,24 @@ static void json_tag_list(Json *pPay){
       return;
     }
     json_add_str(pPay, "checkin", zCheckin);
-    db_prepare(&q,
-               "SELECT tagname, value FROM tagxref, tag"
-               " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
-               "   AND tagtype>%d"
-               " ORDER BY tagname",
-               rid,
-               fRaw ? -1 : 0
-               );
-    while( SQLITE_ROW == db_step(&q) ){
-      const char *zName = db_column_text(&q, 0);
-      const char *zValue = db_column_text(&q, 1);
-      if( fRaw==0 ){
-        if( 0!=strncmp(zName, "sym-", 4) ) continue;
-        zName += 4;
-        assert( *zName );
-      }
-      if( n++==0 ) json_open_object(pPay, "tags");
-      json_add_str_or_null(pPay, zName, zValue && zValue[0] ? zValue : 0);
+    if( !json_add_sql(pPay, "tags",
+          "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_object("
+          "  %s,"
+          "  CASE WHEN value IS NULL OR value='' THEN NULL ELSE value END"
+          "  ORDER BY tagname) END"
+          " FROM tagxref, tag"
+          " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
+          "   AND tagtype>%d"
+          "   AND (%d OR tagname GLOB 'sym-*')",
+          fRaw ? "tagname" : "substr(tagname,5)",
+          rid,
+          fRaw ? -1 : 0,
+          fRaw)
+    ){
+      json_add_null(pPay, "tags");
     }
-    db_finalize(&q);
+    json_close(pPay);
+    return;
   }else{/* all tags */
     /* Output format:
 
@@ -401,25 +388,20 @@ static void json_tag_list(Json *pPay){
     }
     blob_append(&sql,
                 " ORDER BY tagname", -1);
-    db_prepare(&q, "%s", blob_sql_text(&sql));
-    blob_reset(&sql);
     json_add_bool(pPay, "includeTickets", fTicket);
-    while( SQLITE_ROW == db_step(&q) ){
-      const char *zName = db_column_text(&q, 0);
-      if( n++==0 ){
-        json_open_array(pPay, "tags");
-      }else if( !fRaw && (0==strncmp(zName, "sym-", 4))){
-        zName += 4;
-        assert( *zName );
-      }
-      json_add_str(pPay, 0, zName);
+    if( !json_add_sql(pPay, "tags",
+          "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array("
+          "  CASE WHEN %d OR rn=1 OR tagname NOT GLOB 'sym-*' THEN tagname"
+          "       ELSE substr(tagname,5) END"
+          "  ORDER BY tagname) END"
+          " FROM (SELECT tagname,"
+          "              row_number() OVER (ORDER BY tagname) AS rn"
+          "         FROM (%s))",
+          fRaw, blob_sql_text(&sql))
+    ){
+      json_add_null(pPay, "tags");
     }
-    db_finalize(&q);
-  }
-  if( n>0 ){
-    json_close(pPay);
-  }else{
-    json_add_null(pPay, "tags");
+    blob_reset(&sql);
   }
   json_close(pPay);
 }

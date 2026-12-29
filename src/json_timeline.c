@@ -454,28 +454,25 @@ static void json_timeline_ci(Json *pPay){
 */
 void json_timeline_event(Json *pPay){
   /* This code is 95% the same as json_timeline_ci(), by the way. */
-  Stmt q = empty_Stmt;
   if( !g.perm.RdWiki ){
     json_set_err( FSL_JSON_E_DENIED, "Event timeline requires 'j' access.");
     return;
   }
   if( json_timeline_begin("e", pPay) ) return;
-  db_prepare(&q, "SELECT"
+  json_add_sql(pPay, "timeline",
+             "SELECT json_group_array(json_object("
              /* For events, the name is generally more useful than
                 the uuid, but the uuid is unambiguous and can be used
                 with commands like 'artifact'. */
-             " substr((SELECT tagname FROM tag AS tn "
-             "   WHERE tn.tagid=json_timeline.tagId "
-             "   AND tagname LIKE 'event-%%'),7) AS name,"
-             " uuid as uuid,"
-             " mtime AS timestamp,"
-             " comment AS comment, "
-             " user AS user,"
-             " eventType AS eventType"
-             " FROM json_timeline"
-             " ORDER BY rowid");
-  json_add_rows(pPay, "timeline", &q);
-  db_finalize(&q);
+             "  'name', substr((SELECT tagname FROM tag AS tn"
+             "    WHERE tn.tagid=json_timeline.tagId"
+             "    AND tagname LIKE 'event-%%'),7),"
+             "  'uuid', uuid,"
+             "  'timestamp', mtime,"
+             "  'comment', comment,"
+             "  'user', user,"
+             "  'eventType', eventType"
+             ") ORDER BY rowid) FROM json_timeline");
   json_close(pPay);
 }
 
@@ -485,32 +482,20 @@ void json_timeline_event(Json *pPay){
 */
 void json_timeline_wiki(Json *pPay){
   /* This code is 95% the same as json_timeline_ci(), by the way. */
-  Stmt q = empty_Stmt;
   if( !g.perm.RdWiki && !g.perm.Read ){
     json_set_err( FSL_JSON_E_DENIED,
                   "Wiki timeline requires 'o' or 'j' access.");
     return;
   }
   if( json_timeline_begin("w", pPay) ) return;
-  db_prepare(&q, "SELECT"
-             " uuid AS uuid,"
-             " mtime AS timestamp,"
-#if 0
-             " timestampString AS timestampString,"
-#endif
-             " comment AS comment, "
-             " user AS user,"
-             " eventType AS eventType"
-#if 0
-             /* can wiki pages have tags? */
-             " tags AS tags," /*FIXME: split this into
-                                a JSON array*/
-             " tagId AS tagId,"
-#endif
-             " FROM json_timeline"
-             " ORDER BY rowid");
-  json_add_rows(pPay, "timeline", &q);
-  db_finalize(&q);
+  json_add_sql(pPay, "timeline",
+             "SELECT json_group_array(json_object("
+             "  'uuid', uuid,"
+             "  'timestamp', mtime,"
+             "  'comment', comment,"
+             "  'user', user,"
+             "  'eventType', eventType"
+             ") ORDER BY rowid) FROM json_timeline");
   json_close(pPay);
 }
 

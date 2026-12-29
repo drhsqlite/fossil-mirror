@@ -1,5 +1,5 @@
-C Add\sjson_add_sql()\sso\sa\s/json\shandler\scan\semit\sone\sJSON\svalue\sfrom\sSQL.\s/json/user/list\sand\s/json/report/list\snow\sbuild\stheir\sarrays\swith\sjson_group_array,\sand\san\sempty\stable\sstill\sreturns\sthe\sprevious\serror.
-D 2026-12-29T01:58:48.140
+C Convert\sthe\sremaining\sfixed\s/json\slists\sto\sSQL\sJSON.\sTag\slist\sand\sfind,\splus\sthe\swiki\sand\sevent\stimelines,\snow\suse\sjson_group_array,\swhile\sthe\sticket\stimeline\sstays\sin\sC\sbecause\seach\srow\sstill\sneeds\smanifest_get().
+D 2026-12-29T01:59:11.935
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -494,8 +494,8 @@ F src/json_login.c ec8667b330c4f70e2cabfd0c34bd5c2f7c626c63f6a3f3187a1608c44954b
 F src/json_query.c 654c588b0cc66c82953691051ebce6dfbc219862b7b7341e056c4338aa4d19e4
 F src/json_report.c fcda7a8c3e74081185f2e5f0901b39915586bb04ec09db9d43114c97574d887c
 F src/json_status.c 837f1995638584a351924d2b783094344ab3f9b94fe5846deac0da20ee789cdc
-F src/json_tag.c ca77137d4fb1d4ff4307da8cca43db39723922e4a31d6df0f0139ccfa54b5e2a
-F src/json_timeline.c 4199250585e55da5f37e9f0df0a97fd31e72bc4d5856a4f74e732173cedc82f4
+F src/json_tag.c e316798e3f11b4b7195fb437e56eda5475e34f3548913d7436157039afc85880
+F src/json_timeline.c 927d4b95aa9594ad913d154c1b74d2e2ff9450f9438b8936fc2f2dfc5d67dbb3
 F src/json_user.c 0631d6451bf0b56d43547adba53934407c98b9426e5c3852eac5ad433e78ccc5
 F src/json_wiki.c 007fce35027dd5af20f334dca2f2957de11d26ca4b6041434337f5a92063f7d3
 F src/leaf.c 9a8dfd1a8ac01f2e3a30434890b0bc1389b73821010adc4650f895d7f48def68
@@ -1051,8 +1051,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 5327ba316fb189ef55dfc8c0545883b7d653a821379c8f55b8eb37d4300660e2
-R 42f315fba07394af109069f6c7995bd9
+P af921ff215cc404ffac7ef16eb2889808c376b2f885dfed2f357ed5634aa72ea
+R c572c362524a7ba62feb9d827c015257
 U wyoung
-Z 3c0265925afd1c974881ca340771127a
+Z 4fa233fa1421d687083242f2b990faf5
 # Remove this line to create a well-formed Fossil manifest.
