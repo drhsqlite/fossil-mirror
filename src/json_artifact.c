@@ -202,7 +202,6 @@ char const * json_artifact_status_to_string( char isNew, char isDel ){
 ** Sub-impl of /json/artifact for files.
 */
 static int json_artifact_file(Json *pPay, Json *pArtifact, int rid){
-  Stmt q = empty_Stmt;
   int contentFormat;
   i64 contentSize = -1;
   char * parentUuid;
@@ -255,43 +254,43 @@ static int json_artifact_file(Json *pPay, Json *pArtifact, int rid){
     fossil_free(parentUuid);
   }
 
-  /* Find check-ins associated with this file... */
-  db_prepare(&q,
-      "SELECT filename.name AS name, "
-      "  cast(strftime('%%s',event.mtime) as int) AS timestamp,"
-      "  coalesce(event.ecomment,event.comment) as comment,"
-      "  coalesce(event.euser,event.user) as user,"
-      "  b.uuid as checkin, "
-      "  coalesce((SELECT value FROM tagxref"
-                      "  WHERE tagid=%d AND tagtype>0 AND "
-                      " rid=mlink.mid),'trunk') as branch,"
-      "  (mlink.pid<=0) AS isNew,"
-      "  (mlink.fid==0) AS isDel"
-      "  FROM mlink, filename, event, blob a, blob b"
-      " WHERE filename.fnid=mlink.fnid"
-      "   AND event.objid=mlink.mid"
-      "   AND a.rid=mlink.fid"
-      "   AND b.rid=mlink.mid"
-      "   AND mlink.fid=%d"
-      "   ORDER BY filename.name, event.mtime",
-      TAG_BRANCH, rid
-    );
-  json_open_array(pPay, "checkins");
-  while( SQLITE_ROW==db_step(&q) ){
-    json_open_object(pPay, 0);
-    json_add_column(pPay, "name", q.pStmt, 0);
-    json_add_column(pPay, "timestamp", q.pStmt, 1);
-    json_add_column(pPay, "comment", q.pStmt, 2);
-    json_add_column(pPay, "user", q.pStmt, 3);
-    json_add_column(pPay, "checkin", q.pStmt, 4);
-    json_add_column(pPay, "branch", q.pStmt, 5);
-    json_add_str(pPay, "state",
-                 json_artifact_status_to_string(db_column_int(&q, 6),
-                                                db_column_int(&q, 7)));
+  /* Find check-ins associated with this file.  branch defaults to trunk.
+  ** An empty history is []. */
+  if( !json_add_sql(pPay, "checkins",
+        "SELECT json_group_array(json_object("
+        "  'name', CAST(name AS TEXT),"
+        "  'timestamp', timestamp,"
+        "  'comment', CAST(comment AS TEXT),"
+        "  'user', CAST(user AS TEXT),"
+        "  'checkin', checkin,"
+        "  'branch', CAST(branch AS TEXT),"
+        "  'state', CASE WHEN isNew THEN 'added'"
+        "                WHEN isDel THEN 'removed'"
+        "                ELSE 'modified' END"
+        ")) FROM ("
+        "SELECT filename.name AS name, "
+        "  cast(strftime('%%s',event.mtime) as int) AS timestamp,"
+        "  coalesce(event.ecomment,event.comment) as comment,"
+        "  coalesce(event.euser,event.user) as user,"
+        "  b.uuid as checkin, "
+        "  coalesce((SELECT value FROM tagxref"
+                        "  WHERE tagid=%d AND tagtype>0 AND "
+                        " rid=mlink.mid),'trunk') as branch,"
+        "  (mlink.pid<=0) AS isNew,"
+        "  (mlink.fid==0) AS isDel"
+        "  FROM mlink, filename, event, blob a, blob b"
+        " WHERE filename.fnid=mlink.fnid"
+        "   AND event.objid=mlink.mid"
+        "   AND a.rid=mlink.fid"
+        "   AND b.rid=mlink.mid"
+        "   AND mlink.fid=%d"
+        "   ORDER BY filename.name, event.mtime"
+        ")",
+        TAG_BRANCH, rid)
+  ){
+    json_open_array(pPay, "checkins");
     json_close(pPay);
   }
-  json_close(pPay);
-  db_finalize(&q);
   return 1;
 }
 
