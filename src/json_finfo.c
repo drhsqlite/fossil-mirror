@@ -29,11 +29,9 @@
 void json_page_finfo(Json *pPay){
   char const * zFilename = NULL;
   Blob sql = empty_blob;
-  Stmt q = empty_Stmt;
   char const * zAfter = NULL;
   char const * zBefore = NULL;
   int limit = -1;
-  int currentRow = 0;
   char const * zCheckin = NULL;
   signed char sort = -1;
   if(!g.perm.Read){
@@ -63,15 +61,15 @@ void json_page_finfo(Json *pPay){
   zCheckin = json_find_option_cstr("checkin",NULL,"ci");
 
   blob_append_sql(&sql,
-/*0*/   "SELECT b.uuid,"
-/*1*/   "   ci.uuid,"
-/*2*/   "   (SELECT uuid FROM blob WHERE rid=mlink.fid),"/* Current file uuid */
-/*3*/   "   cast(strftime('%%s',event.mtime) AS INTEGER),"
-/*4*/   "   coalesce(event.euser, event.user),"
-/*5*/   "   coalesce(event.ecomment, event.comment),"
-/*6*/   " (SELECT uuid FROM blob WHERE rid=mlink.pid),"  /* Parent file uuid */
-/*7*/   "   event.bgcolor,"
-/*8*/   " b.size,"
+/*0*/   "SELECT b.uuid AS unused,"
+/*1*/   "   ci.uuid AS checkin,"
+/*2*/   "   (SELECT uuid FROM blob WHERE rid=mlink.fid) AS uuid,"/* Current file uuid */
+/*3*/   "   cast(strftime('%%s',event.mtime) AS INTEGER) AS timestamp,"
+/*4*/   "   coalesce(event.euser, event.user) AS user,"
+/*5*/   "   coalesce(event.ecomment, event.comment) AS comment,"
+/*6*/   " (SELECT uuid FROM blob WHERE rid=mlink.pid) AS parent,"  /* Parent file uuid */
+/*7*/   "   event.bgcolor AS bgColor,"
+/*8*/   " b.size AS size,"
 /*9*/   " (mlink.pid<=0) AS isNew,"
 /*10*/  " (mlink.fid==0) AS isDel"
         "  FROM filename, event, blob ci,"
@@ -109,33 +107,38 @@ void json_page_finfo(Json *pPay){
 
   blob_append_sql(&sql," ORDER BY event.mtime %s /*sort*/",
                         (sort>0 ? "ASC" : "DESC"));
+  if( limit > 0 ){
+    blob_append_sql(&sql, " LIMIT %d", limit);
+  }
   /*printf("SQL=\n%s\n",blob_str(&sql));*/
-  db_prepare(&q, "%s", blob_sql_text(&sql));
-  blob_reset(&sql);
 
   json_open_object(pPay, 0);
   json_add_str(pPay, "name", zFilename);
   if( limit > 0 ){
     json_add_int(pPay, "limit", limit);
   }
-  json_open_array(pPay, "checkins");
-  while( db_step(&q)==SQLITE_ROW ){
-    int const isNew = db_column_int(&q,9);
-    int const isDel = db_column_int(&q,10);
-    json_open_object(pPay, 0);
-    json_add_str(pPay, "checkin", db_column_text(&q,1));
-    json_add_str(pPay, "uuid", db_column_text(&q,2));
-    json_add_int(pPay, "timestamp", db_column_int64(&q,3));
-    json_add_str(pPay, "user", db_column_text(&q,4));
-    json_add_str(pPay, "comment", db_column_text(&q,5));
-    if( !isDel ) json_add_int(pPay, "size", db_column_int64(&q,8));
-    json_add_str(pPay, "state", json_artifact_status_to_string(isNew, isDel));
+  /* On deletion, uuid and size stay omitted.  An empty history is []. */
+  if( !json_add_sql(pPay, "checkins",
+        "SELECT json_group_array(json(obj)) FROM ("
+        "  SELECT json_patch(json_patch(json_object("
+        "    'checkin', checkin,"
+        "    'timestamp', timestamp,"
+        "    'user', CAST(user AS TEXT),"
+        "    'comment', CAST(comment AS TEXT),"
+        "    'state', CASE WHEN isNew THEN 'added'"
+        "                  WHEN isDel THEN 'removed'"
+        "                  ELSE 'modified' END"
+        "  ), CASE WHEN uuid IS NULL THEN '{}'"
+        "          ELSE json_object('uuid', uuid) END),"
+        "    CASE WHEN isDel THEN '{}'"
+        "         ELSE json_object('size', size) END) AS obj"
+        "  FROM (%s)"
+        ")",
+        blob_sql_text(&sql))
+  ){
+    json_open_array(pPay, "checkins");
     json_close(pPay);
-    if( (0 < limit) && (++currentRow >= limit) ){
-      break;
-    }
   }
-  db_finalize(&q);
-  json_close(pPay);
+  blob_reset(&sql);
   json_close(pPay);
 }
