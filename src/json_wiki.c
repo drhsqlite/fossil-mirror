@@ -442,13 +442,23 @@ static void json_wiki_list(Json *pPay){
     }
   }
   blob_append(&sql," ORDER BY lower(name)", -1);
+  if( !verbose ){
+    /* The subquery already orders by name.  An empty list is []. */
+    if( !json_add_sql(pPay, 0,
+          "SELECT json_group_array(name) FROM (%s)",
+          blob_sql_text(&sql))
+    ){
+      json_open_array(pPay, 0);
+      json_close(pPay);
+    }
+    blob_reset(&sql);
+    return;
+  }
   db_prepare(&q,"%s", blob_sql_text(&sql));
   blob_reset(&sql);
   json_open_array(pPay, 0);
   while( SQLITE_ROW == db_step(&q) ){
-    if( !verbose ){
-      json_add_column(pPay, 0, q.pStmt, 0);
-    }else if( !json_add_wiki_page_by_name(pPay, db_column_text(&q,0), 0) ){
+    if( !json_add_wiki_page_by_name(pPay, db_column_text(&q,0), 0) ){
       json_set_err(FSL_JSON_E_UNKNOWN,
                    "Could not convert wiki name column to JSON.");
       break;
