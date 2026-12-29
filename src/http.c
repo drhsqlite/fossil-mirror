@@ -35,6 +35,7 @@
 #define HTTP_VERBOSE     0x00004     /* HTTP status messages */
 #define HTTP_QUIET       0x00008     /* No surplus output */
 #define HTTP_NOCOMPRESS  0x00010     /* Omit payload compression */
+#define HTTP_REFERER     0x00020     /* Send a same-origin Referer header */
 #endif
 
 /* Maximum number of HTTP Authorization attempts */
@@ -161,7 +162,8 @@ static void http_build_header(
   Blob *pPayload,              /* the payload that will be sent */
   Blob *pHdr,                  /* construct the header here */
   Blob *pLogin,                /* Login card header value or NULL */
-  const char *zAltMimetype     /* Alternative mimetype */
+  const char *zAltMimetype,    /* Alternative mimetype */
+  int mHttpFlags               /* Flags.  See above */
 ){
   int nPayload = pPayload ? blob_size(pPayload) : 0;
 
@@ -197,6 +199,11 @@ static void http_build_header(
   blob_appendf(pHdr, "Host: %s\r\n", g.url.hostname);
   blob_appendf(pHdr, "Connection: close\r\n");
   blob_appendf(pHdr, "User-Agent: %s\r\n", get_user_agent());
+  if( mHttpFlags & HTTP_REFERER ){
+    blob_appendf(pHdr, "Referer: %s://%s%s\r\n",
+                 g.url.protocol, g.url.hostname,
+                 g.url.path && g.url.path[0] ? g.url.path : "/");
+  }
   if( g.url.isSsh ) blob_appendf(pHdr, "X-Fossil-Transport: SSH\r\n");
   if( g.syncInfo.fLoginCardMode>0
       && nPayload>0 && pLogin && blob_size(pLogin) ){
@@ -564,7 +571,7 @@ int http_exchange(
   }
 
   /* Construct the HTTP request header */
-  http_build_header(&payload, &hdr, &login, zAltMimetype);
+  http_build_header(&payload, &hdr, &login, zAltMimetype, mHttpFlags);
 
   /* When tracing, write the transmitted HTTP message both to standard
   ** output and into a file.  The file can then be used to drive the

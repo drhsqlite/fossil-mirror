@@ -157,9 +157,9 @@ fossil sql "SELECT msgid FROM chat WHERE xmsg='tomb-msg-4'" -R $tombRepo
 set idMsg4 [string trim $RESULT]
 
 # Delete a middle message (2) and the latest message (4).
-set reply [chat_get $tombRepo /chat-delete/$idMsg2]
+set reply [chat_post $tombRepo /chat-delete/$idMsg2 ""]
 test_eq chat-tomb-del-2 [reply_status $reply] "HTTP/1.0 200 OK"
-set reply [chat_get $tombRepo /chat-delete/$idMsg4]
+set reply [chat_post $tombRepo /chat-delete/$idMsg4 ""]
 test_eq chat-tomb-del-4 [reply_status $reply] "HTTP/1.0 200 OK"
 
 fossil sql "SELECT max(msgid) FROM chat" -R $tombRepo
@@ -203,6 +203,124 @@ set reply [chat_get $tombRepo /chat-poll?name=$idMaxTomb]
 test_eq chat-tomb-followup-status [reply_status $reply] "HTTP/1.0 200 OK"
 test_eq chat-tomb-followup-body \
     [string map {"\r" "" "\n" ""} [reply_body $reply]] "{\"msgs\":\[\]}"
+
+###############################################################################
+# /chat-send and /chat-delete require cgi_csrf_safe(1): a same-origin
+# Referer and POST.  Drive these cases with a login cookie, not --localauth.
+
+set csrfRepo [file join $chatDir csrf.fossil]
+fossil new --admin-user csrfadmin $csrfRepo
+test_backoffice_off $csrfRepo
+fossil user password csrfadmin csrfadminpw -R $csrfRepo
+test_eq chat-csrf-init [chat_init_table $csrfRepo] "HTTP/1.0 200 OK"
+
+proc chat_csrf_http {repo text} {
+  return [fossil_http $repo $text --ipaddr 9.9.9.9]
+}
+
+proc chat_csrf_request {method path {headers {}} {body ""}} {
+  set text "$method $path HTTP/1.1\r\nHost: localhost\r\n"
+  foreach line $headers { append text $line "\r\n" }
+  if {$method eq "POST"} {
+    append text "Content-Type: application/x-www-form-urlencoded\r\n"
+    append text "Content-Length: [string length $body]\r\n"
+  }
+  append text "\r\n$body"
+  return $text
+}
+
+set loginReply [chat_csrf_http $csrfRepo \
+    [chat_csrf_request POST /login \
+        [list "Referer: http://localhost/login"] \
+        "u=csrfadmin&p=csrfadminpw&in=Login"]]
+test chat-csrf-login-status {[string match "HTTP/1.0 302*" \
+    [reply_status $loginReply]]}
+regexp {(fossil-[0-9a-f]+=[^;]+)} [reply_header $loginReply Set-Cookie] \
+    all csrfCookie
+test chat-csrf-login-cookie {[info exists csrfCookie] && $csrfCookie ne ""}
+
+proc chat_csrf_send {path {headers {}} {body ""} {method POST}} {
+  return [chat_csrf_http $::csrfRepo \
+      [chat_csrf_request $method $path $headers $body]]
+}
+
+proc chat_csrf_count {repo} {
+  fossil sql "SELECT count(*) FROM chat WHERE xmsg IS NOT NULL" -R $repo
+  return [string trim $::RESULT]
+}
+
+proc chat_csrf_has {repo msg} {
+  fossil sql "SELECT count(*) FROM chat WHERE xmsg='$msg'" -R $repo
+  return [string trim $::RESULT]
+}
+
+set csrfCookieHdr [list "Cookie: $csrfCookie" "Referer: http://localhost/chat"]
+set reply [chat_csrf_send /chat-send $csrfCookieHdr "msg=csrf-ok"]
+test_eq chat-csrf-send-ok-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-csrf-send-ok-stored [chat_csrf_has $csrfRepo csrf-ok] 1
+
+set nBefore [chat_csrf_count $csrfRepo]
+set reply [chat_csrf_send /chat-send [list "Cookie: $csrfCookie"] \
+    "msg=csrf-noref"]
+test chat-csrf-send-noref-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-send-noref-count [chat_csrf_count $csrfRepo] $nBefore
+test_eq chat-csrf-send-noref-absent [chat_csrf_has $csrfRepo csrf-noref] 0
+
+set reply [chat_csrf_send /chat-send \
+    [list "Cookie: $csrfCookie" "Referer: http://evil.example/chat"] \
+    "msg=csrf-foreign"]
+test chat-csrf-send-foreign-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-send-foreign-count [chat_csrf_count $csrfRepo] $nBefore
+test_eq chat-csrf-send-foreign-absent [chat_csrf_has $csrfRepo csrf-foreign] 0
+
+set reply [chat_csrf_send /chat-send $csrfCookieHdr "msg=csrf-get" GET]
+test chat-csrf-send-get-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-send-get-count [chat_csrf_count $csrfRepo] $nBefore
+test_eq chat-csrf-send-get-absent [chat_csrf_has $csrfRepo csrf-get] 0
+
+fossil sql "SELECT msgid FROM chat WHERE xmsg='csrf-ok'" -R $csrfRepo
+set csrfMsgId [string trim $RESULT]
+
+set reply [chat_csrf_send /chat-delete/$csrfMsgId $csrfCookieHdr]
+test_eq chat-csrf-del-ok-status [reply_status $reply] "HTTP/1.0 200 OK"
+test_eq chat-csrf-del-ok-gone [chat_csrf_has $csrfRepo csrf-ok] 0
+
+set reply [chat_csrf_send /chat-send $csrfCookieHdr "msg=csrf-keep"]
+test_eq chat-csrf-keep-send [chat_csrf_has $csrfRepo csrf-keep] 1
+fossil sql "SELECT msgid FROM chat WHERE xmsg='csrf-keep'" -R $csrfRepo
+set csrfKeepId [string trim $RESULT]
+
+set reply [chat_csrf_send /chat-delete/$csrfKeepId $csrfCookieHdr "" GET]
+test chat-csrf-del-get-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-del-get-kept [chat_csrf_has $csrfRepo csrf-keep] 1
+
+set reply [chat_csrf_send /chat-delete/$csrfKeepId [list "Cookie: $csrfCookie"]]
+test chat-csrf-del-noref-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-del-noref-kept [chat_csrf_has $csrfRepo csrf-keep] 1
+
+set reply [chat_csrf_send /chat-delete/$csrfKeepId \
+    [list "Cookie: $csrfCookie" "Referer: http://evil.example/chat"]]
+test chat-csrf-del-foreign-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-del-foreign-kept [chat_csrf_has $csrfRepo csrf-keep] 1
+
+fossil sql "REPLACE INTO config(name,value,mtime)
+            VALUES('http_authentication_ok','1',0)" -R $csrfRepo
+set nBefore [chat_csrf_count $csrfRepo]
+set reply [chat_csrf_send /chat-send \
+    [list "Authorization: Basic [binary encode base64 csrfadmin:csrfadminpw]" \
+          "Referer: http://evil.example/chat"] \
+    "msg=csrf-basic"]
+test chat-csrf-basic-foreign-body \
+    {[string match "*CSRF validation failure*" [reply_body $reply]]}
+test_eq chat-csrf-basic-foreign-count [chat_csrf_count $csrfRepo] $nBefore
+test_eq chat-csrf-basic-foreign-absent [chat_csrf_has $csrfRepo csrf-basic] 0
+fossil sql "DELETE FROM config WHERE name='http_authentication_ok'" -R $csrfRepo
 
 ###############################################################################
 
