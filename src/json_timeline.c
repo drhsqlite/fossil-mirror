@@ -81,7 +81,6 @@ static void json_timeline_temp_table(void){
     @   isLeaf BOOLEAN,
     @   bgColor TEXT,
     @   eventType TEXT,
-    @   tags TEXT,
     @   tagId INTEGER,
     @   brief TEXT
     @ )
@@ -108,9 +107,6 @@ char const * json_timeline_query(void){
     @   blob.rid IN leaf,
     @   bgcolor,
     @   event.type,
-    @   (SELECT group_concat(substr(tagname,5), ',') FROM tag, tagxref
-    @     WHERE tagname GLOB 'sym-*' AND tag.tagid=tagxref.tagid
-    @       AND tagxref.rid=blob.rid AND tagxref.tagtype>0) as tags,
     @   tagid as tagId,
     @   brief as brief
     @  FROM event JOIN blob
@@ -370,14 +366,12 @@ void json_add_changed_files(Json *p, const char *zKey, int rid, int flags){
 
 static void json_timeline_branch(Json *pPay){
   Blob sql = empty_blob;
-  Stmt q = empty_Stmt;
   int limit = 0;
   if(!g.perm.Read){
     json_set_err(FSL_JSON_E_DENIED,
                  "Requires 'o' permissions.");
     return;
   }
-  json_timeline_temp_table();
   blob_append(&sql,
               "SELECT"
               "  blob.rid AS rid,"
@@ -386,7 +380,13 @@ static void json_timeline_branch(Json *pPay){
               "  coalesce(ecomment, comment) as comment,"
               "  coalesce(euser, user) as user,"
               "  blob.rid IN leaf as isLeaf,"
-              "  bgcolor as bgColor"
+              "  bgcolor as bgColor,"
+              "  (SELECT CASE WHEN count(*)=0 THEN NULL"
+              "          ELSE json_group_array(substr(tagname,5)) END"
+              "     FROM tagxref, tag"
+              "    WHERE tagxref.rid=blob.rid AND tagxref.tagtype>0"
+              "      AND tag.tagid=tagxref.tagid"
+              "      AND tag.tagname GLOB 'sym-*') AS tags"
               " FROM event JOIN blob"
               " WHERE blob.rid=event.objid",
               -1);
@@ -401,27 +401,32 @@ static void json_timeline_branch(Json *pPay){
   if(limit>0){
     blob_append_sql(&sql," LIMIT %d ",limit);
   }
-  db_prepare(&q,"%s", blob_sql_text(&sql));
-  blob_reset(&sql);
   json_open_object(pPay, 0);
   if(limit>0){
     json_add_int(pPay, "limit", limit);
   }
-  json_open_array(pPay, "timeline");
-  while( db_step(&q)==SQLITE_ROW ){
-    json_open_object(pPay, 0);
-    json_add_column(pPay, "uuid", q.pStmt, 1);
-    json_add_column(pPay, "timestamp", q.pStmt, 2);
-    json_add_column(pPay, "comment", q.pStmt, 3);
-    json_add_column(pPay, "user", q.pStmt, 4);
-    json_add_bool(pPay, "isLeaf", db_column_int(&q, 5));
-    json_add_column(pPay, "bgColor", q.pStmt, 6);
-    json_add_tags(pPay, "tags", db_column_int(&q, 0));
+  /* isLeaf is a JSON boolean.  Empty tags stay omitted, as json_add_tags()
+  ** did.  An empty timeline is []. */
+  if( !json_add_sql(pPay, "timeline",
+        "SELECT json_group_array(json(obj)) FROM ("
+        "  SELECT json_patch(json_object("
+        "    'uuid', uuid,"
+        "    'timestamp', timestamp,"
+        "    'comment', CAST(comment AS TEXT),"
+        "    'user', CAST(user AS TEXT),"
+        "    'isLeaf', json(iif(isLeaf,'true','false')),"
+        "    'bgColor', bgColor"
+        "  ), CASE WHEN tags IS NULL THEN '{}'"
+        "          ELSE json_object('tags', json(tags)) END) AS obj"
+        "  FROM (%s)"
+        ")",
+        blob_sql_text(&sql))
+  ){
+    json_open_array(pPay, "timeline");
     json_close(pPay);
   }
   json_close(pPay);
-  json_close(pPay);
-  db_finalize(&q);
+  blob_reset(&sql);
 }
 
 /*
