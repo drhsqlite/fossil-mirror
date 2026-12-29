@@ -1,0 +1,141 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# JSON writes use the same CSRF check as chat and ajax: a same-origin
+# POST.  A missing Referer, a foreign Referer, or a GET is refused.
+#
+
+test_setup
+
+set csrfRepo .rep.fossil
+fossil user new csrfadmin csrfadmin csrfadminpw
+fossil user capabilities csrfadmin s
+
+proc json_csrf_http {text} {
+  return [fossil_http $::csrfRepo $text --ipaddr 9.9.9.9]
+}
+
+proc json_csrf_request {method path {headers {}} {body ""}} {
+  set text "$method $path HTTP/1.1\r\nHost: localhost\r\n"
+  foreach line $headers { append text $line "\r\n" }
+  if {$method eq "POST"} {
+    append text "Content-Type: application/json\r\n"
+    append text "Content-Length: [string length $body]\r\n"
+  }
+  append text "\r\n$body"
+  return $text
+}
+
+proc json_csrf_send {path {headers {}} {body ""} {method POST}} {
+  return [json_csrf_http [json_csrf_request $method $path $headers $body]]
+}
+
+proc json_csrf_code {reply} {
+  set values [json::values [json_decode [reply_body $reply]]]
+  return [expr {[dict exists $values resultCode]
+                ? [dict get $values resultCode] : "-"}]
+}
+
+proc json_csrf_text {reply} {
+  set values [json::values [json_decode [reply_body $reply]]]
+  return [expr {[dict exists $values resultText]
+                ? [dict get $values resultText] : ""}]
+}
+
+set loginReply [json_csrf_send /json/login \
+    [list "Referer: http://localhost/"] \
+    {{"payload":{"name":"csrfadmin","password":"csrfadminpw"}}}]
+test_eq json-csrf-login-ok [json_csrf_code $loginReply] -
+regexp {(fossil-[0-9a-f]+=[^;]+)} [reply_header $loginReply Set-Cookie] \
+    all csrfCookie
+test json-csrf-login-cookie {[info exists csrfCookie] && $csrfCookie ne ""}
+
+set csrfCookieHdr [list "Cookie: $csrfCookie" "Referer: http://localhost/"]
+set wikiBody {{"payload":{"name":"CsrfPage","content":"csrf-ok"}}}
+
+set reply [json_csrf_send /json/wiki/create $csrfCookieHdr $wikiBody]
+test_eq json-csrf-wiki-ok [json_csrf_code $reply] -
+set reply [json_csrf_send /json/wiki/get?name=CsrfPage $csrfCookieHdr]
+test json-csrf-wiki-ok-body \
+    {[string match "*csrf-ok*" [reply_body $reply]]}
+
+set reply [json_csrf_send /json/wiki/save [list "Cookie: $csrfCookie"] \
+    {{"payload":{"name":"CsrfPage","content":"csrf-noref"}}}]
+test_eq json-csrf-wiki-noref-code [json_csrf_code $reply] FOSSIL-2002
+test_eq json-csrf-wiki-noref-text [json_csrf_text $reply] \
+    "CSRF validation failure"
+set reply [json_csrf_send /json/wiki/get?name=CsrfPage $csrfCookieHdr]
+test json-csrf-wiki-noref-kept \
+    {[string match "*csrf-ok*" [reply_body $reply]]
+     && ![string match "*csrf-noref*" [reply_body $reply]]}
+
+set reply [json_csrf_send /json/wiki/save \
+    [list "Cookie: $csrfCookie" "Referer: http://evil.example/"] \
+    {{"payload":{"name":"CsrfPage","content":"csrf-foreign"}}}]
+test_eq json-csrf-wiki-foreign-code [json_csrf_code $reply] FOSSIL-2002
+test_eq json-csrf-wiki-foreign-text [json_csrf_text $reply] \
+    "CSRF validation failure"
+set reply [json_csrf_send /json/wiki/get?name=CsrfPage $csrfCookieHdr]
+test json-csrf-wiki-foreign-kept \
+    {[string match "*csrf-ok*" [reply_body $reply]]
+     && ![string match "*csrf-foreign*" [reply_body $reply]]}
+
+set reply [json_csrf_send /json/wiki/save $csrfCookieHdr \
+    {{"payload":{"name":"CsrfPage","content":"csrf-get"}}} GET]
+test_eq json-csrf-wiki-get-code [json_csrf_code $reply] FOSSIL-2002
+test_eq json-csrf-wiki-get-text [json_csrf_text $reply] \
+    "CSRF validation failure"
+set reply [json_csrf_send /json/wiki/get?name=CsrfPage $csrfCookieHdr]
+test json-csrf-wiki-get-kept \
+    {[string match "*csrf-ok*" [reply_body $reply]]
+     && ![string match "*csrf-get*" [reply_body $reply]]}
+
+set reply [json_csrf_send /json/settings/set [list "Cookie: $csrfCookie"] \
+    {{"payload":{"editor":"csrf-noref"}}}]
+test_eq json-csrf-settings-noref-code [json_csrf_code $reply] FOSSIL-2002
+test_eq json-csrf-settings-noref-text [json_csrf_text $reply] \
+    "CSRF validation failure"
+
+set reply [json_csrf_send /json/login {} \
+    {{"payload":{"name":"csrfadmin","password":"csrfadminpw"}}}]
+test_eq json-csrf-login-noref-code [json_csrf_code $reply] FOSSIL-2002
+test json-csrf-login-noref-cookie \
+    {![string match "*fossil-*" [reply_header $reply Set-Cookie]]}
+
+set reply [json_csrf_send /json/login \
+    [list "Referer: http://evil.example/"] \
+    {{"payload":{"name":"csrfadmin","password":"csrfadminpw"}}}]
+test_eq json-csrf-login-foreign-code [json_csrf_code $reply] FOSSIL-2002
+
+set reply [json_csrf_send /json/login \
+    [list "Referer: http://localhost/"] \
+    {{"payload":{"name":"csrfadmin","password":"csrfadminpw"}}} GET]
+test_eq json-csrf-login-get-code [json_csrf_code $reply] FOSSIL-2002
+
+set reply [json_csrf_send /json/version $csrfCookieHdr]
+test_eq json-csrf-read-get [json_csrf_code $reply] -
+
+fossil sql "REPLACE INTO config(name,value,mtime)
+            VALUES('http_authentication_ok','1',0)" -R $csrfRepo
+set reply [json_csrf_send /json/wiki/save \
+    [list "Authorization: Basic [binary encode base64 csrfadmin:csrfadminpw]" \
+          "Referer: http://evil.example/"] \
+    {{"payload":{"name":"CsrfPage","content":"csrf-basic"}}}]
+test_eq json-csrf-basic-foreign-code [json_csrf_code $reply] FOSSIL-2002
+set reply [json_csrf_send /json/wiki/get?name=CsrfPage $csrfCookieHdr]
+test json-csrf-basic-foreign-kept \
+    {[string match "*csrf-ok*" [reply_body $reply]]
+     && ![string match "*csrf-basic*" [reply_body $reply]]}
+fossil sql "DELETE FROM config WHERE name='http_authentication_ok'" -R $csrfRepo
+
+test_cleanup

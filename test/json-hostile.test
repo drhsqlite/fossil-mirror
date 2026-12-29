@@ -442,14 +442,21 @@ foreach {restrict path want} {
   json                      /json/timeline/checkin  FOSSIL-2002
   json                      /json/version           FOSSIL-2002
   json                      /json/anonymousPassword -
-  json                      /json/login?name=x&password=y FOSSIL-2104
+  json                      /json/login                   FOSSIL-2104
   json                      /json/nosuch            FOSSIL-1102
   *                         /json/timeline/checkin  FOSSIL-2002
   *                         /json/anonymousPassword -
   off                       /json/timeline/checkin  -
 } {
   fossil settings robot-restrict $restrict
-  set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
+  if {$path eq "/json/login"} {
+    set request [request_post $path \
+        {{"payload":{"name":"x","password":"y"}}} \
+        [list "Referer: http://x/"] application/json]
+  } else {
+    set request [request_get $path]
+  }
+  set reply [fossil_http .rep.fossil $request --ipaddr 9.9.9.9]
   test_eq json-hostile-robot-$restrict-$path \
       [json_hostile_code $reply] $want
 }
@@ -459,10 +466,13 @@ test_eq json-hostile-robot-local [json_hostile_code $reply] -
 set reply [fossil_http .rep.fossil [request_get /json/anonymousPassword] \
                --ipaddr 9.9.9.9]
 set login [dict get [json::values [json_decode [reply_body $reply]]] payload]
-set path /json/login?name=anonymous
-append path &anonymousSeed=[dict get $login seed]
-append path &password=[dict get $login password]
-set reply [fossil_http .rep.fossil [request_get $path] --ipaddr 9.9.9.9]
+set path /json/login
+set body [subst {{"payload":{"name":"anonymous",
+    "anonymousSeed":[dict get $login seed],
+    "password":"[dict get $login password]"}}}]
+set reply [fossil_http .rep.fossil \
+    [request_post $path $body [list "Referer: http://x/"] \
+         application/json] --ipaddr 9.9.9.9]
 set token [dict get [json::values [json_decode [reply_body $reply]]] \
                payload authToken]
 set path /json/version?authToken=[string map {/ %2F} $token]

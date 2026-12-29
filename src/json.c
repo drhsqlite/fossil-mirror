@@ -2710,6 +2710,45 @@ static int json_is_robot_restricted(const JsonPageDef *pDef){
 }
 
 /*
+** True if Z is not NULL and equal to WANT.
+*/
+static int json_cmd_eq(const char *z, const char *zWant){
+  return z!=0 && fossil_strcmp(z, zWant)==0;
+}
+
+/*
+** True if this HTTP JSON request would change the repository or the
+** login cookie.  Reads stay open.  Login and logout are writes because
+** they set or clear a cookie.
+*/
+static int json_http_is_write(void){
+  const char *z1 = json_command_arg(1);
+  const char *z2 = json_command_arg(2);
+  if( z1==0 ) return 0;
+  if( json_cmd_eq(z1,"login") || json_cmd_eq(z1,"logout")
+   || json_cmd_eq(z1,"query") || json_cmd_eq(z1,"rebuild") ){
+    return 1;
+  }
+  if( z2==0 ) return 0;
+  if( json_cmd_eq(z1,"wiki")
+   && (json_cmd_eq(z2,"create") || json_cmd_eq(z2,"save")) ){
+    return 1;
+  }
+  if( json_cmd_eq(z1,"tag")
+   && (json_cmd_eq(z2,"add") || json_cmd_eq(z2,"cancel")) ){
+    return 1;
+  }
+  if( json_cmd_eq(z1,"branch")
+   && (json_cmd_eq(z2,"create") || json_cmd_eq(z2,"new")) ){
+    return 1;
+  }
+  if( json_cmd_eq(z1,"user") && json_cmd_eq(z2,"save") ) return 1;
+  if( json_cmd_eq(z1,"settings") && json_cmd_eq(z2,"set") ) return 1;
+  if( json_cmd_eq(z1,"config") && json_cmd_eq(z2,"save") ) return 1;
+  return 0;
+}
+
+/*
 ** Internal helper for json_cmd_top() and json_page_top().
 **
 ** Searches JsonPageDefs for a command with the given name. If found,
@@ -2737,6 +2776,9 @@ static int json_dispatch_root_command( char const * zCommand ){
   }else if( json_is_robot_restricted(pageDef) ){
     rc = FSL_JSON_E_DENIED;
     json_set_err( rc, "This server requires a login for the JSON API." );
+  }else if( g.isHTTP && json_http_is_write() && !cgi_csrf_safe(1) ){
+    rc = FSL_JSON_E_DENIED;
+    json_set_err( rc, "CSRF validation failure" );
   }
   else{
     rc = 0;

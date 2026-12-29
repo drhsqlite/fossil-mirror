@@ -121,13 +121,13 @@ this API was implemented.
 
 **Request:** (see below for Anonymous user special case)
 
-- `/json/login?name=...&password=...`
-- `/json/login?n=...&p=...` (for symmetry with existing login mechanism)
+HTTP login is a write that sets a cookie.  It must be a same-origin
+POST with a matching `Referer` header.  See
+[CSRF and the Referer header](conventions.md#csrf).
 
-Or `POST.payload`: `{ "name": ..., "password": ...}`
+`POST.payload`: `{ "name": ..., "password": ...}`
 
-(POST is highly preferred because it keeps the password out of web
-server logs!)
+POST also keeps the password out of web server logs.
 
 **Response payload example:** (structure changed 20111001)
 
@@ -217,12 +217,12 @@ Or we could just make it a double.
 
 **Request:**
 
-  - `/json/logout?authToken=...token fetched by /login`
+HTTP logout is a write that clears a cookie.  It must be a same-origin
+POST with a matching `Referer` header.  See
+[CSRF and the Referer header](conventions.md#csrf).
 
-Or: set the `authToken` property of the POST envelope (as opposed to the
-`POST.payload`)
-
-Or: fossil's normal cookie mechanism is the fallback for the auth token.
+Set the `authToken` property of the POST envelope (as opposed to the
+`POST.payload`), or send fossil's normal login cookie.
 
 **Response payload:** The same as the "whoami" response, containing the
 info for the "nobody" user.

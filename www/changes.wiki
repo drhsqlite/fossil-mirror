@@ -115,6 +115,9 @@
            setting keeps clients without a login from using the JSON API.  They
            get a JSON error instead of a captcha, also if the setting is "*".
            Logging in still works.
+      <li> JSON requests that write, including login and logout, need a
+           same-origin POST and a matching Referer header, the same check
+           that chat and ajax writes use.
       <li> The JSON in other pages, and the output of "fossil diff --json", are
            now also valid UTF-8 if a file or other text is not.
       </ol>

@@ -411,8 +411,8 @@ set shapeCookie [list "Cookie: $shapeCookie"]
 json_shape_http http-whoami {} /json/whoami "" $shapeCookie
 json_shape_http http-cap {} /json/cap "" $shapeCookie
 json_shape_http http-user-list {} /json/user/list "" $shapeCookie
-json_shape_http http-logout {} /json/logout "" $shapeCookie
-json_shape_http http-logout-nobody {} /json/logout "" {}
+json_shape_http http-logout {} /json/logout {{}} $shapeCookie
+json_shape_http http-logout-nobody {} /json/logout {{}} {}
 json_shape_http http-anonymousPassword {} /json/anonymousPassword "" {}
 json_shape_http http-login-anonymous {} /json/login \
     [subst {{"payload":{"name":"anonymous",

@@ -7,6 +7,7 @@ Jump to:
 * [HTTP GET Requests](#http-get)
 * [HTTP POST Requests](#http-post)
     * [POST Request Envelope](#request-envelope)
+* [CSRF and the Referer header](#csrf)
 * [Request Parameter Data Types](#request-param-types)
 * [Response Envelope](#response-envelope)
 * [HTTP Response Headers](#http-response-header)
@@ -43,6 +44,26 @@ The API settled on the `/json/...` convention, primarily because it
 simplifies dispatching and argument-handling logic compared to the
 `/[.../]foo.json` approach. Using `/json/...` allows us to unify that
 logic for all JSON sub-commands, for both CLI and HTTP modes.
+
+<a id="csrf"></a>
+# CSRF and the Referer header
+
+Requests that write to the repository, or that set or clear the login
+cookie, must be same-origin POST requests.  That includes `/json/login`,
+`/json/logout`, `/json/query`, `/json/rebuild`, `/json/wiki/create`,
+`/json/wiki/save`, `/json/tag/add`, `/json/tag/cancel`,
+`/json/branch/create`, `/json/user/save`, and `/json/settings/set`.
+The server checks this with the same `cgi_csrf_safe()` rule that the
+chat and ajax writes use: a matching HTTP `Referer` header, and POST.
+
+Browsers send `Referer` for form posts.  An XHR or `fetch()` from a
+same-origin page also has to send it.  See
+[CSRF and HTTP Referrer Headers](../fileedit-page.md#csrf).
+A GET write, a request with no `Referer`, or a request whose `Referer`
+is another site, gets the JSON error `FOSSIL-2002` and the text
+`CSRF validation failure`.
+
+Read requests can still use GET.
 
 <a id="http-post"></a>
 # HTTP Post Requests

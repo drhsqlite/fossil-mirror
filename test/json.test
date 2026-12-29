@@ -69,6 +69,7 @@ proc fossil_http_json {url {cookie "Muppet=Monster"} args} {
   set request \
       [join [list \
           "GET $url HTTP/1.1\r\nHost: localhost\r\n" \
+          "Referer: http://localhost/\r\n" \
           "User-Agent: Fossil-http-json\r\nCookie: $cookie"] ""]
   set RESULT [fossil_maybe_answer $request http {*}$args --ipaddr 127.0.0.1]
   set head ""; set body ""; set status "--NO_MATCH--"
@@ -94,6 +95,7 @@ proc fossil_post_json {url data {cookie "Muppet=Monster"} args} {
   if {$len > 0} {
     set request [subst {POST $url HTTP/1.0\r
 Host: localhost\r
+Referer: http://localhost/\r
 User-Agent: Fossil-Test\r
 Cookie: $cookie\r
 Content-Type: application/json
@@ -103,6 +105,7 @@ $data}]
   } else {
     set request [subst {GET $url HTTP/1.0\r
 Host: localhost\r
+Referer: http://localhost/\r
 User-Agent: Fossil-Test\r
 Cookie: $cookie\r
 \r
@@ -738,8 +741,8 @@ foreach r $codes {
 # in JSON mode or if the error handling is incorrectly not
 # recognizing JSON mode.
 #
-fossil_http_json /json/query?sql=PRAGMA%20repository.journal_mode%3Dwal \
-    $U1Cookie
+fossil_post_json /json/query \
+    {{"payload":{"sql":"PRAGMA repository.journal_mode=wal"}}} $U1Cookie
 test json-ROrepo-1-1 {$CODE == 0}
 test json-ROrepo-1-2 {[regexp {\}\s*$} $RESULT]}
 test json-ROrepo-1-3 {![regexp {SQLITE_[A-Z]+:} $RESULT]}
@@ -750,7 +753,8 @@ if {$is_windows} then {
   catch {exec chmod 444 .rep.fossil}; # Unix
 }
 protOut "chmod 444 repo"
-fossil_http_json /json/query?sql=PRAGMA%20repository.journal_mode%3Ddelete \
+fossil_post_json /json/query \
+    {{"payload":{"sql":"PRAGMA repository.journal_mode=delete"}}} \
     $U1Cookie -expectError --json-preserve-rc
 if {[file writable .rep.fossil]} {
   test_skip_part \
