@@ -184,11 +184,14 @@ test narrow-unchanged {[string trim $RESULT] eq ""}
 proc sql_in {repo sql} {
   return [string map {\r ""} [fossil_sql $sql $repo]]
 }
-proc rid_of {text} {
+proc hash_of {text} {
   global RESULT
-  write_file rid_of.tmp $text
-  fossil sha3sum rid_of.tmp
-  return "(SELECT rid FROM blob WHERE uuid='[lindex $RESULT 0]')"
+  write_file hash_of.tmp $text
+  fossil sha3sum hash_of.tmp
+  return [lindex $RESULT 0]
+}
+proc rid_of {text} {
+  return "(SELECT rid FROM blob WHERE uuid='[hash_of $text]')"
 }
 proc prune_copy {repo args} {
   file delete $repo
@@ -290,6 +293,192 @@ test narrow-prune-unchanged {
   [sql_in same.fossil "SELECT (SELECT count(*) FROM phantom),
      (SELECT count(*) FROM config WHERE name GLOB 'narrow-*')"] eq {0|0}
 }
+
+###############################################################################
+# Pull from the full repository into the narrow one.  Omitted files are not
+# requested, and the ones that arrive anyway are deleted again.
+
+# True if REPO holds the content of the artifact HASH
+proc held {repo hash} {
+  return [sql_in $repo "SELECT size>=0 FROM blob WHERE uuid='$hash'"]
+}
+proc narrow_pull {{cmd pull}} {
+  global repoFile
+  fossil $cmd $repoFile -R narrow.fossil --once
+}
+
+# The number of artifacts that the last pull received
+proc narrow_received {} {
+  global RESULT
+  set last [regsub -all {.*\r} $RESULT ""]
+  regexp {Artifacts sent: \d+ +received: (\d+)} $last all n
+  return $n
+}
+
+# Add or remove a phantom that the server does not have
+proc never_phantom {add} {
+  set never [string repeat 0123456789abcdef 4]
+  if {$add} {
+    fossil sql -R narrow.fossil "
+      INSERT INTO blob(size,uuid) VALUES(-1,'$never');
+      INSERT INTO phantom SELECT rid FROM blob WHERE uuid='$never'"
+  } else {
+    fossil sql -R narrow.fossil "DELETE FROM phantom WHERE rid=
+      (SELECT rid FROM blob WHERE uuid='$never');
+      DELETE FROM blob WHERE uuid='$never'"
+  }
+}
+set repoFile [file normalize .rep.fossil]
+fossil settings autosync off
+fossil update trunk
+
+prune_copy narrow.fossil --include src
+set nPhantom [sql_in narrow.fossil "SELECT count(*) FROM phantom"]
+narrow_pull
+test narrow-pull-nothing {[narrow_received]==0}
+test narrow-pull-phantoms {
+  [sql_in narrow.fossil "SELECT count(*) FROM phantom"]==$nPhantom
+}
+
+# New versions of files in and out of scope.
+#
+write_file src/s2.c "s2, first\n"
+write_file doc/d2.txt "d2, first\n"
+fossil add src/s2.c doc/d2.txt
+fossil commit -m c8
+narrow_pull
+test narrow-pull-roundtrips {[regexp {Round-trips: 2 } $RESULT]}
+test narrow-pull-kept {[held narrow.fossil [hash_of "s2, first\n"]]==1}
+test narrow-pull-omitted {[held narrow.fossil [hash_of "d2, first\n"]]==0}
+test narrow-pull-history {
+  [sql_in narrow.fossil "SELECT count(*) FROM event WHERE comment='c8'"]==1
+}
+narrow_pull
+test narrow-pull-again {[narrow_received]==0}
+
+# The content of an omitted file is fetched once it has a name in scope.
+#
+write_file src/copy.txt "d2, first\n"
+fossil add src/copy.txt
+fossil commit -m c9
+narrow_pull
+test narrow-pull-name-in-scope {
+  [held narrow.fossil [hash_of "d2, first\n"]]==1
+}
+
+# A file that moves into the scope with an edit arrives as a delta of a
+# version that is omitted.  That one is fetched, then deleted again, even if
+# there is some other phantom that the server does not have.
+#
+write_file doc/move.txt "move 1\n$body"
+fossil add doc/move.txt
+fossil commit -m c10
+narrow_pull
+test narrow-pull-move-omitted {
+  [held narrow.fossil [hash_of "move 1\n$body"]]==0
+}
+fossil mv --hard doc/move.txt src/move.txt
+write_file src/move.txt "move 2\n$body"
+fossil commit -m c11
+never_phantom 1
+narrow_pull
+test narrow-pull-move {
+  [sql_in narrow.fossil "SELECT length(content(uuid)) FROM blob
+     WHERE uuid='[hash_of "move 2\n$body"]'"]==[string length "move 2\n$body"]
+}
+test narrow-pull-move-source {
+  [held narrow.fossil [hash_of "move 1\n$body"]]==0
+}
+
+never_phantom 0
+
+# Many check-ins at once, with a cluster that names all of the files.
+#
+for {set i 0} {$i<80} {incr i} {
+  write_file doc/many.txt "many $i\n$body"
+  write_file src/many.c "many $i in src\n"
+  fossil add doc/many.txt src/many.c
+  fossil commit -m many-$i
+}
+set nPhantom [sql_in narrow.fossil "SELECT count(*) FROM phantom"]
+narrow_pull
+test narrow-pull-cluster {
+  [sql_in narrow.fossil "SELECT count(*)>0 FROM tagxref WHERE tagid=7"] eq 1
+}
+test narrow-pull-cluster-omitted {
+  [sql_in narrow.fossil "SELECT count(*) FROM phantom"]==$nPhantom+80
+}
+test narrow-pull-many {
+  [sql_in narrow.fossil "SELECT count(*) FROM event
+     WHERE comment GLOB 'many-*'"]==80
+}
+
+# What a pull leaves behind is the same as what a prune of the full
+# repository does, once that has nothing left to push.
+#
+fossil_sql "DELETE FROM unsent"
+proc content_held {repo} {
+  return [sql_in $repo "SELECT group_concat(uuid,' ') FROM
+    (SELECT uuid FROM blob WHERE size>=0 AND rid NOT IN private ORDER BY uuid)"]
+}
+prune_copy expect.fossil --include src
+test narrow-pull-same {
+  [content_held narrow.fossil] eq [content_held expect.fossil]
+}
+fossil test-integrity -R narrow.fossil
+test narrow-pull-integrity {[string match "* 0 errors*" $RESULT]}
+narrow_pull sync
+test narrow-sync-again {[narrow_received]==0}
+
+# The next pull also deletes what a pull that was interrupted left behind.
+#
+fossil sql -R narrow.fossil "
+  ATTACH '$repoFile' AS full;
+  CREATE TEMP TABLE m AS SELECT main.blob.rid, full.blob.size, full.blob.content
+    FROM main.blob JOIN full.blob USING(uuid)
+   WHERE uuid='[hash_of "d2, first\n"]' OR uuid='[hash_of "move 1\n$body"]'
+      OR uuid='[hash_of "many 7\n$body"]';
+  UPDATE main.blob SET rcvid=1, size=m.size, content=m.content
+    FROM m WHERE m.rid=main.blob.rid AND main.blob.size<0;
+  DELETE FROM main.phantom WHERE rid IN (SELECT rid FROM m)"
+test narrow-pull-leftover-setup {
+  [held narrow.fossil [hash_of "many 7\n$body"]]==1
+}
+write_file doc/d3.txt "d3\n"
+fossil add doc/d3.txt
+fossil commit -m c12
+narrow_pull
+test narrow-pull-leftover {
+  [held narrow.fossil [hash_of "many 7\n$body"]]==0
+}
+fossil_sql "DELETE FROM unsent"
+prune_copy expect.fossil --include src
+test narrow-pull-leftover-same {
+  [content_held narrow.fossil] eq [content_held expect.fossil]
+}
+
+# The omitted source of a delta is not requested for an artifact that no
+# check-in names, unless there is nothing else to request.
+#
+write_file delta-src.tmp "d3\n"
+write_file delta-new.tmp "unnamed\n$body"
+fossil test-delta-create delta-src.tmp delta-new.tmp delta.tmp
+fossil sql -R narrow.fossil "
+  INSERT INTO blob(rcvid,size,uuid,content)
+    VALUES(1,[file size delta-new.tmp],'[hash_of "unnamed\n$body"]',
+           compress(readfile('delta.tmp')));
+  INSERT INTO delta SELECT last_insert_rowid(), rid FROM blob
+    WHERE uuid='[hash_of "d3\n"]'"
+never_phantom 1
+narrow_pull
+test narrow-pull-unnamed-wait {[narrow_received]==0}
+never_phantom 0
+narrow_pull
+test narrow-pull-unnamed {
+  [sql_in narrow.fossil "SELECT length(content(uuid)) FROM blob
+     WHERE uuid='[hash_of "unnamed\n$body"]'"]==[file size delta-new.tmp]
+}
+test narrow-pull-unnamed-source {[held narrow.fossil [hash_of "d3\n"]]==0}
 
 ###############################################################################
 

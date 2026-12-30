@@ -842,16 +842,18 @@ static void send_unversioned_file(
 ** Send a gimme message for every phantom.
 **
 ** Except: do not request shunned artifacts.  And do not request
-** private artifacts if we are not doing a private transfer.
+** private artifacts if we are not doing a private transfer.  And do
+** not request files that a narrow clone omits.
 */
 static void request_phantoms(Xfer *pXfer, int maxReq){
   Stmt q;
   db_prepare(&q,
     "SELECT uuid FROM phantom CROSS JOIN blob USING(rid) /*scan*/"
     " WHERE NOT EXISTS(SELECT 1 FROM unk WHERE unk.uuid=blob.uuid)"
-    "   AND NOT EXISTS(SELECT 1 FROM shun WHERE uuid=blob.uuid) %s",
+    "   AND NOT EXISTS(SELECT 1 FROM shun WHERE uuid=blob.uuid) %s%s",
     (pXfer->syncPrivate ? "" :
-         "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)")
+         "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)"),
+    narrow_phantom_filter()/*safe-for-%s*/
   );
   while( db_step(&q)==SQLITE_ROW && maxReq-- > 0 ){
     const char *zUuid = db_column_text(&q, 0);
@@ -3117,7 +3119,10 @@ int client_sync(
     /* Set go to 1 if we need to continue the sync/push/pull/clone for
     ** another round.  Set go to 0 if it is time to quit. */
     nFileRecv = xfer.nFileRcvd + xfer.nDeltaRcvd + xfer.nDanglingFile;
-    if( (nFileRecv>0 || newPhantom) && db_exists("SELECT 1 FROM phantom") ){
+    if( nFileRecv>0 && (syncFlags & SYNC_PULL)!=0 ){
+      narrow_prune();   /* The server might not know what to omit */
+    }
+    if( (nFileRecv>0 || newPhantom) && narrow_phantoms_to_request() ){
       go = 1;
       mxPhantomReq = nFileRecv*2;
       if( mxPhantomReq<200 ) mxPhantomReq = 200;

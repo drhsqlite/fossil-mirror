@@ -171,6 +171,62 @@ int narrow_get_scope(Glob **ppInclude, Glob **ppExclude){
 }
 
 /*
+** Remove from the narrow_omit table all artifacts that are needed to expand
+** a delta of an artifact that is not in that table.  If bNamed is true, do
+** this only for deltas of artifacts that are a file of some check-in.
+*/
+static void narrow_keep_delta_sources(int bNamed){
+  do{
+    db_multi_exec(
+      "DELETE FROM narrow_omit WHERE rid IN"
+      " (SELECT srcid FROM delta WHERE rid NOT IN narrow_omit"
+      "   AND (%d OR EXISTS(SELECT 1 FROM mlink WHERE fid=delta.rid)))",
+      !bNamed
+    );
+  }while( db_changes()>0 );
+}
+
+/*
+** Return an SQL term to add to the WHERE clause of a query on the PHANTOM
+** table, so that it finds only the phantoms to request from a server.
+**
+** The term is an empty string if the repository is not narrow.  If it is
+** narrow, the term uses the TEMP table narrow_omit(rid), constructed here,
+** which has all phantoms that must not be requested.
+**
+** A phantom that no check-in names yet might be a check-in, so it is
+** requested.
+*/
+const char *narrow_phantom_filter(void){
+  Glob *pInclude, *pExclude;
+  const char *zAnd = "";
+  if( narrow_get_scope(&pInclude, &pExclude) ){
+    narrow_compute_omit(pInclude, pExclude);
+    glob_free(pInclude);
+    glob_free(pExclude);
+    /* A server sends a new version of a file as a delta of the prior one,
+    ** often before the check-in that names it.  Do not request the prior
+    ** version until it is known that the new one is in scope, unless there
+    ** is nothing else to wait for. */
+    narrow_keep_delta_sources(1);
+    if( !db_exists("SELECT rid FROM phantom WHERE rid NOT IN narrow_omit"
+                   " EXCEPT SELECT rid FROM private") ){
+      narrow_keep_delta_sources(0);
+    }
+    zAnd = " AND phantom.rid NOT IN narrow_omit";
+  }
+  return zAnd;
+}
+
+/*
+** Return true if the repository has phantoms to request from a server.
+*/
+int narrow_phantoms_to_request(void){
+  return db_exists("SELECT 1 FROM phantom WHERE 1 %s",
+                   narrow_phantom_filter()/*safe-for-%s*/);
+}
+
+/*
 ** If the repository is narrow, delete all content that is out of scope.
 ** The deleted artifacts become phantoms.  Return how many there are.
 **
@@ -206,10 +262,7 @@ int narrow_prune(void){
   /* An artifact cannot be expanded if its delta chain ends at a phantom.
   ** Keep all of that chain, so that it works again when the phantom gets
   ** its content. */
-  do{
-    db_multi_exec("DELETE FROM narrow_omit WHERE rid IN"
-                  " (SELECT srcid FROM delta WHERE rid NOT IN narrow_omit)");
-  }while( db_changes()>0 );
+  narrow_keep_delta_sources(0);
 
   nPrune = db_int(0, "SELECT count(*) FROM blob"
                      " WHERE rid IN narrow_omit AND size>=0");
@@ -362,8 +415,8 @@ void test_narrow_cmd(void){
 **
 ** This is for testing only.  USE IT ONLY ON A COPY OF A REPOSITORY.  The
 ** content is permanently deleted, and other commands do not know yet about
-** narrow clones.  A sync downloads the content again, and a commit from
-** a check-out of REPOSITORY can delete the omitted files from the project.
+** narrow clones.  A commit from a check-out of REPOSITORY can delete the
+** omitted files from the project.
 **
 ** The user is prompted to confirm unless the --force option is used.
 **
