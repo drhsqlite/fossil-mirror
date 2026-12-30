@@ -227,12 +227,14 @@ static int is_ci_comment_file(const char *zName, int bCaseSensitive){
 **
 ** Automatically exclude the repository file and any other files
 ** with reserved names. Also exclude files that are beneath an
-** existing symlink.  When bSkipCiComment is non-zero, also exclude
+** existing symlink, and files that are not in the scope of a narrow
+** clone.  When bSkipCiComment is non-zero, also exclude
 ** Fossil check-in comment temporary files at the check-out root.
 */
 static int add_files_in_sfile(int vid, int bSkipCiComment){
   const char *zRepo;        /* Name of the repository database file */
   int nAdd = 0;             /* Number of files added */
+  int nOmit = 0;            /* Number of files that are not in scope */
   int i;                    /* Loop counter */
   int bCaseSensitive;       /* Non-zero if filenames are case-sensitive */
   const char *zReserved;    /* Name of a reserved file */
@@ -275,10 +277,18 @@ static int add_files_in_sfile(int vid, int bSkipCiComment){
         continue;
       }
     }
+    if( !narrow_checkout_has_file(zToAdd) ){
+      nOmit++;
+      continue;
+    }
     nAdd += add_one_file(zToAdd, vid);
   }
   db_finalize(&loop);
   blob_reset(&repoName);
+  if( nOmit ){
+    fossil_print("%d file%s not added, not in the scope of this narrow clone\n",
+                 nOmit, nOmit==1 ? "" : "s");
+  }
   if( nAdd ) vfile_warn_case_collisions(vid);
   return nAdd;
 }
@@ -487,6 +497,12 @@ void add_cmd(void){
       fossil_warning("not found: %s", zName);
     }else{
       char *zTreeName = file_case_preferred_name(g.zLocalRoot,&zName[nRoot]);
+      if( !narrow_checkout_has_file(zTreeName) ){
+        fossil_warning("not in the scope of this narrow clone: %s", zTreeName);
+        fossil_free(zTreeName);
+        blob_reset(&fullName);
+        continue;
+      }
       if( !forceFlag && glob_match(pIgnore, zTreeName) ){
         Blob ans;
         char cReply;
@@ -941,8 +957,13 @@ static void mv_one_file(
   int dryRunFlag,
   int moveFiles
 ){
-  int x = db_int(-1, "SELECT deleted FROM vfile WHERE pathname=%Q %s",
-                         zNew, filename_collation());
+  int x;
+  if( !narrow_checkout_has_file(zNew) ){
+    fossil_fatal("cannot rename '%s' to '%s' since the new name is not in the"
+                 " scope of this narrow clone", zOrig, zNew);
+  }
+  x = db_int(-1, "SELECT deleted FROM vfile WHERE pathname=%Q %s",
+                 zNew, filename_collation());
   if( x>=0 ){
     if( x==0 ){
       if( !filenames_are_case_sensitive()

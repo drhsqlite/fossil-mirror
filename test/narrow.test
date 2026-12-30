@@ -686,7 +686,11 @@ test narrow-revert {
   [string match "*not in the scope*doc/big.txt*" $RESULT] &&
   [read_file doc/big.txt] eq "mine\n"
 }
-fossil add doc/big.txt
+
+# "fossil add" refuses this name, but it could come from somewhere else
+#
+fossil sql "INSERT INTO vfile(vid,deleted,rid,mrid,pathname)
+  SELECT value, 0, 0, 0, 'doc/big.txt' FROM vvar WHERE name='checkout'"
 fossil revert doc/big.txt
 test narrow-revert-added {
   [string match "UNMANAGE*doc/big.txt*" $RESULT] &&
@@ -928,6 +932,76 @@ test narrow-timeline-parents {
 test narrow-timeline-children {
   [timeline_of tl-n.fossil children t2 --narrow -n 5] eq {t9 t8 t7 t5 t3}
 }
+
+###############################################################################
+# Names out of the scope cannot be added to a narrow check-out
+
+# The changes in the check-out, as "STATE name" for each file
+#
+proc changes_here {} {
+  fossil changes
+  set out {}
+  foreach line [split [normalize_result] \n] {
+    if {$line ne ""} {lappend out [regsub -all { +} [string trim $line] " "]}
+  }
+  return $out
+}
+
+file mkdir names
+cd names
+fossil open --nested --nosync ../tl-n.fossil
+file mkdir doc src/no
+write_file doc/a "new\n"
+write_file doc/new "new\n"
+write_file src/new "new\n"
+write_file src/no/new "new\n"
+fossil add doc/a -expectError
+test narrow-add-one {
+  [string match "*not in the scope of this narrow clone: doc/a*" $RESULT] &&
+  [changes_here] eq ""
+}
+fossil add .
+test narrow-add-dir {
+  $::CODE==0 && ![string match "*doc/new*" $RESULT] &&
+  [string match "*3 files not added, not in the scope*" $RESULT] &&
+  [changes_here] eq {{ADDED src/new}}
+}
+fossil add --reset
+fossil add src/no --dotfiles
+test narrow-add-one-omitted {
+  [normalize_result] eq
+  "1 file not added, not in the scope of this narrow clone"
+}
+fossil add src/new
+test narrow-add-in-scope {![string match "*not added*" $RESULT]}
+fossil add --reset
+fossil addremove --dotfiles
+test narrow-addremove {
+  [string match "*3 files not added*" $RESULT] &&
+  [changes_here] eq {{ADDED src/new}}
+}
+fossil add --reset
+
+# Nothing is renamed, in the check-out or on disk, if any name is out of scope
+#
+foreach {n args} {
+  file {src/a src/no/a}
+  soft {--soft src/a doc/b}
+  many {src/a src/new doc}
+  dir  {src doc}
+} {
+  fossil mv --hard {*}$args -expectError
+  test narrow-mv-$n {
+    [string match "*not in the*scope of this narrow clone*" $RESULT] &&
+    [changes_here] eq "" && [file exists src/a] && ![file exists doc/b] &&
+    ![file exists src/no/a] && ![file exists doc/src]
+  }
+}
+fossil mv --hard src/a src/moved
+test narrow-mv-inside {
+  $::CODE==0 && [string match "{RENAMED src/a*src/moved}" [changes_here]]
+}
+cd $wd
 
 ###############################################################################
 
