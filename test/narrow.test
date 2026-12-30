@@ -854,6 +854,23 @@ test narrow-clone-narrow {
   [glob -nocomplain clone-nn*] eq ""
 }
 
+# The same over the network.  Other requests still work.
+#
+fossil user capabilities nobody gio -R clone-n.fossil
+set server [test_start_server clone-n.fossil stopArg]
+set url http://127.0.0.1:[lindex $server 1]/
+foreach opt {"" --private} {
+  fossil clone $url clone-nn.fossil {*}$opt -expectError
+  test narrow-clone-served$opt {
+    [string match "*cannot clone a narrow clone*" $RESULT] &&
+    [glob -nocomplain clone-nn*] eq ""
+  }
+}
+file copy clone-n.fossil pull-n.fossil
+fossil pull $url -R pull-n.fossil --once
+test narrow-served-pull {$::CODE==0 && [narrow_received]==0}
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+
 ###############################################################################
 
 test_cleanup

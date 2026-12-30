@@ -1628,6 +1628,14 @@ void page_xfer(void){
         nErr++;
         break;
       }
+      if( repository_is_narrow() ){
+        /* The client would not know that it lacks the omitted files */
+        cgi_reset_content();
+        @ push %s(db_get("server-code", "x")) %s(db_get("project-code", "x"))
+        @ error cannot\sclone\sa\snarrow\sclone
+        nErr++;
+        break;
+      }
       if( db_get_boolean("uv-sync",0) && !uvCatalogSent ){
         @ pragma uv-pull-only
         send_unversioned_catalog(&xfer);
