@@ -1182,6 +1182,7 @@ window.fossil.onPageLoad(function(){
       if(!(e instanceof HTMLElement)) return;
       if(this.userMayDelete(e)){
         F.fetch("chat-delete/" + id, {
+          payload: new FormData(),
           responseType: 'json',
           onload:(r)=>{
             reportConnectionOkay('chat-delete');

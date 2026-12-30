@@ -1011,7 +1011,7 @@ void attachaddV2_page(void){
   int goodCaptcha = 1;
   char const * noJsArgs[] = {0,0,0,0}; /* Args for noscript form */
 
-  if( P("cancel") ) cgi_redirect(zFrom);
+  if( P("cancel") ) cgi_redirect(zFrom ? zFrom : mprintf("%R/home"));
   if( 0==zTarget ){
     webpage_error("Requires target=X");
   }

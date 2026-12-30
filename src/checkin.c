@@ -1409,6 +1409,23 @@ void clean_cmd(void){
 }
 
 /*
+** The text editor for comment file zFile has failed.  Delete the file if
+** it is the same as pPrompt, its initial content.  Otherwise keep it so that
+** the user does not lose whatever was written, and return true.
+*/
+static int keep_edited_comment_file(const char *zFile, Blob *pPrompt){
+  Blob content;
+  int bKeep;
+
+  if( !file_isfile(zFile, ExtFILE) ) return 0;
+  blob_read_from_file(&content, zFile, ExtFILE);
+  bKeep = blob_compare(&content, pPrompt)!=0;
+  blob_reset(&content);
+  if( !bKeep ) file_delete(zFile);
+  return bKeep;
+}
+
+/*
 ** Prompt the user for a check-in or stash comment (given in pPrompt),
 ** gather the response, then return the response in pComment.
 **
@@ -1416,6 +1433,9 @@ void clean_cmd(void){
 ** is removed from the reply.
 **
 ** Appropriate encoding translations are made on windows.
+**
+** This is a fatal error if the text editor fails.  In that case, the file
+** being edited is deleted unless it has been changed.
 */
 void prompt_for_user_comment(Blob *pComment, Blob *pPrompt){
   const char *zEditor;
@@ -1459,6 +1479,10 @@ void prompt_for_user_comment(Blob *pComment, Blob *pPrompt){
     zCmd = mprintf("%s %$", zEditor, zFile);
     fossil_print("%s\n", zCmd);
     if( fossil_system(zCmd) ){
+      if( keep_edited_comment_file(zFile, pPrompt) ){
+        fossil_fatal("editor aborted: \"%s\"\n"
+                     "The edited comment has been kept in %s", zCmd, zFile);
+      }
       fossil_fatal("editor aborted: \"%s\"", zCmd);
     }
     blob_read_from_file(&reply, zFile, ExtFILE);
@@ -2545,7 +2569,7 @@ int verify_comment(Blob *pComment, int mFlags){
 **                               new check-in, rather that the current user.
 **    -w|--wiki FILE             Adds FILE's content as a wiki page associated
 **                               with this check-in.
-**    --wm|--wiki-mimetype TYPE  Mimetype for --wiki-file. Default is from the
+**    --wm|--wiki-mimetype TYPE  Mimetype for --wiki FILE. Default is from the
 **                               file extension: .md=markdown, .wiki=fossil,
 **                               otherwise plain text. Accepts "markdown",
 **                               "wiki", and "plain" as aliases.

@@ -22,9 +22,9 @@ test_setup
 
 ###############################################################################
 #
-# An aborted commit editor leaves a ci-comment-<12 hex>.txt file at the
-# check-out root.  addremove skips it, while extra --temp and clean --temp
-# still see and remove it.
+# A commit editor that fails leaves a ci-comment-<12 hex>.txt file at the
+# check-out root only if the text was changed.  addremove skips that file,
+# while extra --temp and clean --temp still see and remove it.
 #
 
 write_file base.txt "base\n"
@@ -33,8 +33,17 @@ fossil commit -m "initial"
 
 write_file base.txt "modified\n"
 fossil settings editor [fake_editor_command]
+
 set ::env(FAKE_EDITOR_SCRIPT) "exit 1"
 fossil commit -expectError
+test_eq addremove-aborted-editor-unedited \
+    [glob -nocomplain ci-comment-*.txt] {}
+
+set ::env(FAKE_EDITOR_SCRIPT) \
+    {append data "edited\n"; writeFile $fileName $data; exit 1}
+fossil commit -expectError
+test_match addremove-aborted-editor-message [normalize_result] \
+    {The edited comment has been kept in}
 unset ::env(FAKE_EDITOR_SCRIPT)
 fossil unset editor
 

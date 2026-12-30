@@ -580,6 +580,10 @@ void unicode_casefold_sqlfunc(
 ** encoding is obtained from fossil_malloc() and must be freed by the
 ** caller.
 **
+** "<" is written as \u003c, so that the literal is safe inside of an HTML
+** <script> element, where a "</script>" in the text would otherwise end
+** the element.  Any JSON or JavaScript parser turns it back into "<".
+**
 ** If nOut is not NULL then it is assigned to the length, in bytes, of
 ** the returned string (its strlen(), not counting the terminating
 ** NUL).
@@ -595,7 +599,7 @@ char *encode_json_string_literal(const char *zStr, int fAddQuotes,
   while( (c = *(z++))!=0 ){
     if( c=='\\' || c=='"' ){
       n += 2;
-    }else if( c<' ' ){
+    }else if( c<' ' || c=='<' ){
       if( c=='\n' || c=='\r' ){
         n += 2;
       }else{
@@ -619,7 +623,7 @@ char *encode_json_string_literal(const char *zStr, int fAddQuotes,
     if( c=='\\' || c=='"' ){
       zOut[i++] = '\\';
       zOut[i++] = c;
-    }else if( c<' ' ){
+    }else if( c<' ' || c=='<' ){
       zOut[i++] = '\\';
       if( c=='\n' ){
         zOut[i++] = 'n';

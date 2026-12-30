@@ -838,7 +838,7 @@ void diff_version_to_checkout(
       " WHERE v1.pathname=v2.pathname AND v1.vid=%d AND v2.vid=%d"
       "   AND (v2.deleted OR v2.chnged OR v1.mrid!=v2.rid)"
       "UNION "
-      "SELECT pathname, 1, 0, 0, 0, islink"
+      "SELECT pathname, 1, 0, 0, rid, islink"
       "  FROM vfile v1"
       " WHERE v1.vid=%d"
       "   AND NOT EXISTS(SELECT 1 FROM vfile v2"
@@ -1367,7 +1367,7 @@ const char *diff_get_binary_glob(void){
 **
 ** Show the difference between the current version of each of the FILEs
 ** specified (as they exist on disk) and that same file as it was checked-
-** out.  Or if the FILE arguments are omitted, show all committed changes
+** out.  Or if the FILE arguments are omitted, show all uncommitted changes
 ** currently in the working check-out.  The "gdiff" variant means to
 ** use a GUI diff specified by the "gdiff-command" setting.  If 
 ** gdiff-command is unset or is an empty string, then "gdiff" behaves

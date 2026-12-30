@@ -506,6 +506,75 @@ test_json_payload json-report-run {report title sqlcode columnNames tickets} {}
 test json-report-run-cols {[llength [dict get $JR payload columnNames]] >= 7}
 test json-report-run-tkts {[llength [dict get $JR payload tickets]] >= 0}
 
+# Reports follow the same rules as on the /rptview page.
+fossil ticket add title "Private ticket" private_contact "secret@example.com"
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode) VALUES
+    (101,'x','Private',0,'','SELECT title, private_contact AS pc FROM ticket'),
+    (102,'x','Private filter',0,'',
+     'SELECT title FROM ticket WHERE private_contact IS NOT NULL'),
+    (103,'x','Users',0,'','SELECT login, pw FROM user'),
+    (104,'x','Broken',0,'','SELECT nosuchcolumn FROM ticket'),
+    (105,'x','Delete',0,'','DELETE FROM ticket');
+}
+fossil sql "SELECT 'contact=' || private_contact FROM ticket"
+set contact ""
+regexp {contact=([^\s']+)} $RESULT dummy contact
+test json-report-private-setup {$contact ne ""}
+
+# Log in as USER with password PW, and return the cookie for the login.
+proc json_login_cookie {user pw} {
+  fossil_post_json /json/login \
+      [subst {{"payload":{"name":"$user","password":"$pw"}}}]
+  set auth [dict get $::JR payload]
+  return [dict get $auth loginCookieName]=[string map {/ %2F} \
+      [dict get $auth authToken]]
+}
+fossil user new RptNoAddr "Without e" noaddrpw
+fossil user capabilities RptNoAddr r
+fossil user new RptAddr "With e" addrpw
+fossil user capabilities RptAddr re
+set noAddrCookie [json_login_cookie RptNoAddr noaddrpw]
+set addrCookie [json_login_cookie RptAddr addrpw]
+
+foreach {fmt row} {o {title {Private ticket} pc null} a {{Private ticket} null}} {
+  fossil_post_json "/json/report/run?report=101&format=$fmt" {} $noAddrCookie
+  test_json_envelope_ok json-report-private-$fmt-env
+  test_eq json-report-private-$fmt-blank \
+      [lindex [dict get $JR payload tickets] 0] $row
+  test json-report-private-$fmt-absent {[string first $contact $RESULT] < 0}
+}
+fossil_post_json "/json/report/run?report=101" {} $addrCookie
+test_json_envelope_ok json-report-private-allowed-env
+test_eq json-report-private-allowed \
+    [dict get [lindex [dict get $JR payload tickets] 0] pc] $contact
+
+# The same columns in a WHERE clause.
+fossil_post_json "/json/report/run?report=102" {} $noAddrCookie
+test_eq json-report-private-filter [dict get $JR payload tickets] null
+fossil_post_json "/json/report/run?report=102" {} $addrCookie
+test json-report-private-filter-allowed \
+    {[llength [dict get $JR payload tickets]] == 1}
+
+# The table rules apply in the CLI, too.
+fossil_json report run 103
+test_json_envelope json-report-table-denied-env {resultCode resultText} payload
+test_match json-report-table-denied $RESULT \
+    {FOSSIL-2002.*access to table \\"user\\" is restricted}
+
+# Reports are SELECT statements only.
+fossil_json report run 105
+test_json_envelope json-report-write-denied-env {resultCode resultText} payload
+test_match json-report-write-denied $RESULT \
+    {FOSSIL-2002.*only SELECT statements are allowed}
+fossil sql "SELECT 'tickets=' || count(*) FROM ticket"
+test_match json-report-write-denied-kept $RESULT {tickets=1}
+
+# SQL that does not compile is an error, not a refusal.
+fossil_json report run 104 -expectError
+test json-report-bad-sql-exit {$CODE != 0}
+test_match json-report-bad-sql $RESULT {FOSSIL-1103.*no such column}
+
 
 #### TIMELINE
 

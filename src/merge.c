@@ -384,10 +384,14 @@ static void merge_info_tcl(const char *zFName, int nContext, int diffMode){
 **   --diff12 FILE        Bring up a separate --tk diff for just the baseline
 **                        and local variants of FILE.
 **   --diff13 FILE        Like --diff12 but for baseline versus merge-in
-**   --diff14 FILE        Like --diff12 but for baseline versus current
+**   --diff14 FILE        Like --diff12 but for baseline versus after-merge
+**   --diff15 FILE        Like --diff12 but for baseline versus on-disk
 **   --diff23 FILE        Like --diff12 but for local versus merge-in
-**   --diff24 FILE        Like --diff12 but for local versus current
-**   --diff34 FILE        Like --diff12 but for merge-in versus current
+**   --diff24 FILE        Like --diff12 but for local versus after-merge
+**   --diff25 FILE        Like --diff12 but for local versus on-disk
+**   --diff34 FILE        Like --diff12 but for merge-in versus after-merge
+**   --diff35 FILE        Like --diff12 but for merge-in versus on-disk
+**   --diff45 FILE        Like --diff12 but for after-merge versus on-disk
 **   --tcl FILE           Generate (to stdout) a TCL list containing
 **                        information needed to display the changes to
 **                        FILE caused by the most recent merge.  FILE must

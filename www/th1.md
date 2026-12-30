@@ -146,14 +146,12 @@ security implications of TH1 customizations they add to Fossil, and take
 appropriate precautions when writing custom TH1.  Peer review of TH1
 script changes is encouraged.
 
-In Fossil version 2.26, if the vuln-report setting is set to "block"
+If the vuln-report setting is set to "block"
 or "fatal", the [html](#html) and [query](#query) TH1 commands will
 fail with an error if their argument is a tainted string.  This helps
-to prevent XSS and SQL-injection attacks, respectively.  Note that
-the default value of the vuln-report setting is "log", which allows those
-commands to continue working and only writes a warning message into the
-error log.  <b>Future versions of Fossil may change the default value
-of the vuln-report setting to "block" or "fatal".</b>  Fossil users
+to prevent XSS and SQL-injection attacks, respectively.  Beginning with
+Fossil version 2.29, the default value of the vuln-report setting is
+"block". Fossil users
 with customized TH1 scripts are encouraged to audit their customizations
 and fix any potential vulnerabilities soon, so as to avoid breakage
 caused by future upgrades.  <b>Future versions of Fossil might also

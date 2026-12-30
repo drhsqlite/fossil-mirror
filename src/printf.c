@@ -553,6 +553,29 @@ int vxprintf(
           else if( flag_blanksign )    prefix = ' ';
           else                         prefix = 0;
         }
+        if( xtype==etGENERIC && precision>=17
+         && !flag_alternateform && !flag_zeropad
+         && realvalue-realvalue==0.0 /* neither NaN nor Inf */
+        ){
+          /* The code below yields at most 16 significant digits, but a
+          ** double needs 17 to survive conversion to text and back.  Callers
+          ** which ask for that many want an exact value, typically for use in
+          ** SQL, so have SQLite do it.  The "!" is what makes it use more than
+          ** 16 digits.  It also adds ".0" to integers, which is removed here
+          ** unless our caller also used "!". */
+          bufpt = buf;
+          if( prefix ) *(bufpt++) = prefix;
+          sqlite3_snprintf(etBUFSIZE-1, bufpt, "%!.17g", (double)realvalue);
+          if( !flag_altform2 ){
+            char *zDot = strstr(bufpt, ".0");
+            if( zDot && (zDot[2]==0 || zDot[2]=='e') ){
+              memmove(zDot, zDot+2, strlen(zDot+2)+1);
+            }
+          }
+          bufpt = buf;
+          length = (int)strlen(buf);
+          break;
+        }
         if( xtype==etGENERIC && precision>0 ) precision--;
 #if 0
         /* Rounding works like BSD when the constant 0.4999 is used.  Wierd! */

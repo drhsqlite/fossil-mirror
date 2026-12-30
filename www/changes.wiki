@@ -79,6 +79,8 @@
            arguments passed to ssh and other external programs.
       <li> Several pages now require Read permission for the artifacts they
            list (/ambiguous, cluster pages on /info).
+      <li> The JSON API's /json/report/run now applies the same rules to
+           ticket reports as the /rptview page.
       <li> New defaults: "vuln-report" is now "block",
            "forbid-delta-manifests" is on, and "auto-shun" is off.
       <li> The "clone" capability ("g") implies the ability to pull.
