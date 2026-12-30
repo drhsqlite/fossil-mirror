@@ -1004,5 +1004,144 @@ test narrow-mv-inside {
 cd $wd
 
 ###############################################################################
+# "fossil commit" in a narrow check-out.  For now only as a --dry-run, which
+# prints the manifest.  It must be the same as from a full check-out.
+
+fossil new ci.fossil
+fossil sql -R ci.fossil "INSERT INTO user(login,cap) VALUES('bob','s')"
+file mkdir ci-full ci-narrow
+cd ci-full
+fossil open --nested ../ci.fossil
+fossil settings mtime-changes off
+fossil settings repo-cksum off
+file mkdir src doc
+foreach f {src/a src/b src/c src/x doc/a doc/exe doc/old zz} {
+  write_file $f "$f\n[string repeat "common line\n" 9]"
+}
+if {!$is_windows} {
+  file attributes src/x -permissions 0755
+  file attributes doc/exe -permissions 0755
+}
+commit_all i1 --tag i1
+fossil mv --hard doc/old doc/renamed
+write_file src/a "src/a, version 2\n"
+commit_all i2 --tag i2
+fossil sql "DELETE FROM unsent"
+file copy ../ci.fossil ../ci-n.fossil
+fossil test-narrow-prune -f --include src ../ci-n.fossil
+cd ../ci-narrow
+fossil open --nested --nosync ../ci-n.fossil
+fossil settings mtime-changes off
+cd $wd
+
+# Run SCRIPT and then a commit with ARGS in both check-outs, and return the
+# output of both commits.  Then go back to the state before.
+#
+proc commit_both {script args} {
+  set out {}
+  foreach dir {ci-narrow ci-full} {
+    cd $::wd/$dir
+    eval $script
+    fossil commit --dry-run --no-prompt -m x --user-override bob \
+      --date-override 2027-01-02T03:04:05 {*}$args
+    lappend out "[normalize_result]\nexit code $::CODE"
+    fossil revert
+    fossil clean --force
+    cd $::wd
+  }
+  return $out
+}
+proc edit {} {write_file src/a "edited\n"}
+foreach {n script args} {
+  edit    edit {}
+  add     {write_file src/new "new\n"; fossil add src/new} {}
+  first   {write_file src/0 "0\n"; fossil add src/0} {}
+  delete  {fossil rm --hard src/b} {}
+  all     {fossil rm --hard src/a src/b src/c src/x} {}
+  rename  {fossil mv --hard src/b src/moved} {}
+  renedit {fossil mv --hard src/b src/m; write_file src/m "m\n"} {}
+  chmod   {if {!$::is_windows} {file attributes src/x -permissions 0644}
+           edit} {}
+  partial {edit; fossil rm --hard src/b; fossil mv --hard src/c src/y}
+          {src/a}
+  branch  edit {--branch b1 --tag t1}
+  close   edit {--close}
+  private edit {--private}
+  empty   {} {--allow-empty}
+} {
+  lassign [commit_both $script {*}$args] narrow full
+  test narrow-commit-$n {
+    $narrow eq $full &&
+    [string match "*\nF doc/a *New_Version: *exit code 0" $narrow]
+  }
+}
+fossil settings forbid-delta-manifests off -R ci.fossil
+fossil settings forbid-delta-manifests off -R ci-n.fossil
+lassign [commit_both edit --delta] narrow full
+test narrow-commit-delta {
+  $narrow eq $full &&
+  [string match "B *New_Version: *exit code 0" $narrow] &&
+  ![string match "*F doc*" $narrow]
+}
+
+# The self-check of a commit works, and there is no R-card
+#
+fossil settings repo-cksum on -R ci-n.fossil
+fossil settings repo-cksum on -R ci.fossil
+lassign [commit_both edit] narrow full
+test narrow-commit-no-r-card {
+  [string match "*\nR *New_Version: *" $full] && ![regexp {\nR } $narrow] &&
+  [string match "*\nF zz *New_Version: *exit code 0" $narrow]
+}
+
+# Nothing was stored
+#
+test narrow-commit-dry-run {
+  [checkins ci-n.fossil]==3 &&
+  [sql_in ci-n.fossil "SELECT count(*) FROM unsent"]==0
+}
+cd ci-narrow
+write_file src/a "edited\n"
+fossil commit -m real --no-prompt -expectError
+test narrow-commit-refused {
+  [string match "*not supported in a narrow clone*" $RESULT] &&
+  [checkins ../ci-n.fossil]==3
+}
+
+# A commit stops if the check-out is not consistent with its parent
+#
+proc commit_stops {msg} {
+  fossil commit --dry-run --no-prompt -m x -expectError
+  expr {[string match "*$msg*commit stopped*1 problem*" $::RESULT] &&
+        ![string match "*New_Version*" $::RESULT]}
+}
+fossil sql "UPDATE vfile SET vid=-vid WHERE pathname='src/b'"
+test narrow-guard-lost {[commit_stops "src/b: missing from the check-out"]}
+fossil sql "UPDATE vfile SET vid=-vid WHERE pathname='src/b'"
+write_file zz-new "new\n"
+fossil sql "INSERT INTO vfile(vid,deleted,rid,mrid,chnged,pathname)
+  SELECT value, 0, 0, 0, 1, 'zz-new' FROM vvar WHERE name='checkout'"
+test narrow-guard-new {[commit_stops "zz-new: not in the scope"]}
+fossil sql "DELETE FROM vfile WHERE pathname='zz-new'"
+fossil sql "UPDATE config SET value='src,zz' WHERE name='narrow-include'"
+test narrow-guard-scope {[commit_stops "zz: missing from the check-out"]}
+fossil sql "UPDATE config SET value='src,ZZ' WHERE name='narrow-include'"
+write_file ZZ "new\n"
+fossil add ZZ --case-sensitive 0
+fossil commit --dry-run --no-prompt -m x --case-sensitive 1
+test narrow-guard-case-sensitive {
+  $::CODE==0 && [string match "*New_Version*" $RESULT]
+}
+fossil commit --dry-run --no-prompt -m x --case-sensitive 0 -expectError
+test narrow-guard-case {
+  [string match "*ZZ: differs only in letter case*stopped*" $RESULT]
+}
+fossil add --reset
+fossil sql "UPDATE config SET value='src' WHERE name='narrow-include'"
+fossil commit --dry-run --no-prompt -m x
+test narrow-guard-ok {$::CODE==0 && [string match "*New_Version*" $RESULT]}
+cd $wd
+
+###############################################################################
 
 test_cleanup

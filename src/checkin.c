@@ -1928,6 +1928,7 @@ static void create_manifest(
   Stmt q;                     /* Various queries */
   Blob mcksum;                /* Manifest checksum */
   ManifestFile *pFile;        /* File from the baseline */
+  Blob sql;                   /* Query for the files of the check-in */
   int nFBcard = 0;            /* Number of B-cards and F-cards */
   int i;                      /* Loop counter */
   const char *zColor;         /* Modified value of p->zColor */
@@ -1960,14 +1961,28 @@ static void create_manifest(
   zDate = date_in_standard_format(p->zDateOvrd ? p->zDateOvrd : "now");
   blob_appendf(pOut, "D %s\n", zDate);
   zDate[10] = ' ';
-  db_prepare(&q,
+  blob_zero(&sql);
+  blob_append_sql(&sql,
     "SELECT pathname, uuid, origname, blob.rid, isexe, islink,"
-    "       is_selected(vfile.id)"
+    "       is_selected(vfile.id), if_selected(vfile.id, pathname, origname)"
     "  FROM vfile JOIN blob ON vfile.mrid=blob.rid"
     " WHERE (NOT deleted OR NOT is_selected(vfile.id))"
-    "   AND vfile.vid=%d"
-    " ORDER BY if_selected(vfile.id, pathname, origname)",
+    "   AND vfile.vid=%d",
     vid);
+  if( vid && repository_is_narrow() ){
+    /* The omitted files are not in vfile.  Without them, this check-in would
+    ** delete them from the project. */
+    narrow_load_omitted(vid);
+    blob_append_sql(&sql,
+      " UNION ALL "
+      "SELECT pathname, uuid, NULL,"
+      "       (SELECT rid FROM blob WHERE blob.uuid=narrow_omitted.uuid),"
+      "       isexe, islink, 0, pathname"
+      "  FROM narrow_omitted");
+  }
+  blob_append_sql(&sql, " ORDER BY 8");
+  db_prepare_blob(&q, &sql);
+  blob_reset(&sql);
   blob_zero(&filename);
   blob_appendf(&filename, "%s", g.zLocalRoot);
   nBasename = blob_size(&filename);
@@ -2640,7 +2655,6 @@ void commit_cmd(void){
   forceDelta = find_option("delta",0,0)!=0;
   forceBaseline = find_option("baseline",0,0)!=0;
   db_must_be_within_tree();
-  narrow_not_supported("commit");
   if( db_get_boolean("dont-commit",0) ){
     fossil_fatal("committing is prohibited: the 'dont-commit' option is set");
   }
@@ -2656,6 +2670,7 @@ void commit_cmd(void){
   if( !dryRunFlag ){
     dryRunFlag = find_option("test",0,0)!=0; /* deprecated */
   }
+  if( !dryRunFlag ) narrow_not_supported("commit");
   zComment = find_option("comment","m",1);
   forceFlag = find_option("force", "f", 0)!=0;
   allowConflict = find_option("allow-conflict",0,0)!=0;
@@ -3225,7 +3240,8 @@ void commit_cmd(void){
 
   /* Create the new manifest */
   sCiInfo.pComment = &comment;
-  sCiInfo.pCksum =  useCksum ? &cksum1 : 0;
+  /* An R-card also covers the content of the files that a narrow clone omits */
+  sCiInfo.pCksum =  useCksum && !repository_is_narrow() ? &cksum1 : 0;
   sCiInfo.verifyDate = !allowOlder && !forceFlag;
   if( forceDelta ){
     blob_zero(&manifest);
@@ -3293,6 +3309,8 @@ void commit_cmd(void){
       fossil_fatal("Abandoning commit due to manifest signing failure\n");
     }
   }
+
+  narrow_verify_checkin(vid, &manifest);
 
   /* If the -n|--dry-run option is specified, output the manifest file
   ** and rollback the transaction.
@@ -3371,7 +3389,7 @@ void commit_cmd(void){
 
     /* Verify that the manifest checksum matches the expected checksum */
     vfile_aggregate_checksum_manifest(nvid, &cksum2, &cksum1b);
-    if( blob_compare(&cksum1, &cksum1b) ){
+    if( sCiInfo.pCksum && blob_compare(&cksum1, &cksum1b) ){
       fossil_fatal("manifest checksum self-test failed: "
                    "%b versus %b", &cksum1, &cksum1b);
     }

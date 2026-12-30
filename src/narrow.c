@@ -229,6 +229,119 @@ void narrow_compute_scope_name(void){
 }
 
 /*
+** Construct the TEMP table narrow_omitted, with all files of check-in vid
+** that are omitted from a narrow check-out.
+**
+** Files with shunned content are left out, as in load_vfile_from_rid().
+*/
+void narrow_load_omitted(int vid){
+  Manifest *p;
+  ManifestFile *pFile;
+  Stmt ins;
+  db_multi_exec(
+    "DROP TABLE IF EXISTS temp.narrow_omitted;"
+    "CREATE TEMP TABLE narrow_omitted("
+    "  pathname TEXT PRIMARY KEY, uuid TEXT, isexe INT, islink INT"
+    ");"
+  );
+  p = manifest_get(vid, CFTYPE_MANIFEST, 0);
+  if( p==0 ) fossil_fatal("cannot read the manifest of check-in %d", vid);
+  db_prepare(&ins, "INSERT INTO narrow_omitted VALUES(:name,:uuid,:exe,:link)");
+  manifest_file_rewind(p);
+  while( (pFile = manifest_file_next(p,0))!=0 ){
+    if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
+    if( narrow_checkout_has_file(pFile->zName) ) continue;
+    db_bind_text(&ins, ":name", pFile->zName);
+    db_bind_text(&ins, ":uuid", pFile->zUuid);
+    db_bind_int(&ins, ":exe", manifest_file_mperm(pFile)==PERM_EXE);
+    db_bind_int(&ins, ":link", manifest_file_mperm(pFile)==PERM_LNK);
+    db_step(&ins);
+    db_reset(&ins);
+  }
+  db_finalize(&ins);
+  manifest_destroy(p);
+}
+
+/*
+** Report a problem found by narrow_verify_checkin().  Do not print more than
+** the first ten.
+*/
+static void narrow_checkin_error(int *pnErr, const char *zName, const char *z){
+  if( ++*pnErr<=10 ) fossil_warning("%s: %s", zName, z);
+}
+
+/*
+** This is a safety check for a commit from a narrow check-out.  Read the
+** finished manifest pManifest of the new check-in, compare it with its parent
+** vid, and stop with a fatal error if:
+**
+**   *  A file is gone that the user did not delete or rename.
+**   *  An omitted file is not the same as in the parent.
+**   *  A new file is not in scope, or its name differs only in letter case
+**      from an omitted file and filenames are not case-sensitive.
+**
+** This does not use anything that the code that wrote the manifest has
+** computed.  It must run before the check-in is stored, and does nothing if
+** the repository is not narrow.
+*/
+void narrow_verify_checkin(int vid, Blob *pManifest){
+  Manifest *pNew, *pOld;
+  ManifestFile *pFile, *pOther;
+  Blob copy, err;
+  int nErr = 0;
+
+  if( vid==0 || !repository_is_narrow() ) return;
+  blob_zero(&err);
+  blob_zero(&copy);
+  blob_append(&copy, blob_buffer(pManifest), blob_size(pManifest));
+  pNew = manifest_parse(&copy, 0, &err);
+  if( pNew==0 ) fossil_fatal("the new manifest is malformed: %b", &err);
+  pOld = manifest_get(vid, CFTYPE_MANIFEST, &err);
+  if( pOld==0 ) fossil_fatal("cannot read the parent check-in: %b", &err);
+
+  manifest_file_rewind(pNew);
+  manifest_file_rewind(pOld);
+  while( (pFile = manifest_file_next(pOld,0))!=0 ){
+    if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
+    pOther = manifest_file_seek(pNew, pFile->zName, 0);
+    if( narrow_checkout_has_file(pFile->zName) ){
+      if( pOther==0
+       && !db_exists("SELECT 1 FROM vfile WHERE vid=%d"
+                     "   AND ((pathname=%Q AND deleted)"
+                     "        OR (origname=%Q AND pathname<>origname))",
+                     vid, pFile->zName, pFile->zName)
+      ){
+        narrow_checkin_error(&nErr, pFile->zName, "missing from the check-out");
+      }
+    }else if( pOther==0
+     || fossil_strcmp(pOther->zUuid, pFile->zUuid)!=0
+     || manifest_file_mperm(pOther)!=manifest_file_mperm(pFile)
+    ){
+      narrow_checkin_error(&nErr, pFile->zName, "omitted file has changed");
+    }
+  }
+  manifest_file_rewind(pNew);
+  while( (pFile = manifest_file_next(pNew,0))!=0 ){
+    if( manifest_file_seek(pOld, pFile->zName, 0)!=0 ) continue;
+    if( !narrow_checkout_has_file(pFile->zName) ){
+      narrow_checkin_error(&nErr, pFile->zName,
+                           "not in the scope of this narrow clone");
+    }else if( (pOther = manifest_file_find(pOld, pFile->zName))!=0
+     && !narrow_checkout_has_file(pOther->zName)
+    ){
+      narrow_checkin_error(&nErr, pFile->zName,
+         "differs only in letter case from a file that is not in scope");
+    }
+  }
+  manifest_destroy(pNew);
+  manifest_destroy(pOld);
+  if( nErr ){
+    fossil_fatal("commit stopped, as it would wrongly change or delete files"
+                 " of the project: %d problem%s", nErr, nErr==1 ? "" : "s");
+  }
+}
+
+/*
 ** Print the scope of the repository, for the "status" and "info" commands.
 ** Print nothing if the repository is not narrow.
 */
