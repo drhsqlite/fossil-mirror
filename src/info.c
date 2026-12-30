@@ -212,6 +212,7 @@ void info_cmd(void){
     fossil_print("project-name: %s\n", db_get("project-name", "<unnamed>"));
     fossil_print("project-code: %s\n", db_get("project-code", "<none>"));
     showParentProject();
+    narrow_print_scope();
     extraRepoInfo();
     return;
   }
@@ -238,6 +239,7 @@ void info_cmd(void){
     if( g.repositoryOpen ){
       fossil_print("project-code: %s\n", db_get("project-code", ""));
       showParentProject();
+      narrow_print_scope();
       vid = g.localOpen ? db_lget_int("checkout", 0) : 0;
       if( vid ){
         show_common_info(vid, "checkout:", 1, 1);

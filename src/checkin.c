@@ -607,6 +607,7 @@ void status_cmd(void){
     if( g.zConfigDbName ){
       fossil_print("config-db:    %s\n", g.zConfigDbName);
     }
+    narrow_print_scope();
     if( vid ){
       show_common_info(vid, "checkout:", 1, 1);
     }

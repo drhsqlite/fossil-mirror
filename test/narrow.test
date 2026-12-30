@@ -544,7 +544,7 @@ set nCheckin [checkins lock.fossil]
 set rootDir [pwd]
 file mkdir lock
 cd lock
-fossil open --nested --force-missing ../lock.fossil -expectError
+fossil open --nested --nosync ../lock.fossil
 write_file src/one.c "one, changed in a narrow clone\n"
 fossil commit -m bad --no-warnings -expectError
 test narrow-commit {
@@ -572,6 +572,222 @@ set allFiles $RESULT
 fossil ls -r narrow-br
 test narrow-branch-files {$RESULT eq $allFiles && $RESULT ne ""}
 test narrow-branch-pushed {[fossil_sql "SELECT count(*) FROM phantom"]==0}
+
+###############################################################################
+# A check-out of a narrow repository has only the files that are in scope.
+# The project is made in a full check-out, and narrow-co.fossil pulls from it.
+
+proc commit_all {msg args} {
+  fossil addremove
+  fossil commit -m $msg {*}$args
+}
+proc files_here {{prefix ""}} {
+  set out {}
+  foreach f [glob -nocomplain -tails -directory ./$prefix *] {
+    if {[file isdirectory $prefix$f]} {
+      lappend out {*}[files_here $prefix$f/]
+    } elseif {$f ne "_FOSSIL_"} {
+      lappend out $prefix$f
+    }
+  }
+  return [lsort $out]
+}
+
+set wd [pwd]
+fossil new co-full.fossil
+file mkdir co-full co-narrow
+cd co-full
+fossil open --nested ../co-full.fossil
+fossil settings mtime-changes off
+write_file root.txt "root\n"
+commit_all c0 --tag c0
+file mkdir src doc
+set body [string repeat "A line that all of the versions have in common.\n" 9]
+write_file src/one.c "one\n${body}end\n"
+write_file src/away.c "away\n$body"
+write_file doc/in.txt "in\n$body"
+write_file doc/big.txt "big\n"
+commit_all c1 --tag c1
+fossil mv --hard src/away.c doc/away.c
+fossil mv --hard doc/in.txt src/in.txt
+write_file doc/away.c "away, version 2\n$body"
+write_file doc/big.txt "big, version 2\n"
+commit_all c2 --tag c2
+fossil status
+test narrow-status-normal {![string match "*narrow:*" $RESULT]}
+fossil sql "DELETE FROM unsent"
+fossil backup ../co-narrow.fossil
+fossil test-narrow-prune -f --include src ../co-narrow.fossil
+cd ../co-narrow
+
+# No content is missing.  An open to a check-in without any file in scope
+# works too.
+#
+fossil open --nested --nosync ../co-narrow.fossil c0
+test narrow-open-empty {$::CODE==0 && [files_here] eq ""}
+fossil checkout c1
+test narrow-checkout {
+  $::CODE==0 && ![string match *WARNING* $RESULT] &&
+  [files_here] eq {src/away.c src/one.c}
+}
+test narrow-checkout-content {
+  [read_file src/one.c] eq "one\n${body}end\n"
+}
+fossil status
+test narrow-status {
+  [string match "*narrow: *include src\n*" $RESULT] &&
+  ![regexp {MISSING|DELETED|EDITED} $RESULT]
+}
+fossil ls
+test narrow-ls {$RESULT eq "src/away.c\nsrc/one.c"}
+
+# A file with local changes cannot leave the scope.  Nothing is changed.
+#
+write_file src/away.c "away\n${body}local\n"
+fossil update --nosync c2 -expectError
+test narrow-update-leaves {
+  [string match "*src/away.c has local changes*doc/away.c*" $RESULT] &&
+  [files_here] eq {src/away.c src/one.c} &&
+  [read_file src/away.c] eq "away\n${body}local\n"
+}
+fossil changes
+test narrow-update-leaves-state {[string match "EDITED*src/away.c" $RESULT]}
+fossil revert src/away.c
+
+# Without a change, the file is removed.  A file that enters the scope is
+# added, and an unmanaged file with the name of an omitted one stays.
+#
+file mkdir doc
+write_file doc/big.txt "mine\n"
+if {!$is_windows} {file attributes doc/big.txt -permissions 0755}
+fossil update --nosync c2
+test narrow-update {
+  $::CODE==0 && [files_here] eq {doc/big.txt src/in.txt src/one.c}
+}
+test narrow-update-unmanaged {
+  [read_file doc/big.txt] eq "mine\n" &&
+  ($is_windows || [file executable doc/big.txt])
+}
+fossil undo
+test narrow-update-undo {
+  [files_here] eq {doc/big.txt src/away.c src/one.c}
+}
+fossil redo
+fossil update --nosync c1
+fossil update --nosync c2
+test narrow-update-back {
+  [files_here] eq {doc/big.txt src/in.txt src/one.c}
+}
+
+# The content of an omitted file is not available for a revert
+#
+fossil revert doc/big.txt -expectError
+test narrow-revert {
+  [string match "*not in the scope*doc/big.txt*" $RESULT] &&
+  [read_file doc/big.txt] eq "mine\n"
+}
+fossil add doc/big.txt
+fossil revert doc/big.txt
+test narrow-revert-added {
+  [string match "UNMANAGE*doc/big.txt*" $RESULT] &&
+  [read_file doc/big.txt] eq "mine\n"
+}
+file delete doc/big.txt
+write_file src/one.c "changed\n"
+fossil revert src
+test narrow-revert-in-scope {[read_file src/one.c] eq "one\n${body}end\n"}
+fossil diff --from c1 --brief
+test narrow-diff-from {
+  [lsort [split $RESULT \n]] eq
+  [list "ADDED    src/in.txt" "DELETED  src/away.c"]
+}
+
+# A branch that changes files in and out of scope is merged in the full
+# check-out.  The narrow one gets the result, also with local changes.
+#
+cd ../co-full
+write_file src/one.c "one, branch\n${body}end\n"
+write_file doc/big.txt "big, branch\n"
+write_file src/br.c "br\n"
+commit_all b1 --branch br --tag b1
+fossil update --nosync trunk
+write_file root.txt "root, trunk\n"
+commit_all c3 --tag c3
+fossil merge br
+fossil commit -m c4 --tag c4
+cd ../co-narrow
+fossil pull ../co-full.fossil --once
+fossil update --nosync c3
+write_file src/one.c "one\n${body}end\nlocal\n"
+fossil update --nosync c4
+test narrow-update-merge {
+  $::CODE==0 && [files_here] eq {src/br.c src/in.txt src/one.c} &&
+  [read_file src/one.c] eq "one, branch\n${body}end\nlocal\n"
+}
+fossil revert
+test narrow-update-merge-content {
+  [read_file src/one.c] eq "one, branch\n${body}end\n"
+}
+
+# Switching between branches
+#
+fossil update --nosync c3
+fossil update --nosync br
+test narrow-update-branch {
+  [files_here] eq {src/br.c src/in.txt src/one.c} &&
+  [read_file src/one.c] eq "one, branch\n${body}end\n"
+}
+fossil update --nosync trunk
+fossil changes
+test narrow-update-clean {$RESULT eq ""}
+
+# It is still an error if the content of a file in scope is not available
+#
+set brHash [hash_of "br\n"]
+file delete hash_of.tmp
+fossil checkout c0
+fossil sql "INSERT INTO phantom SELECT rid FROM blob WHERE uuid='$brHash';
+            DELETE FROM delta WHERE rid IN phantom;
+            UPDATE blob SET size=-1, content=NULL WHERE uuid='$brHash'"
+fossil update --nosync c4 -expectError
+test narrow-update-missing {
+  [string match "*content missing for src/br.c*" $RESULT] &&
+  [files_here] eq ""
+}
+cd $wd
+
+# The versioned settings are always kept, but do not count as a file that
+# --include keeps.
+#
+cd co-full
+file mkdir .fossil-settings
+write_file .fossil-settings/ignore-glob "*.tmp\n"
+fossil add .fossil-settings/ignore-glob
+fossil commit -m c5 --tag c5
+fossil sql "DELETE FROM unsent"
+test narrow-settings {
+  [narrow_list --include src --exclude .fossil-settings,src/one.c --list] eq
+  {.fossil-settings/ignore-glob src/away.c src/br.c src/in.txt}
+}
+fossil test-narrow --include none -expectError
+test narrow-settings-only {[string match "*no file is in scope*" $RESULT]}
+cd $wd
+
+# The same with a list of files to exclude
+#
+file mkdir co-exclude
+file copy co-full.fossil co-exclude.fossil
+fossil sql -R co-exclude.fossil "DELETE FROM unsent"
+fossil test-narrow-prune -f --exclude doc,src/br.c co-exclude.fossil
+cd co-exclude
+fossil open --nested --nosync ../co-exclude.fossil
+test narrow-open-exclude {
+  $::CODE==0 && [files_here] eq {root.txt src/in.txt src/one.c}
+}
+test narrow-open-settings {
+  [read_file .fossil-settings/ignore-glob] eq "*.tmp\n"
+}
+cd $wd
 
 ###############################################################################
 

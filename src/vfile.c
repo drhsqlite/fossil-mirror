@@ -98,6 +98,7 @@ int load_vfile_from_rid(int vid){
   nMissing = 0;
   while( (pFile = manifest_file_next(p,0))!=0 ){
     if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
+    if( !narrow_checkout_has_file(pFile->zName) ) continue;
     db_bind_text(&ridq, ":uuid", pFile->zUuid);
     if( db_step(&ridq)==SQLITE_ROW ){
       rid = db_column_int(&ridq, 0);
@@ -1198,6 +1199,9 @@ void vfile_aggregate_checksum_repository(int vid, Blob *pOut){
 **
 ** In a well-formed manifest, the two checksums computed here, pOut and
 ** pManOut, should be identical.
+**
+** Files that a narrow check-out omits are not part of pOut.  If there are
+** any, then pManOut is empty, as it cannot be verified.
 */
 void vfile_aggregate_checksum_manifest(int vid, Blob *pOut, Blob *pManOut){
   int fid;
@@ -1205,6 +1209,7 @@ void vfile_aggregate_checksum_manifest(int vid, Blob *pOut, Blob *pManOut){
   Blob err;
   Manifest *pManifest;
   ManifestFile *pFile;
+  int nOmit = 0;
   char zBuf[100];
 
   blob_zero(pOut);
@@ -1221,6 +1226,10 @@ void vfile_aggregate_checksum_manifest(int vid, Blob *pOut, Blob *pManOut){
   manifest_file_rewind(pManifest);
   while( (pFile = manifest_file_next(pManifest,0))!=0 ){
     if( pFile->zUuid==0 ) continue;
+    if( !narrow_checkout_has_file(pFile->zName) ){
+      nOmit++;
+      continue;
+    }
     fid = uuid_to_rid(pFile->zUuid, 0);
     md5sum_step_text(pFile->zName, -1);
     content_get(fid, &file);
@@ -1230,7 +1239,7 @@ void vfile_aggregate_checksum_manifest(int vid, Blob *pOut, Blob *pManOut){
     blob_reset(&file);
   }
   if( pManOut ){
-    if( pManifest->zRepoCksum ){
+    if( pManifest->zRepoCksum && nOmit==0 ){
       blob_append(pManOut, pManifest->zRepoCksum, -1);
     }else{
       blob_zero(pManOut);

@@ -153,6 +153,7 @@ void checkout_set_all_exe(int vid){
   manifest_file_rewind(pManifest);
   while( (pFile = manifest_file_next(pManifest, 0))!=0 ){
     int isExe;
+    if( !narrow_checkout_has_file(pFile->zName) ) continue;
     blob_append(&filename, pFile->zName, -1);
     isExe = pFile->zPerm && strstr(pFile->zPerm, "x");
     file_setexe(blob_str(&filename), isExe);

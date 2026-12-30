@@ -93,8 +93,12 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
 **
 ** A file is in scope if it matches pInclude and does not match pExclude.
 ** A NULL pInclude matches every file and a NULL pExclude matches none.
+**
+** The versioned settings are always in scope, as commands would otherwise
+** ignore them without a warning.
 */
 int narrow_scope_has_file(Glob *pInclude, Glob *pExclude, const char *zName){
+  if( strncmp(zName, ".fossil-settings/", 17)==0 ) return 1;
   if( pInclude!=0 && !narrow_match(pInclude, zName) ) return 0;
   return !narrow_match(pExclude, zName);
 }
@@ -162,6 +166,15 @@ static void narrow_lock(void){
 }
 
 /*
+** The scope of the check-out, once isLoaded is true.
+*/
+static struct {
+  int isLoaded;
+  Glob *pInclude;
+  Glob *pExclude;
+} checkoutScope;
+
+/*
 ** Save the scope in the repository.  A NULL or empty zInclude or zExclude
 ** means that there is no such list.
 */
@@ -173,6 +186,43 @@ void narrow_set_scope(const char *zInclude, const char *zExclude){
   if( zExclude && zExclude[0] ) db_set("narrow-exclude", zExclude, 0);
   if( repository_is_narrow() ) narrow_lock();
   db_end_transaction(0);
+  glob_free(checkoutScope.pInclude);
+  glob_free(checkoutScope.pExclude);
+  memset(&checkoutScope, 0, sizeof(checkoutScope));
+}
+
+/*
+** Return true if the file named zName is part of the check-out.  This is
+** false if the file is omitted because the check-out is narrow, whether or
+** not the repository has its content.
+**
+** All code that works on the files of a check-out must use this routine.  The
+** scope of a check-out is the scope of its repository.
+*/
+int narrow_checkout_has_file(const char *zName){
+  if( !checkoutScope.isLoaded ){
+    narrow_get_scope(&checkoutScope.pInclude, &checkoutScope.pExclude);
+    checkoutScope.isLoaded = 1;
+  }
+  return narrow_scope_has_file(checkoutScope.pInclude, checkoutScope.pExclude,
+                               zName);
+}
+
+/*
+** Print the scope of the repository, for the "status" and "info" commands.
+** Print nothing if the repository is not narrow.
+*/
+void narrow_print_scope(void){
+  char *z;
+  if( !repository_is_narrow() ) return;
+  z = db_text(0,
+    "SELECT group_concat(substr(name,8) || ' ' || value, '; ')"
+    "  FROM (SELECT name, value FROM config"
+    "         WHERE name IN ('narrow-include','narrow-exclude')"
+    "         ORDER BY name DESC)"
+  );
+  fossil_print("narrow:       %s\n", z);
+  fossil_free(z);
 }
 
 /*
@@ -350,7 +400,8 @@ static void narrow_check_scope(const char *zInclude, const char *zExclude){
   narrow_compute_omit(pInclude, pExclude);
   if( pInclude!=0
    && db_exists("SELECT 1 FROM filename")
-   && !db_exists("SELECT 1 FROM narrow_name")
+   && !db_exists("SELECT 1 FROM narrow_name JOIN filename USING(fnid)"
+                 " WHERE name NOT GLOB '.fossil-settings/*'")
   ){
     fossil_fatal("no file is in scope with --include \"%s\"", zInclude);
   }
@@ -371,9 +422,10 @@ static void narrow_check_scope(const char *zInclude, const char *zExclude){
 **
 ** The content of a file is kept if any of the names that it ever had
 ** matches --include and does not match --exclude.  If --include is
-** omitted then all names match it.  It is an error if --include is used
-** and no file is kept.  There is a warning for each entry of --include and
-** --exclude that matches no file.
+** omitted then all names match it.  The versioned settings in the
+** .fossil-settings directory are always kept.  It is an error if --include
+** is used and no other file is kept.  There is a warning for each entry of
+** --include and --exclude that matches no file.
 **
 ** The LIST argument to --exclude and --include is a comma-separated list.
 ** Both options can be repeated, which is the same as one longer list.

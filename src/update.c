@@ -60,6 +60,33 @@ int update_to(int vid){
 }
 
 /*
+** A file with local changes might have a name in check-in tid that a narrow
+** check-out omits.  Then its changes cannot be merged.  Stop with an error
+** if the FV table has such a file.
+*/
+static void update_check_scope(int tid){
+  Stmt q;
+  int nErr = 0;
+  char *zUuid = rid_to_uuid(tid);
+  db_prepare(&q, "SELECT fn, fnt FROM fv WHERE chnged AND idt=0 AND fn<>fnt");
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zNew = db_column_text(&q, 1);
+    if( !narrow_checkout_has_file(zNew)
+     && db_exists("SELECT 1 FROM files_of_checkin(%Q) WHERE filename=%Q",
+                  zUuid, zNew)
+    ){
+      fossil_warning("%s has local changes, but its new name %s is not in the"
+                     " scope of this narrow clone",
+                     db_column_text(&q, 0), zNew);
+      nErr++;
+    }
+  }
+  db_finalize(&q);
+  fossil_free(zUuid);
+  if( nErr ) fossil_fatal("unable to update, no files were changed");
+}
+
+/*
 ** COMMAND: update
 **
 ** Usage: %fossil update ?OPTIONS? ?VERSION? ?FILES...?
@@ -411,6 +438,8 @@ void update_cmd(void){
     db_multi_exec("%s", blob_sql_text(&sql));
     blob_reset(&sql);
   }
+
+  update_check_scope(tid);
 
   /*
   ** Alter the content of the check-out so that it conforms with the
@@ -990,6 +1019,12 @@ void revert_cmd(void){
           blob_str(&fname), blob_str(&fname)
         );
       }else{
+        if( !narrow_checkout_has_file(blob_str(&fname))
+         && !db_exists("SELECT 1 FROM vfile WHERE pathname=%B OR origname=%B",
+                       &fname, &fname)
+        ){
+          fossil_fatal("not in the scope of this narrow clone: %b", &fname);
+        }
         db_multi_exec(
           "REPLACE INTO torevert VALUES(%B);"
           "INSERT OR IGNORE INTO torevert"
@@ -1054,7 +1089,10 @@ void revert_cmd(void){
     char *zFull;
     zFile = db_column_text(&q, 0);
     zFull = mprintf("%/%/", g.zLocalRoot, zFile);
-    pRvFile = pRvManifest? manifest_file_find(pRvManifest, zFile) : 0;
+    pRvFile = 0;
+    if( pRvManifest && narrow_checkout_has_file(zFile) ){
+      pRvFile = manifest_file_find(pRvManifest, zFile);
+    }
     if( !pRvFile ){
       if( db_int(0, "SELECT rid FROM vfile WHERE pathname=%Q OR origname=%Q",
                  zFile, zFile)==0 ){
