@@ -104,24 +104,14 @@ int narrow_scope_has_file(Glob *pInclude, Glob *pExclude, const char *zName){
 }
 
 /*
-** Construct these TEMP tables for the scope given by pInclude and pExclude:
-**
-**    narrow_name(fnid)    Names of all files that are in scope
-**    narrow_omit(rid)     Artifacts that a narrow clone does not need
-**
-** Only the content of a file can be omitted, and only if none of the names
-** that the content ever had is in scope.  An artifact that is also used in
-** some other way, such as an attachment, is not omitted.  Neither is an
-** artifact that is private or that has not been pushed, as this might be
-** the only copy.
+** Construct the TEMP table narrow_name(fnid), with the names of all files
+** that are in the scope given by pInclude and pExclude.
 */
-void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
+static void narrow_compute_name(Glob *pInclude, Glob *pExclude){
   Stmt q, ins;
   db_multi_exec(
     "DROP TABLE IF EXISTS temp.narrow_name;"
-    "DROP TABLE IF EXISTS temp.narrow_omit;"
     "CREATE TEMP TABLE narrow_name(fnid INTEGER PRIMARY KEY);"
-    "CREATE TEMP TABLE narrow_omit(rid INTEGER PRIMARY KEY);"
   );
   db_prepare(&ins, "INSERT INTO narrow_name(fnid) VALUES(:fnid)");
   db_prepare(&q, "SELECT fnid, name FROM filename");
@@ -134,7 +124,25 @@ void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
   }
   db_finalize(&q);
   db_finalize(&ins);
+}
+
+/*
+** Construct these TEMP tables for the scope given by pInclude and pExclude:
+**
+**    narrow_name(fnid)    Names of all files that are in scope
+**    narrow_omit(rid)     Artifacts that a narrow clone does not need
+**
+** Only the content of a file can be omitted, and only if none of the names
+** that the content ever had is in scope.  An artifact that is also used in
+** some other way, such as an attachment, is not omitted.  Neither is an
+** artifact that is private or that has not been pushed, as this might be
+** the only copy.
+*/
+void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
+  narrow_compute_name(pInclude, pExclude);
   db_multi_exec(
+    "DROP TABLE IF EXISTS temp.narrow_omit;"
+    "CREATE TEMP TABLE narrow_omit(rid INTEGER PRIMARY KEY);"
     "INSERT INTO narrow_omit(rid)"
     " SELECT fid FROM mlink WHERE fid>0"
     " EXCEPT SELECT fid FROM mlink WHERE fnid IN narrow_name"
@@ -206,6 +214,18 @@ int narrow_checkout_has_file(const char *zName){
   }
   return narrow_scope_has_file(checkoutScope.pInclude, checkoutScope.pExclude,
                                zName);
+}
+
+/*
+** Construct the TEMP table narrow_name(fnid), with the names of all files
+** that are in the scope of the repository.
+*/
+void narrow_compute_scope_name(void){
+  Glob *pInclude, *pExclude;
+  narrow_get_scope(&pInclude, &pExclude);
+  narrow_compute_name(pInclude, pExclude);
+  glob_free(pInclude);
+  glob_free(pExclude);
 }
 
 /*

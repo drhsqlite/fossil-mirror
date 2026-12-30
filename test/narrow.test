@@ -872,5 +872,63 @@ test narrow-served-pull {$::CODE==0 && [narrow_received]==0}
 test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
 
 ###############################################################################
+# "fossil timeline --narrow"
+
+# The comments of the check-ins that the timeline shows
+#
+proc timeline_of {repo args} {
+  fossil timeline -R $repo -F %c {*}$args
+  set out {}
+  foreach line [split [normalize_result] \n] {
+    if {![string match "+++*" $line]} {lappend out [string trim $line]}
+  }
+  return $out
+}
+
+fossil new tl.fossil
+file mkdir tl
+cd tl
+fossil open --nested ../tl.fossil
+fossil settings mtime-changes off
+foreach {msg name} {t1 src/a t2 doc/a t3 src/b t4 doc/b t5 lib/a t6 src/no/a
+                    t7 .fossil-settings/binary-glob t8 src/a} {
+  file mkdir [file dirname $name]
+  write_file $name "$msg\n"
+  fossil add $name
+  fossil commit -m $msg --tag $msg
+}
+fossil rm --hard src/b
+fossil commit -m t9 --tag t9
+write_file page.txt "text\n"
+fossil wiki create Page page.txt
+file delete page.txt
+fossil close
+cd ..
+set all [timeline_of tl.fossil]
+test narrow-timeline-normal {
+  "t4" in $all && [timeline_of tl.fossil --narrow] eq $all
+}
+file copy tl.fossil tl-n.fossil
+fossil test-narrow-prune -f --include src,lib --exclude src/no tl-n.fossil
+test narrow-timeline-all {[timeline_of tl-n.fossil] eq $all}
+test narrow-timeline {
+  [timeline_of tl-n.fossil --narrow] eq {t9 t8 t7 t5 t3 t1}
+}
+test narrow-timeline-path {
+  [timeline_of tl-n.fossil --narrow -p src] eq {t9 t8 t3 t1}
+}
+test narrow-timeline-type {
+  [llength [timeline_of tl-n.fossil -t w]]==1 &&
+  [timeline_of tl-n.fossil --narrow -t w] eq ""
+}
+test narrow-timeline-parents {
+  [timeline_of tl-n.fossil parents t5 --narrow -n 2] eq
+  "t5 t3 {--- entry limit (2) reached ---}"
+}
+test narrow-timeline-children {
+  [timeline_of tl-n.fossil children t2 --narrow -n 5] eq {t9 t8 t7 t5 t3}
+}
+
+###############################################################################
 
 test_cleanup

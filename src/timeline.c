@@ -4036,6 +4036,9 @@ static int fossil_is_julianday(const char *zDate){
 **   -n|--limit N         If N is positive, output the first N entries.  If
 **                        N is negative, output the first -N lines.  If N is
 **                        zero, no limit.  Default is -20 meaning 20 lines.
+**   --narrow             In a narrow clone, output only check-ins that change
+**                        a file that is in its scope.  In any other
+**                        repository, this option does nothing.
 **   --offset P           Skip P changes
 **   -p|--path PATH       Output items affecting PATH only.
 **                        PATH can be a file or a subdirectory.
@@ -4082,6 +4085,7 @@ void timeline_cmd(void){
   const char *zBr = 0;
   Blob treeName;
   int showSql = 0;
+  int narrowFlag;
   int bCommentGitStyle = 0;
   int oldComFmtFlags = get_comment_format();
 
@@ -4095,6 +4099,7 @@ void timeline_cmd(void){
   zType = find_option("type","t",1);
   zUser = find_option("for-user","u",1);
   zFilePattern = find_option("path","p",1);
+  narrowFlag = find_option("narrow",0,0)!=0 && repository_is_narrow();
   zFormat = find_option("format","F",1);
   if( (bCommentGitStyle = (find_option("summary","s",0))!=0) ){
     g.comFmtFlags |= COMMENT_PRINT_SUMMARY;
@@ -4215,6 +4220,8 @@ void timeline_cmd(void){
     }
   }
 
+  if( narrowFlag ) narrow_compute_scope_name();
+
   if( mode==TIMELINE_MODE_NONE ) mode = TIMELINE_MODE_BEFORE;
   blob_zero(&sql);
   if( mode==TIMELINE_MODE_AFTER ){
@@ -4233,14 +4240,14 @@ void timeline_cmd(void){
     blob_append_sql(&sql, "\n  AND user0=%Q ", zUser);
   }
 
-  /* When zFilePattern is specified, compute complete ancestry;
+  /* When zFilePattern or --narrow is specified, compute complete ancestry;
    * limit later at print_timeline() */
   if( mode==TIMELINE_MODE_CHILDREN || mode==TIMELINE_MODE_PARENTS ){
     db_multi_exec("CREATE TEMP TABLE ok(rid INTEGER PRIMARY KEY)");
     if( mode==TIMELINE_MODE_CHILDREN ){
-      compute_descendants(objid, (zFilePattern ? 0 : n));
+      compute_descendants(objid, (zFilePattern || narrowFlag ? 0 : n));
     }else{
-      compute_ancestors(objid, (zFilePattern ? 0 : n), 0, 0);
+      compute_ancestors(objid, (zFilePattern || narrowFlag ? 0 : n), 0, 0);
     }
     blob_append_sql(&sql, "\n  AND blob.rid IN ok");
   }
@@ -4263,6 +4270,12 @@ void timeline_cmd(void){
         blob_str(&treeName), blob_str(&treeName));
     }
     blob_append(&sql, ")", -1);
+  }
+  if( narrowFlag ){
+    blob_append(&sql,
+       "\n  AND EXISTS(SELECT 1 FROM mlink\n"
+         "              WHERE mlink.mid=event.objid\n"
+         "                AND mlink.fnid IN narrow_name)", -1);
   }
   if( zBr ){
     blob_append_sql(&sql,
