@@ -987,6 +987,7 @@ void merge_cmd(void){
 
   verify_all_options();
   db_must_be_within_tree();
+  narrow_not_supported("merge");
   if( zBinGlob==0 ) zBinGlob = db_get("binary-glob",0);
   vid = db_lget_int("checkout", 0);
   if( vid==0 ){

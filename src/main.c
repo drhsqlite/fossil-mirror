@@ -1274,7 +1274,7 @@ void fossil_version_blob(
 #endif
   if( eVerbose<=1 ) return;
 
-  blob_appendf(pOut, "Schema version %s\n", AUX_SCHEMA_MAX);
+  blob_appendf(pOut, "Schema version %s\n", AUX_SCHEMA_DEFAULT);
   fossil_get_page_size(&pageSize);
   blob_appendf(pOut, "Detected memory page size is %lu bytes\n",
                (unsigned long)pageSize);

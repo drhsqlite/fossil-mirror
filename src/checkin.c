@@ -2615,6 +2615,7 @@ void commit_cmd(void){
   forceDelta = find_option("delta",0,0)!=0;
   forceBaseline = find_option("baseline",0,0)!=0;
   db_must_be_within_tree();
+  narrow_not_supported("commit");
   if( db_get_boolean("dont-commit",0) ){
     fossil_fatal("committing is prohibited: the 'dont-commit' option is set");
   }

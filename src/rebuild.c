@@ -753,7 +753,9 @@ void rebuild_database(void){
   runReindex = search_index_exists() && !compressOnlyFlag;
   if( optIndex ) runReindex = 1;
   if( optNoIndex ) runReindex = 0;
-  if( optIfNeeded && fossil_strcmp(db_get("aux-schema",""),AUX_SCHEMA_MAX)==0 ){
+  if( optIfNeeded
+   && fossil_strcmp(db_get("aux-schema",""),narrow_aux_schema())==0
+  ){
     return;
   }
 
@@ -772,7 +774,7 @@ void rebuild_database(void){
     "REPLACE INTO config(name,value,mtime) VALUES('content-schema',%Q,now());"
     "REPLACE INTO config(name,value,mtime) VALUES('aux-schema',%Q,now());"
     "REPLACE INTO config(name,value,mtime) VALUES('rebuilt',%Q,now());",
-    CONTENT_SCHEMA, AUX_SCHEMA_MAX, get_version()
+    CONTENT_SCHEMA, narrow_aux_schema(), get_version()
   );
   if( errCnt && !forceFlag ){
     fossil_print(

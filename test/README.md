@@ -160,7 +160,7 @@ means every run, and `ci` means `ci` and `stress`.
 | What the database shows after an artifact of each kind is stored, and what the artifact parser refuses | `crosslink` | `smoke` for the first sections, and the rest at `stress` |
 | Check-ins read by name and their files found: two check-ins compared, `/dir` and `/tree`, delta manifests, file names in another letter case, and the JSON form of each kind of artifact | `manifest` | `smoke` |
 | How a name from a user or a URL becomes an artifact | `name` | `smoke` for the first sections, and the rest at `stress` |
-| Which files a narrow clone omits, the deletion of their content by `test-narrow-prune`, and pulls that leave them out | `narrow` | `smoke` |
+| Which files a narrow clone omits, the deletion of their content by `test-narrow-prune`, pulls that leave them out, and what refuses to use a narrow clone | `narrow` | `smoke` |
 | Commands interrupted by a power loss or a killed process | `powerloss` | `ci` |
 | Git export and import, bundles, patches, ZIP and tarball archives | `roundtrip`, `git-export` | `smoke` |
 | Sync protocol cards, sent to the server and to the client | `xfer-server`, `xfer-client` | `smoke` for the first sections, and the rest at `stress` |

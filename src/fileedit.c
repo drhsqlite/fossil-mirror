@@ -456,6 +456,9 @@ static int checkin_mini(CheckinMiniInfo * pCI, int *pRid, Blob * pErr){
 #define ci_err(EXPR) if(pErr!=0){blob_appendf EXPR;} goto ci_error
 
   db_begin_transaction();
+  if(repository_is_narrow()){
+    ci_err((pErr, "Editing a file is not supported in a narrow clone."));
+  }
   if(pCI->pParent==0 && pCI->zParentUuid==0){
     ci_err((pErr, "Cannot determine parent version."));
   }

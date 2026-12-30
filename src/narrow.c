@@ -28,6 +28,10 @@
 **
 ** Omitted content is an ordinary phantom.  Nothing marks it as omitted on
 ** purpose, as this follows from the scope.
+**
+** Versions of Fossil that do not know about narrow clones refuse to use one,
+** as a commit by such a version could delete all omitted files from the
+** project.  See narrow_lock().
 */
 #include "config.h"
 #include "narrow.h"
@@ -90,7 +94,7 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
 ** A file is in scope if it matches pInclude and does not match pExclude.
 ** A NULL pInclude matches every file and a NULL pExclude matches none.
 */
-int narrow_in_scope(Glob *pInclude, Glob *pExclude, const char *zName){
+int narrow_scope_has_file(Glob *pInclude, Glob *pExclude, const char *zName){
   if( pInclude!=0 && !narrow_match(pInclude, zName) ) return 0;
   return !narrow_match(pExclude, zName);
 }
@@ -118,7 +122,7 @@ void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
   db_prepare(&ins, "INSERT INTO narrow_name(fnid) VALUES(:fnid)");
   db_prepare(&q, "SELECT fnid, name FROM filename");
   while( db_step(&q)==SQLITE_ROW ){
-    if( narrow_in_scope(pInclude, pExclude, db_column_text(&q, 1)) ){
+    if( narrow_scope_has_file(pInclude, pExclude, db_column_text(&q, 1)) ){
       db_bind_int(&ins, ":fnid", db_column_int(&q, 0));
       db_step(&ins);
       db_reset(&ins);
@@ -139,6 +143,25 @@ void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
 }
 
 /*
+** Prevent versions of Fossil that do not know about narrow clones from using
+** the repository.
+**
+** They refuse the newer aux-schema, but then suggest a rebuild, which would
+** set aux-schema back to the value they know.  The constraint makes such a
+** rebuild fail and roll back.  The name of the constraint is part of the
+** error message that the user sees.
+*/
+static void narrow_lock(void){
+  if( fossil_strcmp(db_get("aux-schema",""), AUX_SCHEMA_NARROW)==0 ) return;
+  db_set("aux-schema", AUX_SCHEMA_NARROW, 0);
+  db_multi_exec(
+    "ALTER TABLE repository.config"
+    " ADD CONSTRAINT \"narrow clone, needs a newer Fossil\""
+    " CHECK( name<>'aux-schema' OR value>='2027' )"
+  );
+}
+
+/*
 ** Save the scope in the repository.  A NULL or empty zInclude or zExclude
 ** means that there is no such list.
 */
@@ -148,7 +171,33 @@ void narrow_set_scope(const char *zInclude, const char *zExclude){
   db_unset("narrow-exclude", 0);
   if( zInclude && zInclude[0] ) db_set("narrow-include", zInclude, 0);
   if( zExclude && zExclude[0] ) db_set("narrow-exclude", zExclude, 0);
+  if( repository_is_narrow() ) narrow_lock();
   db_end_transaction(0);
+}
+
+/*
+** Return true if the repository is narrow.
+*/
+int repository_is_narrow(void){
+  return db_exists("SELECT 1 FROM config"
+                   " WHERE name IN ('narrow-include','narrow-exclude')");
+}
+
+/*
+** Return the value that aux-schema must have in the repository.
+*/
+const char *narrow_aux_schema(void){
+  return repository_is_narrow() ? AUX_SCHEMA_NARROW : AUX_SCHEMA_DEFAULT;
+}
+
+/*
+** Issue a fatal error if the repository is narrow.  zCmd is the name of the
+** command that does not support this.
+*/
+void narrow_not_supported(const char *zCmd){
+  if( repository_is_narrow() ){
+    fossil_fatal("\"%s\" is not supported in a narrow clone", zCmd);
+  }
 }
 
 /*
@@ -221,7 +270,7 @@ const char *narrow_phantom_filter(void){
 /*
 ** Return true if the repository has phantoms to request from a server.
 */
-int narrow_phantoms_to_request(void){
+int phantoms_are_wanted(void){
   return db_exists("SELECT 1 FROM phantom WHERE 1 %s",
                    narrow_phantom_filter()/*safe-for-%s*/);
 }
@@ -414,9 +463,9 @@ void test_narrow_cmd(void){
 ** the meaning of these options.  At least one of them is required.
 **
 ** This is for testing only.  USE IT ONLY ON A COPY OF A REPOSITORY.  The
-** content is permanently deleted, and other commands do not know yet about
-** narrow clones.  A commit from a check-out of REPOSITORY can delete the
-** omitted files from the project.
+** content is permanently deleted, and most other commands do not know yet
+** about narrow clones.  Commit and merge refuse to run, and older versions
+** of Fossil refuse to use REPOSITORY.
 **
 ** The user is prompted to confirm unless the --force option is used.
 **

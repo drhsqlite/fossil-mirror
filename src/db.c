@@ -3311,7 +3311,7 @@ void db_initial_setup(
 
   db_unprotect(PROTECT_ALL);
   db_set("content-schema", CONTENT_SCHEMA, 0);
-  db_set("aux-schema", AUX_SCHEMA_MAX, 0);
+  db_set("aux-schema", AUX_SCHEMA_DEFAULT, 0);
   db_set("rebuilt", get_version(), 0);
   db_multi_exec(
       "INSERT INTO config(name,value,mtime)"

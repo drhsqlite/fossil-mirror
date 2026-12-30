@@ -3122,7 +3122,7 @@ int client_sync(
     if( nFileRecv>0 && (syncFlags & SYNC_PULL)!=0 ){
       narrow_prune();   /* The server might not know what to omit */
     }
-    if( (nFileRecv>0 || newPhantom) && narrow_phantoms_to_request() ){
+    if( (nFileRecv>0 || newPhantom) && phantoms_are_wanted() ){
       go = 1;
       mxPhantomReq = nFileRecv*2;
       if( mxPhantomReq<200 ) mxPhantomReq = 200;

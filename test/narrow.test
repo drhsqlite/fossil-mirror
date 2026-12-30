@@ -481,5 +481,98 @@ test narrow-pull-unnamed {
 test narrow-pull-unnamed-source {[held narrow.fossil [hash_of "d3\n"]]==0}
 
 ###############################################################################
+# Versions of Fossil that do not know about narrow clones refuse to use one,
+# because of its aux-schema.  They cannot change that with a rebuild.
+
+proc aux_schema {repo} {
+  sql_in $repo "SELECT value FROM config WHERE name='aux-schema'"
+}
+proc narrow_rows {repo} {
+  sql_in $repo "SELECT count(*) FROM config WHERE name GLOB 'narrow-*'"
+}
+
+set normalSchema [fossil_sql "SELECT value FROM config
+                               WHERE name='aux-schema'"]
+file copy narrow.fossil lock.fossil
+test narrow-lock {[string compare [aux_schema lock.fossil] $normalSchema]>0}
+fossil sql -R lock.fossil "REPLACE INTO config(name,value,mtime)
+   VALUES('aux-schema','$normalSchema',now())" -expectError
+test narrow-lock-constraint {
+  [string match "*narrow clone, needs a newer Fossil*" $RESULT]
+}
+set narrowSchema [aux_schema lock.fossil]
+fossil rebuild lock.fossil
+test narrow-lock-rebuild {
+  $::CODE==0 && [aux_schema lock.fossil] eq $narrowSchema
+}
+fossil rebuild --ifneeded lock.fossil
+test narrow-lock-ifneeded {[string trim $RESULT] eq ""}
+
+# Other repositories stay usable by all versions
+#
+fossil backup normal.fossil
+fossil rebuild normal.fossil
+test narrow-lock-normal {[aux_schema normal.fossil] eq $normalSchema}
+fossil new --template lock.fossil template.fossil
+test narrow-lock-template {
+  [aux_schema template.fossil] eq $normalSchema &&
+  [narrow_rows template.fossil]==0
+}
+set server [test_start_server normal.fossil stopArg]
+fossil clone http://127.0.0.1:[lindex $server 1]/ clone.fossil
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+test narrow-lock-clone {[aux_schema clone.fossil] eq $normalSchema}
+
+# The configuration commands do not change the scope or the lock
+#
+fossil config export all config.tmp -R lock.fossil
+fossil config reset all -R lock.fossil
+fossil config import config.tmp -R lock.fossil
+test narrow-lock-config {
+  [aux_schema lock.fossil] eq $narrowSchema && [narrow_rows lock.fossil]==1 &&
+  ![string match "*narrow-*" [read_file config.tmp]]
+}
+
+###############################################################################
+# Commands that could make a check-in without the omitted files refuse to run
+
+proc checkins {repo} {
+  sql_in $repo "SELECT count(*) FROM event WHERE type='ci'"
+}
+
+set nCheckin [checkins lock.fossil]
+set rootDir [pwd]
+file mkdir lock
+cd lock
+fossil open --nested --force-missing ../lock.fossil -expectError
+write_file src/one.c "one, changed in a narrow clone\n"
+fossil commit -m bad --no-warnings -expectError
+test narrow-commit {
+  [string match "*\"commit\" is not supported in a narrow clone*" $RESULT]
+}
+foreach cmd {merge cherrypick {merge --backout}} {
+  fossil {*}$cmd --force prev -expectError
+  test narrow-[string trimleft [lindex $cmd end] -] {
+    [string match "*\"merge\" is not supported in a narrow clone*" $RESULT]
+  }
+}
+fossil test-ci-mini -R ../lock.fossil -m bad --as src/one.c src/one.c \
+  -expectError
+test narrow-edit {[string match "*not supported in a narrow clone*" $RESULT]}
+cd $rootDir
+test narrow-no-checkin {[checkins lock.fossil]==$nCheckin}
+
+# A new branch needs no content.  It has all files of its parent.
+#
+fossil branch new narrow-br trunk -R lock.fossil
+test narrow-branch {[checkins lock.fossil]==$nCheckin+1}
+fossil push $repoFile -R lock.fossil --once
+fossil ls -r trunk
+set allFiles $RESULT
+fossil ls -r narrow-br
+test narrow-branch-files {$RESULT eq $allFiles && $RESULT ne ""}
+test narrow-branch-pushed {[fossil_sql "SELECT count(*) FROM phantom"]==0}
+
+###############################################################################
 
 test_cleanup

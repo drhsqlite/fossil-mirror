@@ -46,11 +46,19 @@ const char zConfigSchema[] =
 ** the aux schema changes, all we need to do is rebuild the database.
 */
 #define CONTENT_SCHEMA  "2"
-#define AUX_SCHEMA_MIN  "2011-04-25 19:50"
-#define AUX_SCHEMA_MAX  "2015-01-24"
+#define AUX_SCHEMA_MIN      "2011-04-25 19:50"  /* Oldest that is accepted */
+#define AUX_SCHEMA_DEFAULT  "2015-01-24"        /* Ordinary repositories */
+#define AUX_SCHEMA_NARROW   "2027-01-01"        /* Narrow clones */
+#define AUX_SCHEMA_MAX      AUX_SCHEMA_NARROW   /* Newest that is accepted */
 /* NB:  Some features require the latest schema.  Warning or error messages
 ** will appear if an older schema is used.  However, the older schemas are
 ** adequate for many common functions. */
+
+/* A narrow clone has the same tables as any other repository.  It has a newer
+** aux-schema so that versions of Fossil that do not know about narrow clones
+** refuse to use it.  See narrow_lock().  Never write AUX_SCHEMA_MAX into a
+** repository, as this would lock those versions out of it.
+*/
 
 #endif /* INTERFACE */
 
