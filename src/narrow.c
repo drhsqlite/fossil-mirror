@@ -380,7 +380,7 @@ int narrow_prune(void){
 ** Return the arguments of all occurrences of the command-line option zLong
 ** or zShort as one comma-separated list, or NULL if there are none.
 */
-static char *narrow_find_list(const char *zLong, const char *zShort){
+char *narrow_find_list(const char *zLong, const char *zShort){
   const char *zArg;
   char *zList = 0;
   while( (zArg = find_option(zLong, zShort, 1))!=0 ){
@@ -391,10 +391,11 @@ static char *narrow_find_list(const char *zLong, const char *zShort){
 
 /*
 ** Compute the TEMP tables of narrow_compute_omit() for a scope that comes
-** from the command line.  It is a fatal error if zInclude leaves no file in
-** scope.
+** from the command line.  Print a warning and return false if zInclude leaves
+** no file in scope.
 */
-static void narrow_check_scope(const char *zInclude, const char *zExclude){
+int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
+  int isValid = 1;
   Glob *pInclude = glob_create(zInclude);
   Glob *pExclude = glob_create(zExclude);
   narrow_compute_omit(pInclude, pExclude);
@@ -403,12 +404,15 @@ static void narrow_check_scope(const char *zInclude, const char *zExclude){
    && !db_exists("SELECT 1 FROM narrow_name JOIN filename USING(fnid)"
                  " WHERE name NOT GLOB '.fossil-settings/*'")
   ){
-    fossil_fatal("no file is in scope with --include \"%s\"", zInclude);
+    fossil_warning("no file is in scope with --include \"%s\"", zInclude);
+    isValid = 0;
+  }else{
+    narrow_warn_unused(pInclude, "--include");
+    narrow_warn_unused(pExclude, "--exclude");
   }
-  narrow_warn_unused(pInclude, "--include");
-  narrow_warn_unused(pExclude, "--exclude");
   glob_free(pInclude);
   glob_free(pExclude);
+  return isValid;
 }
 
 /*
@@ -464,7 +468,7 @@ void test_narrow_cmd(void){
   verify_all_options();
   if( g.argc!=2 ) usage("?OPTIONS?");
 
-  narrow_check_scope(zInclude, zExclude);
+  if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
   if( listFlag || omittedFlag ){
     db_prepare(&q, "SELECT name FROM filename"
                    " WHERE (fnid IN narrow_name)<>%d ORDER BY name",
@@ -543,7 +547,7 @@ void test_narrow_prune_cmd(void){
     usage("?--include LIST? ?--exclude LIST? REPOSITORY");
   }
   db_open_repository(g.argv[2]);
-  narrow_check_scope(zInclude, zExclude);
+  if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
   if( !forceFlag ){
     Blob ans;
     char cReply;

@@ -790,5 +790,70 @@ test narrow-open-settings {
 cd $wd
 
 ###############################################################################
+# "fossil clone" with --include and --exclude
+
+set wd [pwd]
+fossil sql -R co-full.fossil "DELETE FROM unsent"
+set server [test_start_server co-full.fossil stopArg]
+set url http://127.0.0.1:[lindex $server 1]/
+fossil clone $url clone-n.fossil --include src --exclude src/br.c
+test narrow-clone {
+  $::CODE==0 && [narrow_rows clone-n.fossil]==2 &&
+  [aux_schema clone-n.fossil] eq $narrowSchema
+}
+file copy co-full.fossil expect-n.fossil
+fossil test-narrow-prune -f --include src --exclude src/br.c expect-n.fossil
+test narrow-clone-same {
+  [content_held clone-n.fossil] eq [content_held expect-n.fossil]
+}
+test narrow-clone-history {
+  [checkins clone-n.fossil]==[checkins co-full.fossil]
+}
+fossil test-integrity -R clone-n.fossil
+test narrow-clone-integrity {[string match "* 0 errors*" $RESULT]}
+fossil pull -R clone-n.fossil
+test narrow-clone-pull {[narrow_received]==0}
+
+# A clone that also opens a check-out.  This is not possible from the root of
+# another check-out, even with --nested.
+#
+file mkdir clones
+cd clones
+fossil clone $url clone-wd.fossil -X doc --include src,root.txt \
+  --workdir clone-wd --nested
+cd clone-wd
+test narrow-clone-open {
+  [files_here] eq {root.txt src/br.c src/in.txt src/one.c}
+}
+cd ..
+
+# With a wrong --include, the result is a complete clone and an error
+#
+fossil clone $url clone-err.fossil --include none --workdir clone-err \
+  --nested -expectError
+test narrow-clone-error {
+  [string match "*no file is in scope*complete clone*" $RESULT] &&
+  [narrow_rows clone-err.fossil]==0 && ![file exists clone-err] &&
+  [aux_schema clone-err.fossil] eq $normalSchema &&
+  [sql_in clone-err.fossil "SELECT count(*) FROM phantom"]==0
+}
+cd $wd
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+
+# From a file.  This also omits what the original did not push.  A narrow
+# clone cannot be cloned.
+#
+fossil sql -R co-full.fossil "INSERT INTO unsent SELECT rid FROM blob"
+fossil clone co-full.fossil clone-f.fossil --include src -X src/br.c
+test narrow-clone-file {
+  [content_held clone-f.fossil] eq [content_held expect-n.fossil]
+}
+fossil clone clone-n.fossil clone-nn.fossil -expectError
+test narrow-clone-narrow {
+  [string match "*cannot clone a narrow clone*" $RESULT] &&
+  [glob -nocomplain clone-nn*] eq ""
+}
+
+###############################################################################
 
 test_cleanup

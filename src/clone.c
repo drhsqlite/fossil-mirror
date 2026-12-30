@@ -118,6 +118,15 @@ void delete_private_content(void){
 ** repository that was previously cloned and already exists on the
 ** local machine.
 **
+** The --include and --exclude options make a narrow clone.  It has all
+** check-ins, but omits the content of all files that do not match --include
+** or that match --exclude.  Later pulls and check-outs omit the same files.
+** The argument to both options is a comma-separated list of files,
+** directories and GLOBs, in which "*" also matches "/".  Both options can
+** be repeated.  The versioned settings are never omitted.  Commit and merge
+** do not work yet in a narrow clone, and older versions of Fossil refuse to
+** use one.
+**
 ** By default, the current login name is used to create the default
 ** admin user for the new clone. This can be overridden using
 ** the -A|--admin-user parameter.
@@ -125,6 +134,8 @@ void delete_private_content(void){
 ** Options:
 **    -A|--admin-user USERNAME   Make USERNAME the administrator
 **    -B|--httpauth USER:PASS    Add HTTP Basic Authorization to requests
+**    -X|--exclude LIST          Omit the content of these files
+**    --include LIST             Omit the content of all other files
 **    --nested                   Allow opening a repository inside an opened
 **                               check-out
 **    --nocompress               Omit extra delta compression
@@ -156,6 +167,9 @@ void clone_cmd(void){
   const char *zRepo = 0;      /* Name of the new local repository file */
   const char *zWorkDir = 0;   /* Open in this directory, if not zero */
   char *zTmp;                 /* The clone is made in this file */
+  char *zInclude;             /* Files to keep in a narrow clone */
+  char *zExclude;             /* Files to omit from a narrow clone */
+  int isValidScope = 1;       /* False if zInclude matches no file */
 
 
   /* Also clone private branches */
@@ -176,6 +190,8 @@ void clone_cmd(void){
   zHttpAuth = find_option("httpauth","B",1);
   zDefaultUser = find_option("admin-user","A",1);
   zWorkDir = find_option("workdir", 0, 1);
+  zExclude = narrow_find_list("exclude", "X");
+  zInclude = narrow_find_list("include", 0);
   clone_ssh_find_options();
   url_proxy_options();
   g.zHttpCmd = find_option("transport-command",0,1);
@@ -235,6 +251,11 @@ void clone_cmd(void){
     file_copy(g.url.name, zTmp);
     db_close(1);
     db_open_repository(zTmp);
+    if( repository_is_narrow() ){
+      db_close(1);
+      file_delete(zTmp);
+      fossil_fatal("cannot clone a narrow clone: %s", g.url.name);
+    }
     db_open_config(1,0);
     db_record_repository_filename(zRepo);
     url_remember();
@@ -316,6 +337,14 @@ void clone_cmd(void){
     file_delete(zTmp);
     fossil_fatal("clone failed an artifact hash check");
   }
+  if( zInclude || zExclude ){
+    isValidScope = narrow_scope_is_valid(zInclude, zExclude);
+    if( isValidScope ){
+      narrow_set_scope(zInclude, zExclude);
+      fossil_print("Omitting files... "); fflush(stdout);
+      fossil_print("%,d artifacts deleted\n", narrow_prune());
+    }
+  }
   if( !noCompress ){
     int nDelta = 0;
     i64 nByte;
@@ -348,6 +377,10 @@ void clone_cmd(void){
     fossil_fatal("cannot rename %s to %s", zTmp, zRepo);
   }
   fossil_free(zTmp);
+  if( !isValidScope ){
+    /* Do not throw away a download that might have taken a long time */
+    fossil_fatal("%s is a complete clone, not a narrow one", zRepo);
+  }
   if( zWorkDir!=0 && zWorkDir[0]!=0 && !noOpen ){
     Blob cmd;
     fossil_print("opening the new %s repository in directory %s...\n",
