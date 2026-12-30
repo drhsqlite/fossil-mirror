@@ -29,6 +29,10 @@
        "[/help/max-loadavg|max-loadavg]".  The /login page is now exempt from
        load average limits, and "503 Server Overload" replies now include a
        Retry-After header.
+  <li> Add new [./checkin_names.wiki#first-with|symbolic names]
+       "first-with-TAG", "first-with-TAG=VALUE", and "last-with-TAG=VALUE"
+       for the oldest or most recent object that has a tag, optionally with
+       a particular value.
   <li> Forum enhancements:<ol type="a">
       <li> Forum post editing and replying was overhauled with a new UI. Clients
            with JavaScript disabled will still see the older forms.

@@ -429,6 +429,72 @@ static int is_trailing_punct(char c){
   return c=='.' || c=='_' || c==')' || c=='>' || c=='!' || c=='?' || c==',';
 }
 
+/*
+** If zName is a tag expression in one of these forms:
+**
+**    first-with-TAG          The oldest object that has tag TAG
+**    first-with-TAG=VALUE    The oldest object with TAG set to VALUE
+**    last-with-TAG=VALUE     The newest object with TAG set to VALUE
+**
+** then return the RID of the object it describes.  Return 0 if zName is not
+** in one of these forms or if there is no such object.  Only objects whose
+** event.type matches the GLOB pattern zType are considered.
+**
+** "Oldest" and "newest" refer to the timestamp of the object itself, not to
+** when the tag was added.  VALUE is everything after the first "=" and must
+** match exactly.
+**
+** TAG is normally a symbolic tag (stored as "sym-TAG").  But if no object
+** matches that way, then TAG is tried as a raw tag name, since that is how
+** many of the tags that have values are stored.  Examples: "branch" on
+** check-ins and "status" on forum threads.
+*/
+static int first_or_last_with_tag(const char *zName, const char *zType){
+  const char *zValue;       /* The "=VALUE" part of zName, or NULL */
+  const char *zOrder;       /* Sort order for event.mtime */
+  char *zTag;               /* The TAG part of zName */
+  Blob sql;                 /* The query */
+  int rid;                  /* Result */
+
+  if( strncmp(zName, "first-with-", 11)==0 ){
+    zName += 11;
+    zOrder = "ASC";
+    zValue = strchr(zName, '=');
+  }else if( strncmp(zName, "last-with-", 10)==0 ){
+    zName += 10;
+    zOrder = "DESC";
+    zValue = strchr(zName, '=');
+    if( zValue==0 ) return 0;     /* Same as just "TAG", so not supported */
+  }else{
+    return 0;
+  }
+  zTag = fossil_strndup(zName, zValue ? (int)(zValue-zName) : -1);
+  if( zTag[0]==0 ){
+    fossil_free(zTag);
+    return 0;
+  }
+  blob_init(&sql, 0, 0);
+  blob_append_sql(&sql,
+    "SELECT event.objid"
+    "  FROM tag, tagxref, event"
+    " WHERE tag.tagname IN ('sym-%q',%Q)"
+    "   AND tagxref.tagid=tag.tagid AND tagxref.tagtype>0"
+    "   AND event.objid=tagxref.rid"
+    "   AND event.type GLOB '%q'",
+    zTag, zTag, zType
+  );
+  if( zValue ){
+    blob_append_sql(&sql, " AND tagxref.value=%Q", &zValue[1]);
+  }
+  blob_append_sql(&sql,
+    " ORDER BY tag.tagname=%Q, event.mtime %s LIMIT 1",
+    zTag, zOrder/*safe-for-%s*/
+  );
+  rid = db_int(0, "%s", blob_sql_text(&sql));
+  blob_reset(&sql);
+  fossil_free(zTag);
+  return rid;
+}
 
 /*
 ** Convert a symbolic name into a RID.  Acceptable forms:
@@ -447,6 +513,13 @@ static int is_trailing_punct(char c){
 **   *  "current"
 **   *  "prev" or "previous"
 **   *  "next"
+**
+** The following forms are tried only if nothing else matches, in case there
+** is a tag that really has such a name:
+**
+**   *  "first-with-TAG" = The oldest object with tag TAG
+**   *  "first-with-TAG=VALUE" = The oldest object where TAG has value VALUE
+**   *  "last-with-TAG=VALUE" = The newest object where TAG has value VALUE
 **
 ** The following modifier prefixes may be applied to the above forms:
 **
@@ -634,6 +707,10 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
     );
     fossil_free(zDate);
     fossil_free(zTagBase);
+    if( rid==0 ){
+      /* The ":" might be part of the VALUE in "last-with-TAG=VALUE" */
+      rid = first_or_last_with_tag(zTag, zType);
+    }
     return rid;
   }
 
@@ -725,6 +802,10 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
     }
     return rid;
   }
+
+  /* first-with-TAG, first-with-TAG=VALUE, and last-with-TAG=VALUE */
+  rid = first_or_last_with_tag(zTag, zType);
+  if( rid ) return rid;
 
   /* If nothing matches and the name ends with punctuation,
   ** then the name might have originated from a URL in plain text

@@ -11,6 +11,9 @@
 <li> <b>root <big>:</big></b> <i>branchname</i>
 <li> <b>start <big>:</big></b> <i>branchname</i>
 <li> <b>merge-in <big>:</big></b> <i>branchname</i>
+<li> <b>first-with-</b><i>tag</i>
+<li> <b>first-with-</b><i>tag</i><b>=</b><i>value</i>
+<li> <b>last-with-</b><i>tag</i><b>=</b><i>value</i>
 <li> Special names:
 <ul>
 <li> <b>tip</b>
@@ -251,6 +254,39 @@ fossil info merge-in:xyzzy:2022-03-01
 to get information about the most recent merge-in point on the branch 
 "xyzzy" that happened on or before March 1, 2022.
 
+<h2 id="first-with">First Or Last Object With A Tag</h2>
+
+A plain tag name means the most recent check-in with that tag.  To get the
+oldest one instead, put "<tt>first-with-</tt>" in front of the tag name.  For
+example, to see the first check-in that was ever tagged with "release":
+
+<pre>
+fossil info first-with-release
+</pre>
+
+Tags can have values.  Add "<tt>=</tt>" and a value to consider only the
+cases where the tag has exactly that value.  Use "<tt>last-with-</tt>" to
+get the most recent match rather than the oldest:
+
+  *  <b>first-with-</b><i>TAG</i>
+  *  <b>first-with-</b><i>TAG</i><b>=</b><i>VALUE</i>
+  *  <b>last-with-</b><i>TAG</i><b>=</b><i>VALUE</i>
+
+There is no "<tt>last-with-</tt><i>TAG</i>" without a value, since that is
+the same as just <i>TAG</i>.
+
+Where any kind of artifact is allowed, such as in <tt>/info</tt> URLs, these
+names can also refer to forum posts, wiki pages, technotes, and so forth.  For
+example, "<tt>/info/last-with-status=resolved</tt>" is the most recent forum
+post whose "status" tag is "resolved".  "Oldest" and "most recent" refer to
+the date of the object itself, not to when the tag was added to it.
+
+If no ordinary tag matches, then <i>TAG</i> is also tried as the name of an
+internal tag, such as "branch", "closed", or "status".
+
+These names are used only if nothing else matches.  If a repository has a tag
+that is really named "first-with-release", then that name means the tag.
+
 <h2 id="special">Special Tags</h2>
 
 The tag "tip" means the most recent check-in.  The "tip" tag is practically
@@ -312,5 +348,7 @@ following order:
   #  Full artifact hash or hash prefix.
   #  Any other type of symbolic name that Fossil extracts from
      artifacts.
+  #  [#first-with | first-with-TAG, first-with-TAG=VALUE, and
+     last-with-TAG=VALUE]
 
 <div style="height:50em" id="this-space-intentionally-left-blank"></div>

@@ -393,6 +393,93 @@ foreach {nameCase nameName nameType nameWant} [list \
 }
 
 ###############################################################################
+# first-with-TAG, first-with-TAG=VALUE, and last-with-TAG=VALUE.  These have
+# a repository of their own, so that they do not change "the latest" above.
+
+set nameFwRepo [file join [pwd] name-fw.fossil]
+fossil new --admin-user alice --date-override "2025-01-01 00:00:00" $nameFwRepo
+
+# Store a check-in with the T-cards TAGS, dated DAY of February.
+#
+proc name_fw_ci {day tags} {
+  global nameFwRepo
+  set body "C fw$day\nD 2025-02-${day}T10:00:00.000\n"
+  foreach tag [lsort $tags] { append body "T $tag\n" }
+  return [name_put "${body}U alice\n" -R $nameFwRepo --user alice]
+}
+
+set nameFw1 [name_fw_ci 01 {{+sym-rel * 1.0} {+sym-odd *}}]
+set nameFw2 [name_fw_ci 02 {{+sym-rel * 2.0} {+sym-at * x:2025-01-01}}]
+set nameFw3 [name_fw_ci 03 {{+sym-rel * 1.0} {+sym-end * Done.}}]
+set nameFw4 [name_fw_ci 04 {{+sym-rel * 2.0} {+sym-end * Done}}]
+set nameFw5 [name_fw_ci 05 {{+sym-first-with-odd *} {+raw * 7} {+sym-raw * 8}}]
+set nameFwF1 [name_put "D 2025-02-06T10:00:00.000\nH A\nU alice\nW 1\na\n" \
+    -R $nameFwRepo --user alice]
+set nameFwF2 [name_put "D 2025-02-07T10:00:00.000\nH B\nU alice\nW 1\nb\n" \
+    -R $nameFwRepo --user alice]
+set nameFwF3 [name_put "D 2025-02-08T10:00:00.000\nH C\nU alice\nW 1\nc\n" \
+    -R $nameFwRepo --user alice]
+# The newest post is tagged first, so tag order differs from post order.
+foreach {nameHash nameValue nameHour} [list \
+  $nameFwF3 fixed 10  $nameFwF2 open 11  $nameFwF1 fixed 12 \
+] {
+  name_put "D 2025-02-09T$nameHour:00:00.000
+T *status $nameHash $nameValue
+U alice
+" -R $nameFwRepo --user alice
+}
+# A tag that has been cancelled.
+name_put "D 2025-02-10T10:00:00.000\nT +sym-off $nameFw1 1\nU alice\n" \
+    -R $nameFwRepo --user alice
+name_put "D 2025-02-10T11:00:00.000\nT -sym-off $nameFw1\nU alice\n" \
+    -R $nameFwRepo --user alice
+test name-fw-setup {[llength [lsort -unique [list $nameFw1 $nameFw2 \
+    $nameFw3 $nameFw4 $nameFw5 $nameFwF1 $nameFwF2 $nameFwF3]]] == 8}
+
+# "fossil test-name-to-id" only works in a checkout.
+set namePwd [pwd]
+file mkdir name-fw
+cd name-fw
+fossil open --nested $nameFwRepo
+foreach {nameCase nameName nameType nameWant} [list \
+  plain            rel                      *   $nameFw4 \
+  first            first-with-rel           *   $nameFw1 \
+  first-value      first-with-rel=2.0       *   $nameFw2 \
+  last-value       last-with-rel=1.0        *   $nameFw3 \
+  type-ci          first-with-rel           ci  $nameFw1 \
+  type-br          last-with-rel=1.0        br  $nameFw3 \
+  type-forum       first-with-rel           f   {} \
+  no-value         first-with-rel=3.0       *   {} \
+  no-tag           first-with-nosuch        *   {} \
+  empty-tag        first-with-              *   {} \
+  empty-tag-value  last-with-=1.0           *   {} \
+  last-no-value    last-with-rel            *   {} \
+  value-glob       first-with-rel=*         *   {} \
+  value-case       last-with-end=done       *   {} \
+  value-quote      last-with-end=Do'ne      *   {} \
+  value-date       last-with-at=x:2025-01-01  * $nameFw2 \
+  value-punct      last-with-end=Done.      *   $nameFw3 \
+  value-no-punct   last-with-end=Done       *   $nameFw4 \
+  extra-punct      first-with-rel.          *   $nameFw1 \
+  legacy           first-with-odd           *   $nameFw5 \
+  tag-prefix       tag:first-with-rel       *   {} \
+  cancelled        first-with-off           *   {} \
+  forum-first      first-with-status        *   $nameFwF1 \
+  forum-first-val  first-with-status=fixed  *   $nameFwF1 \
+  forum-last-val   last-with-status=fixed   *   $nameFwF3 \
+  forum-only       last-with-status=open    f   $nameFwF2 \
+  forum-not-ci     last-with-status=open    ci  {} \
+  sym-before-raw   first-with-raw           *   $nameFw5 \
+  raw-value        last-with-raw=7          *   $nameFw5 \
+] {
+  if {$nameWant eq ""} { set nameWant "ERROR: cannot resolve name: $nameName" }
+  test_eq name-fw-$nameCase [name_id $nameName $nameType] $nameWant
+}
+fossil close --force
+cd $namePwd
+file delete -force name-fw
+
+###############################################################################
 # An artifact dated at the last millisecond of a second.  A name for that
 # second must find it, not the artifact before it, also if its event.mtime
 # is a little later than the julianday() of its own D-card, as Fossil
