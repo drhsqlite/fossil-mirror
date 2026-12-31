@@ -263,6 +263,52 @@ void narrow_load_omitted(int vid){
 }
 
 /*
+** Return true if a check-out cannot have both a file named zA and a file
+** named zB, because the names are the same or because one of them is a
+** directory in the other.  Letter case only matters if filenames are
+** case-sensitive.
+*/
+static int narrow_names_collide(const char *zA, const char *zB){
+  int nA = (int)strlen(zA);
+  int nB = (int)strlen(zB);
+  int n = nA<nB ? nA : nB;
+  int c = filenames_are_case_sensitive() ? fossil_strncmp(zA, zB, n)
+                                         : fossil_strnicmp(zA, zB, n);
+  return c==0 && (nA==nB || zA[n]=='/' || zB[n]=='/');
+}
+
+/*
+** Return the name of a file of manifest p that is omitted and that collides
+** with the file named zName.  Return NULL if there is none.
+*/
+static const char *narrow_find_collision(Manifest *p, const char *zName){
+  ManifestFile *pFile;
+  manifest_file_rewind(p);
+  while( (pFile = manifest_file_next(p,0))!=0 ){
+    if( narrow_names_collide(zName, pFile->zName)
+     && !narrow_checkout_has_file(pFile->zName)
+    ){
+      return pFile->zName;
+    }
+  }
+  return 0;
+}
+
+/*
+** Return true if the user has deleted or renamed the file named zName in
+** the check-out of check-in vid.
+*/
+static int narrow_file_was_removed(int vid, const char *zName){
+  return db_exists(
+    "SELECT 1 FROM vfile"
+    " WHERE vid=%d"
+    "   AND ((pathname=%Q AND deleted)"
+    "        OR (origname=%Q AND pathname<>origname))",
+    vid, zName, zName
+  );
+}
+
+/*
 ** Report a problem found by narrow_verify_checkin().  Do not print more than
 ** the first ten.
 */
@@ -277,16 +323,16 @@ static void narrow_checkin_error(int *pnErr, const char *zName, const char *z){
 **
 **   *  A file is gone that the user did not delete or rename.
 **   *  An omitted file is not the same as in the parent.
-**   *  A new file is not in scope, or its name differs only in letter case
-**      from an omitted file and filenames are not case-sensitive.
+**   *  A new file is not in scope, or its name collides with an omitted file.
 **
 ** This does not use anything that the code that wrote the manifest has
 ** computed.  It must run before the check-in is stored, and does nothing if
 ** the repository is not narrow.
 */
 void narrow_verify_checkin(int vid, Blob *pManifest){
-  Manifest *pNew, *pOld;
-  ManifestFile *pFile, *pOther;
+  Manifest *pOld, *pNew;      /* The parent and the new check-in */
+  ManifestFile *pFile;        /* A file of one of them */
+  ManifestFile *pFileNew;     /* The same file in pNew */
   Blob copy, err;
   int nErr = 0;
 
@@ -299,38 +345,36 @@ void narrow_verify_checkin(int vid, Blob *pManifest){
   pOld = manifest_get(vid, CFTYPE_MANIFEST, &err);
   if( pOld==0 ) fossil_fatal("cannot read the parent check-in: %b", &err);
 
-  manifest_file_rewind(pNew);
+  /* Files of the parent.  Shunned files are not in any check-out. */
   manifest_file_rewind(pOld);
   while( (pFile = manifest_file_next(pOld,0))!=0 ){
+    const char *zName = pFile->zName;
     if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
-    pOther = manifest_file_seek(pNew, pFile->zName, 0);
-    if( narrow_checkout_has_file(pFile->zName) ){
-      if( pOther==0
-       && !db_exists("SELECT 1 FROM vfile WHERE vid=%d"
-                     "   AND ((pathname=%Q AND deleted)"
-                     "        OR (origname=%Q AND pathname<>origname))",
-                     vid, pFile->zName, pFile->zName)
-      ){
-        narrow_checkin_error(&nErr, pFile->zName, "missing from the check-out");
+    pFileNew = manifest_file_seek(pNew, zName, 0);
+    if( narrow_checkout_has_file(zName) ){
+      if( pFileNew==0 && !narrow_file_was_removed(vid, zName) ){
+        narrow_checkin_error(&nErr, zName, "missing from the check-out");
       }
-    }else if( pOther==0
-     || fossil_strcmp(pOther->zUuid, pFile->zUuid)!=0
-     || manifest_file_mperm(pOther)!=manifest_file_mperm(pFile)
+    }else if( pFileNew==0
+     || fossil_strcmp(pFileNew->zUuid, pFile->zUuid)!=0
+     || manifest_file_mperm(pFileNew)!=manifest_file_mperm(pFile)
     ){
-      narrow_checkin_error(&nErr, pFile->zName, "omitted file has changed");
+      narrow_checkin_error(&nErr, zName, "omitted file has changed");
     }
   }
+
+  /* New files */
   manifest_file_rewind(pNew);
   while( (pFile = manifest_file_next(pNew,0))!=0 ){
-    if( manifest_file_seek(pOld, pFile->zName, 0)!=0 ) continue;
-    if( !narrow_checkout_has_file(pFile->zName) ){
-      narrow_checkin_error(&nErr, pFile->zName,
+    const char *zName = pFile->zName;
+    const char *zOmitted;
+    if( manifest_file_seek(pOld, zName, 0)!=0 ) continue;
+    if( !narrow_checkout_has_file(zName) ){
+      narrow_checkin_error(&nErr, zName,
                            "not in the scope of this narrow clone");
-    }else if( (pOther = manifest_file_find(pOld, pFile->zName))!=0
-     && !narrow_checkout_has_file(pOther->zName)
-    ){
-      narrow_checkin_error(&nErr, pFile->zName,
-         "differs only in letter case from a file that is not in scope");
+    }else if( (zOmitted = narrow_find_collision(pOld, zName))!=0 ){
+      narrow_checkin_error(&nErr, zName,
+                      mprintf("collides with omitted file %s", zOmitted));
     }
   }
   manifest_destroy(pNew);

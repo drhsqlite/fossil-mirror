@@ -1134,12 +1134,65 @@ test narrow-guard-case-sensitive {
 }
 fossil commit --dry-run --no-prompt -m x --case-sensitive 0 -expectError
 test narrow-guard-case {
-  [string match "*ZZ: differs only in letter case*stopped*" $RESULT]
+  [string match "*ZZ: collides with omitted file zz*1 problem*" $RESULT]
 }
 fossil add --reset
 fossil sql "UPDATE config SET value='src' WHERE name='narrow-include'"
 fossil commit --dry-run --no-prompt -m x
 test narrow-guard-ok {$::CODE==0 && [string match "*New_Version*" $RESULT]}
+cd $wd
+
+# A new file cannot be in a directory that has the name of an omitted file, or
+# the other way around.
+#
+fossil new dir.fossil
+file mkdir dir-full dir-narrow
+cd dir-full
+fossil open --nested ../dir.fossil
+file mkdir a.c sub/b.c
+foreach f {lib a.c/x sub/b.c/x lib-2 main.c} {write_file $f "$f\n"}
+commit_all d1
+fossil sql "DELETE FROM unsent"
+file copy ../dir.fossil ../dir-n.fossil
+fossil test-narrow-prune -f --include *.c ../dir-n.fossil
+cd ../dir-narrow
+fossil open --nested --nosync ../dir-n.fossil
+foreach {n name other} {
+  in    lib/x.c     lib
+  deep  lib/y/z.c   lib
+  as    a.c         a.c/x
+  sub   sub/b.c     sub/b.c/x
+  case  LIB/x.c     lib
+} {
+  file mkdir [file dirname $name]
+  write_file $name "new\n"
+  fossil add $name
+  fossil commit --dry-run --no-prompt -m x --case-sensitive 0 -expectError
+  test narrow-guard-dir-$n {
+    [string match "*$name: collides with omitted file $other*1 problem*" \
+      $RESULT]
+  }
+  fossil add --reset
+  file delete -force [lindex [file split $name] 0]
+}
+file mkdir lib-3 LIB sub
+foreach f {lib-3/x.c libx.c sub/b2.c LIB/x.c} {write_file $f "new\n"}
+fossil add lib-3/x.c libx.c sub/b2.c LIB/x.c
+fossil commit --dry-run --no-prompt -m x --case-sensitive 1
+test narrow-guard-dir-ok {
+  $::CODE==0 && [string match "*F lib *F lib-3/x.c *New_Version*" $RESULT]
+}
+fossil add --reset
+file delete -force sub
+write_file sub "new\n"
+fossil sql "UPDATE config
+  SET name='narrow-exclude', value='lib,a.c,lib-2,sub/b.c'
+  WHERE name='narrow-include'"
+fossil add sub
+fossil commit --dry-run --no-prompt -m x -expectError
+test narrow-guard-dir-no-glob {
+  [string match "*sub: collides with omitted file sub/b.c/x*1 problem*" $RESULT]
+}
 cd $wd
 
 ###############################################################################
