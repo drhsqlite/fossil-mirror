@@ -861,6 +861,15 @@ test json-RC-1103-text \
 #     Reading artifact manifest failed
 # FOSSIL-1110 FSL_JSON_E_FILE_OPEN_FAILED
 #     Opening file failed
+# The documented number is FOSSIL-1110.  conventions.md once listed
+# file-open as FOSSIL-1111 because it still counted a retired 1104 slot.
+fossil_json --json-input nosuch-json-input.json -expectError
+test json-RC-1110-CLI-exit {$CODE != 0}
+test_json_envelope json-RC-1110-env {fossil timestamp command procTimeUs \
+    procTimeMs resultCode resultText} {payload}
+test_eq json-RC-1110-code [dict get $JR resultCode] "FOSSIL-1110"
+test json-RC-1110-text \
+    {[string match {*nosuch-json-input.json*} [dict get $JR resultText]]}
 
 # FOSSIL-2000 FSL_JSON_E_AUTH
 #     Authentication error

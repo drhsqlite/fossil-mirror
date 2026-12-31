@@ -547,26 +547,25 @@ not just go blindly change the numeric ranges used by the enum.
   missing.
 - `FOSSIL-1102`: Unknown JSON command.
 - `FOSSIL-1103`: Unknown/unspecified error
-- `FOSSIL-1104`: RE-USE
-- `FOSSIL-1105`: A server-side timeout was reached. (i’m not sure we
+- `FOSSIL-1104`: A server-side timeout was reached. (i’m not sure we
   can actually implement this one, though.)
-- `FOSSIL-1106`: Assertion failed (or would have had we
+- `FOSSIL-1105`: Assertion failed (or would have had we
   continued). Note: if an `assert()` fails in CGI/server modes, the HTTP
   response will be code 500 (Internal Server Error). We want to avoid
   that and return a JSON response instead. All of that said - there seems
   to be little reason to implement this, since assertions are "truly
   serious" errors.
-- `FOSSIL-1107`: Allocation/out of memory error. This cannot be reasonably
+- `FOSSIL-1106`: Allocation/out of memory error. This cannot be reasonably
   reported because fossil aborts if an allocation fails.
-- `FOSSIL-1108`: Requested API is not yet implemented.
-- `FOSSIL-1109`: Panic! Fossil's `fossil_panic()` or `cgi_panic()` was
+- `FOSSIL-1107`: Requested API is not yet implemented.
+- `FOSSIL-1108`: Panic! Fossil's `fossil_panic()` or `cgi_panic()` was
   called. In non-JSON HTML mode this produces an HTTP 500
   error. Clients "should" report this as a potential bug, as it
   "possibly" indicates that the C code has incorrect argument- or
   error handling somewhere.
-- `FOSSIL-1110`: Reading of artifact manifest failed. Time to contact
+- `FOSSIL-1109`: Reading of artifact manifest failed. Time to contact
   your local fossil guru.
-- `FOSSIL-1111`: Opening of file failed (e.g. POST data provided to
+- `FOSSIL-1110`: Opening of file failed (e.g. POST data provided to
   CLI mode).
 
 
