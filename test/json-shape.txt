@@ -2333,8 +2333,8 @@ timestamp integer
 command string
 fossil string
 payload object
-payload.capabilities null
-payload.info null
+payload.capabilities string
+payload.info string
 payload.name string
 payload.timestamp integer
 payload.uid integer
@@ -2346,7 +2346,7 @@ timestamp integer
 command string
 fossil string
 payload object
-payload.capabilities null
+payload.capabilities string
 payload.info string
 payload.name string
 payload.timestamp integer

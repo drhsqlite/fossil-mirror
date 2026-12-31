@@ -116,4 +116,170 @@ test json-caps-debug-secrets {![string match "*zCsrfToken*" $gbody]
     && ![string match "*\"passwd\"*" $gbody]
     && [string match "*\"g\":*" $gbody]}
 
+###############################################################################
+# A login without o, j, h, or r.  nobody and anonymous already have only g.
+
+write_file caps.txt "caps\n"
+fossil add caps.txt
+fossil commit --no-warnings -m caps
+fossil ticket add title "Caps ticket" status Open
+set capsCheckin [fossil_sql "SELECT uuid FROM blob WHERE rid=(SELECT objid FROM event WHERE type='ci' ORDER BY mtime DESC LIMIT 1)"]
+set capsFile [fossil_sql "SELECT uuid FROM blob WHERE rid=(SELECT fid FROM mlink WHERE fid>0 LIMIT 1)"]
+set capsWiki [fossil_sql "SELECT uuid FROM blob WHERE rid=(SELECT rid FROM tagxref JOIN tag USING(tagid) WHERE tagname='wiki-SecretWiki' ORDER BY mtime DESC LIMIT 1)"]
+set capsTicket [fossil_sql "SELECT tkt_uuid FROM ticket LIMIT 1"]
+fossil settings auto-hyperlink 0
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode)
+    VALUES (50,'caps','t',0,'c','SELECT 1');
+}
+fossil settings editor caps-secret-editor
+
+fossil user new capnone capnone capnonepw
+fossil user capabilities capnone p
+fossil user new capwiki capwiki capwikipw
+fossil user capabilities capwiki j
+fossil user new capnew capnew capnewpw
+fossil user capabilities capnew f
+fossil user new capedit capedit capeditpw
+fossil user capabilities capedit k
+fossil user new capticket capticket capticketpw
+fossil user capabilities capticket r
+fossil user new capnewt capnewt capnewtpw
+fossil user capabilities capnewt n
+fossil user new capfmt capfmt capfmtpw
+fossil user capabilities capfmt t
+fossil user new caphist caphist caphistpw
+fossil user capabilities caphist h
+
+set noneHdr [json_caps_login capnone capnonepw]
+set wikiHdr [json_caps_login capwiki capwikipw]
+set newHdr [json_caps_login capnew capnewpw]
+set editHdr [json_caps_login capedit capeditpw]
+set ticketHdr [json_caps_login capticket capticketpw]
+set newtHdr [json_caps_login capnewt capnewtpw]
+set fmtHdr [json_caps_login capfmt capfmtpw]
+set histHdr [json_caps_login caphist caphistpw]
+
+foreach {name path} {
+  dir /json/dir
+  diff /json/diff?v1=tip&v2=tip
+  finfo /json/finfo?name=caps.txt
+  tag-list /json/tag/list
+  tag-find /json/tag/find?name=trunk
+  artifact-checkin /json/artifact?name=tip
+  artifact-file /json/artifact/file
+  settings /json/settings/get
+  stat /json/stat
+  branch /json/branch/list
+} {
+  if {$name eq "artifact-file"} {
+    set path /json/artifact?name=$capsFile
+  } elseif {$name eq "artifact-checkin"} {
+    set path /json/artifact?name=$capsCheckin
+  }
+  set reply [json_caps_get $path $noneHdr]
+  test_eq json-caps-none-$name [json_caps_code $reply] FOSSIL-2002
+}
+
+foreach {name path} {
+  timeline-checkin /json/timeline/checkin
+  timeline-wiki /json/timeline/wiki
+  timeline-ticket /json/timeline/ticket
+  timeline-event /json/timeline/event
+} {
+  set reply [json_caps_get $path $noneHdr]
+  test_eq json-caps-none-$name [json_caps_code $reply] FOSSIL-2002
+}
+
+set reply [json_caps_get /json/artifact?name=$capsWiki $noneHdr]
+test_eq json-caps-none-artifact-wiki [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/artifact?name=$capsTicket $noneHdr]
+test_eq json-caps-none-artifact-ticket [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_get /json/dir $readerHdr]
+test_eq json-caps-reader-dir [json_caps_code $reply] -
+set reply [json_caps_get /json/timeline/checkin $readerHdr]
+test_eq json-caps-reader-timeline [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/timeline/checkin $histHdr]
+test_eq json-caps-hist-timeline [json_caps_code $reply] -
+
+###############################################################################
+# Wiki: j reads, f creates, k saves and previews.
+
+set reply [json_caps_get /json/wiki/get?name=SecretWiki $wikiHdr]
+test_eq json-caps-wiki-j-get [json_caps_code $reply] -
+set reply [json_caps_post /json/wiki/create \
+    {{"payload":{"name":"FromJ","content":"x"}}} $wikiHdr]
+test_eq json-caps-wiki-j-create [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_post /json/wiki/save \
+    {{"payload":{"name":"SecretWiki","content":"from-j"}}} $wikiHdr]
+test_eq json-caps-wiki-j-save [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_post /json/wiki/preview {{"payload":"x"}} $wikiHdr]
+test_eq json-caps-wiki-j-preview [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_get /json/wiki/get?name=SecretWiki $newHdr]
+test_eq json-caps-wiki-f-get [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_post /json/wiki/create \
+    {{"payload":{"name":"FromF","content":"created-by-f"}}} $newHdr]
+test_eq json-caps-wiki-f-create [json_caps_code $reply] -
+set reply [json_caps_post /json/wiki/save \
+    {{"payload":{"name":"SecretWiki","content":"from-f"}}} $newHdr]
+test_eq json-caps-wiki-f-save [json_caps_code $reply] FOSSIL-2002
+
+set reply [json_caps_post /json/wiki/create \
+    {{"payload":{"name":"FromK","content":"x"}}} $editHdr]
+test_eq json-caps-wiki-k-create [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_post /json/wiki/save \
+    {{"payload":{"name":"SecretWiki","content":"from-k"}}} $editHdr]
+test_eq json-caps-wiki-k-save [json_caps_code $reply] -
+set reply [json_caps_post /json/wiki/preview {{"payload":"preview-k"}} $editHdr]
+test_eq json-caps-wiki-k-preview [json_caps_code $reply] -
+
+###############################################################################
+# Reports: r or n to enter, t for get, r for list and run.
+
+set reply [json_caps_get /json/report/list $noneHdr]
+test_eq json-caps-report-none [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/report/list $newtHdr]
+test_eq json-caps-report-n-list [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/report/get?report=50 $newtHdr]
+test_eq json-caps-report-n-get [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/report/list $ticketHdr]
+test_eq json-caps-report-r-list [json_caps_code $reply] -
+set reply [json_caps_get /json/report/run?report=50 $ticketHdr]
+test_eq json-caps-report-r-run [json_caps_code $reply] -
+set reply [json_caps_get /json/report/get?report=50 $ticketHdr]
+test_eq json-caps-report-r-get [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/report/get?report=50 $fmtHdr]
+test_eq json-caps-report-t-get [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/report/list $fmtHdr]
+test_eq json-caps-report-t-list [json_caps_code $reply] FOSSIL-2002
+
+###############################################################################
+# /json/g and rebuild, and sensitive settings.
+
+set reply [json_caps_get /json/g $adminHdr]
+test_eq json-caps-g-admin [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/g $readerHdr]
+test_eq json-caps-g-reader [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_get /json/rebuild $readerHdr]
+test_eq json-caps-rebuild-reader [json_caps_code $reply] FOSSIL-2002
+set reply [json_caps_post /json/rebuild {{}} $adminHdr]
+test_eq json-caps-rebuild-admin [json_caps_code $reply] -
+
+set reply [json_caps_get /json/settings/get $readerHdr]
+set settings [dict get [json::values [json_decode [reply_body $reply]]] payload]
+test_eq json-caps-settings-reader-ok [json_caps_code $reply] -
+test json-caps-settings-reader-sensitive {
+  [dict get $settings editor sensitive]
+  && [dict get $settings editor value] in {null ""}
+}
+test json-caps-settings-reader-hides \
+    {![string match "*caps-secret-editor*" [reply_body $reply]]}
+
+set reply [json_caps_get /json/settings/get $setupHdr]
+set settings [dict get [json::values [json_decode [reply_body $reply]]] payload]
+test_eq json-caps-settings-setup-value \
+    [dict get $settings editor value] caps-secret-editor
+
 test_cleanup

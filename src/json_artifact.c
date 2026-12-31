@@ -394,12 +394,16 @@ handle_entry:
       dispatcher++;
     }
     if( dispatcher->name==0 || !dispatcher->func(pPay, &artifact, rid) ){
-      g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND
-        /* This is not quite right. We need a new result code
-           for this case. */;
-      fossil_free(g.zErrMsg);
-      g.zErrMsg = mprintf("Missing implementation for "
-                          "artifacts of this type.");
+      /* A type handler may already have refused the request, as when
+      ** the login lacks permission.  Keep that error. */
+      if( g.json.resultCode==0 ){
+        g.json.resultCode = FSL_JSON_E_RESOURCE_NOT_FOUND
+          /* This is not quite right. We need a new result code
+             for this case. */;
+        fossil_free(g.zErrMsg);
+        g.zErrMsg = mprintf("Missing implementation for "
+                            "artifacts of this type.");
+      }
     }
     json_add_str(pPay, "type", zType);
     json_add_str(pPay, "uuid", zUuid);
