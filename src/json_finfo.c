@@ -33,7 +33,6 @@ void json_page_finfo(Json *pPay){
   char const * zBefore = NULL;
   int limit = -1;
   char const * zCheckin = NULL;
-  signed char sort = -1;
   if(!g.perm.Read){
     json_set_err(FSL_JSON_E_DENIED,"Requires 'o' privileges.");
     return;
@@ -60,57 +59,24 @@ void json_page_finfo(Json *pPay){
   limit = json_find_option_int("limit",NULL,"n", -1);
   zCheckin = json_find_option_cstr("checkin",NULL,"ci");
 
-  blob_append_sql(&sql,
-/*0*/   "SELECT b.uuid AS unused,"
-/*1*/   "   ci.uuid AS checkin,"
-/*2*/   "   (SELECT uuid FROM blob WHERE rid=mlink.fid) AS uuid,"/* Current file uuid */
-/*3*/   "   cast(strftime('%%s',event.mtime) AS INTEGER) AS timestamp,"
-/*4*/   "   coalesce(event.euser, event.user) AS user,"
-/*5*/   "   coalesce(event.ecomment, event.comment) AS comment,"
-/*6*/   " (SELECT uuid FROM blob WHERE rid=mlink.pid) AS parent,"  /* Parent file uuid */
-/*7*/   "   event.bgcolor AS bgColor,"
-/*8*/   " b.size AS size,"
-/*9*/   " (mlink.pid<=0) AS isNew,"
-/*10*/  " (mlink.fid==0) AS isDel"
-        "  FROM filename, event, blob ci,"
-        "       mlink LEFT JOIN blob b ON b.rid=mlink.fid"
-        " WHERE filename.name=%Q"
-        "   AND mlink.fnid=filename.fnid"
-        /* A deletion, but not one relative to the other parent of a merge */
-        "   AND (b.rid IS NOT NULL OR (mlink.fid=0 AND NOT mlink.isaux))"
-        "   AND event.objid=mlink.mid"
-        "   AND event.objid=ci.rid",
-        zFilename
-               );
-
   if( zCheckin && *zCheckin ){
     char * zU = NULL;
     int rc = name_to_uuid2( zCheckin, "ci", &zU );
-    /*printf("zCheckin=[%s], zU=[%s]", zCheckin, zU);*/
     if(rc<=0){
       json_set_err((rc<0) ? FSL_JSON_E_AMBIGUOUS_UUID :
                             FSL_JSON_E_RESOURCE_NOT_FOUND,
                    "Check-in hash %s.", (rc<0) ? "is ambiguous" : "not found");
-      blob_reset(&sql);
       return;
     }
-    blob_append_sql(&sql, " AND ci.uuid='%q'", zU);
+    finfo_history_sql(&sql, zFilename,
+                      FINFO_HIST_DELETIONS|FINFO_HIST_JSON,
+                      zU, 0, 0, limit, 0);
     free(zU);
   }else{
-    if( zAfter && *zAfter ){
-      blob_append_sql(&sql, " AND event.mtime>=julianday('%q')", zAfter);
-      sort = 1;
-    }else if( zBefore && *zBefore ){
-      blob_append_sql(&sql, " AND event.mtime<=julianday('%q')", zBefore);
-    }
+    finfo_history_sql(&sql, zFilename,
+                      FINFO_HIST_DELETIONS|FINFO_HIST_JSON,
+                      0, zAfter, zBefore, limit, 0);
   }
-
-  blob_append_sql(&sql," ORDER BY event.mtime %s /*sort*/",
-                        (sort>0 ? "ASC" : "DESC"));
-  if( limit > 0 ){
-    blob_append_sql(&sql, " LIMIT %d", limit);
-  }
-  /*printf("SQL=\n%s\n",blob_str(&sql));*/
 
   json_open_object(pPay, 0);
   json_add_str(pPay, "name", zFilename);

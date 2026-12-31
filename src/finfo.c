@@ -20,6 +20,91 @@
 #include "config.h"
 #include "finfo.h"
 
+#if INTERFACE
+#define FINFO_HIST_DELETIONS  0x0001  /* Include deleted revisions */
+#define FINFO_HIST_JSON       0x0002  /* JSON column set and exact name */
+#define FINFO_HIST_COLLATE    0x0004  /* Apply filename_collation() */
+#endif
+
+/*
+** Write a file-history query for zFilename into pSql.  CLI finfo -l
+** omits deletions.  /json/finfo includes them and asks for the JSON
+** columns.  zCheckinUuid, zAfter, and zBefore are optional filters.
+** A positive limit applies LIMIT; a positive offset applies OFFSET.
+*/
+void finfo_history_sql(
+  Blob *pSql,
+  const char *zFilename,
+  unsigned mFlags,
+  const char *zCheckinUuid,
+  const char *zAfter,
+  const char *zBefore,
+  int limit,
+  int offset
+){
+  int bJson = (mFlags & FINFO_HIST_JSON)!=0;
+  int bDel = (mFlags & FINFO_HIST_DELETIONS)!=0;
+  int bAsc = 0;
+
+  blob_append(pSql, "SELECT ", -1);
+  if( bJson ){
+    blob_append(pSql,
+      "b.uuid AS unused,"
+      " ci.uuid AS checkin,"
+      " (SELECT uuid FROM blob WHERE rid=mlink.fid) AS uuid,"
+      " cast(strftime('%s',event.mtime) AS INTEGER) AS timestamp,"
+      " coalesce(event.euser, event.user) AS user,"
+      " coalesce(event.ecomment, event.comment) AS comment,"
+      " (SELECT uuid FROM blob WHERE rid=mlink.pid) AS parent,"
+      " event.bgcolor AS bgColor,"
+      " b.size AS size,"
+      " (mlink.pid<=0) AS isNew,"
+      " (mlink.fid==0) AS isDel"
+      " FROM filename, event, blob ci,"
+      " mlink LEFT JOIN blob b ON b.rid=mlink.fid",
+      -1);
+  }else{
+    blob_append_sql(pSql,
+      "DISTINCT b.uuid, ci.uuid, date(event.mtime,toLocal()),"
+      " coalesce(event.ecomment, event.comment),"
+      " coalesce(event.euser, event.user),"
+      " (SELECT value FROM tagxref WHERE tagid=%d AND tagtype>0"
+      "  AND tagxref.rid=mlink.mid)"
+      " FROM mlink, blob b, event, blob ci, filename",
+      TAG_BRANCH);
+  }
+  blob_append_sql(pSql, " WHERE filename.name=%Q", zFilename);
+  if( mFlags & FINFO_HIST_COLLATE ){
+    blob_append_sql(pSql, " %s", filename_collation() /*safe-for-%s*/);
+  }
+  blob_append(pSql, " AND mlink.fnid=filename.fnid", -1);
+  if( bDel ){
+    blob_append(pSql,
+      " AND (b.rid IS NOT NULL OR (mlink.fid=0 AND NOT mlink.isaux))",
+      -1);
+  }else{
+    blob_append(pSql, " AND b.rid=mlink.fid", -1);
+  }
+  blob_append(pSql,
+    " AND event.objid=mlink.mid"
+    " AND event.objid=ci.rid",
+    -1);
+  if( zCheckinUuid && zCheckinUuid[0] ){
+    blob_append_sql(pSql, " AND ci.uuid='%q'", zCheckinUuid);
+  }else if( zAfter && zAfter[0] ){
+    blob_append_sql(pSql, " AND event.mtime>=julianday('%q')", zAfter);
+    bAsc = 1;
+  }else if( zBefore && zBefore[0] ){
+    blob_append_sql(pSql, " AND event.mtime<=julianday('%q')", zBefore);
+  }
+  blob_append_sql(pSql, " ORDER BY event.mtime %s",
+                  bAsc ? "ASC" : "DESC" /*safe-for-%s*/);
+  if( limit!=0 || offset>0 ){
+    blob_append_sql(pSql, " LIMIT %d OFFSET %d",
+                    limit!=0 ? limit : -1, offset>0 ? offset : 0);
+  }
+}
+
 /*
 ** COMMAND: finfo
 **
@@ -170,6 +255,7 @@ void finfo_cmd(void){
     blob_reset(&fname);
   }else{
     Blob line;
+    Blob sql;
     Stmt q;
     Blob fname;
     int rid;
@@ -214,22 +300,11 @@ void finfo_cmd(void){
       fossil_fatal("no history for file: %b", &fname);
     }
     zFilename = blob_str(&fname);
-    db_prepare(&q,
-        "SELECT DISTINCT b.uuid, ci.uuid, date(event.mtime,toLocal()),"
-        "       coalesce(event.ecomment, event.comment),"
-        "       coalesce(event.euser, event.user),"
-        "       (SELECT value FROM tagxref WHERE tagid=%d AND tagtype>0"
-                                " AND tagxref.rid=mlink.mid)" /* Tags */
-        "  FROM mlink, blob b, event, blob ci, filename"
-        " WHERE filename.name=%Q %s"
-        "   AND mlink.fnid=filename.fnid"
-        "   AND b.rid=mlink.fid"
-        "   AND event.objid=mlink.mid"
-        "   AND event.objid=ci.rid"
-        " ORDER BY event.mtime DESC LIMIT %d OFFSET %d",
-        TAG_BRANCH, zFilename, filename_collation(),
-        iLimit, iOffset
-    );
+    blob_zero(&sql);
+    finfo_history_sql(&sql, zFilename, FINFO_HIST_COLLATE, 0, 0, 0,
+                      iLimit, iOffset);
+    db_prepare(&q, "%s", blob_sql_text(&sql));
+    blob_reset(&sql);
     blob_zero(&line);
     if( iBrief == 0 ){
       fossil_print("History for %s\n", blob_str(&fname));
