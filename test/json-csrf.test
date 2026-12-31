@@ -138,4 +138,66 @@ test json-csrf-basic-foreign-kept \
      && ![string match "*csrf-basic*" [reply_body $reply]]}
 fossil sql "DELETE FROM config WHERE name='http_authentication_ok'" -R $csrfRepo
 
+###############################################################################
+# Every other write in json_http_is_write() also refuses a missing Referer,
+# and the repository stays as it was.
+
+write_file csrf.txt "csrf\n"
+fossil add csrf.txt
+fossil commit --no-warnings -m csrf
+set csrfState [repository_state $csrfRepo]
+set csrfEditor [fossil_sql {SELECT value FROM config WHERE name='editor'} $csrfRepo]
+
+proc json_csrf_noref {name path body} {
+  set reply [json_csrf_send $path [list "Cookie: $::csrfCookie"] $body]
+  test_eq json-csrf-$name-code [json_csrf_code $reply] FOSSIL-2002
+  test_eq json-csrf-$name-text [json_csrf_text $reply] \
+      "CSRF validation failure"
+}
+
+json_csrf_noref wiki-create /json/wiki/create \
+    {{"payload":{"name":"CsrfNew","content":"csrf-create"}}}
+set reply [json_csrf_send /json/wiki/get?name=CsrfNew $csrfCookieHdr]
+test json-csrf-wiki-create-kept \
+    {![string match "*csrf-create*" [reply_body $reply]]}
+
+json_csrf_noref tag-add /json/tag/add \
+    {{"payload":{"name":"csrftag","checkin":"tip"}}}
+json_csrf_noref tag-cancel /json/tag/cancel \
+    {{"payload":{"name":"csrftag","checkin":"tip"}}}
+set reply [json_csrf_send /json/tag/find?name=csrftag $csrfCookieHdr]
+test json-csrf-tag-kept \
+    {[string match "*\"artifacts\":null*" [reply_body $reply]]
+     || [string match "*\"artifacts\": null*" [reply_body $reply]]}
+
+json_csrf_noref branch-create /json/branch/create \
+    {{"payload":{"name":"csrfbranch"}}}
+json_csrf_noref branch-new /json/branch/new \
+    {{"payload":{"name":"csrfbranch2"}}}
+set reply [json_csrf_send /json/branch/list?range=all $csrfCookieHdr]
+test json-csrf-branch-kept \
+    {![string match "*csrfbranch*" [reply_body $reply]]}
+
+json_csrf_noref user-save /json/user/save \
+    {{"payload":{"uid":-1,"name":"csrfuser","password":"csrfuserpw"}}}
+test_eq json-csrf-user-kept \
+    [fossil_sql {SELECT count(*) FROM user WHERE login='csrfuser'} $csrfRepo] 0
+
+json_csrf_noref query /json/query \
+    {{"payload":{"sql":"SELECT 1 AS n"}}}
+json_csrf_noref rebuild /json/rebuild {{}}
+json_csrf_noref logout /json/logout {{}}
+set reply [json_csrf_send /json/whoami $csrfCookieHdr]
+test_eq json-csrf-logout-kept [json_csrf_code $reply] -
+
+json_csrf_noref config-save /json/config/save \
+    {{"payload":{"editor":"csrf-config"}}}
+json_csrf_noref settings-set-again /json/settings/set \
+    {{"payload":{"editor":"csrf-noref-2"}}}
+test_eq json-csrf-settings-kept \
+    [fossil_sql {SELECT value FROM config WHERE name='editor'} $csrfRepo] \
+    $csrfEditor
+
+test_eq json-csrf-repo-unchanged [repository_state $csrfRepo] $csrfState
+
 test_cleanup

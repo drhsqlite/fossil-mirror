@@ -1,5 +1,5 @@
-C json-caps.test\scovers\sremaining\sJSON\sdenials,\sand\s/json/artifact\skeeps\sa\spermission\serror\sinstead\sof\sreporting\sthe\sartifact\smissing.
-D 2026-12-31T11:16:05.229
+C json-csrf.test\srefuses\sa\smissing\sReferer\son\severy\sJSON\swrite,\sand\sthe\srepository\sstays\sunchanged.
+D 2026-12-31T11:16:15.408
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -653,7 +653,7 @@ F test/integrity.test ab4b6f2d7cdcc0a510c122eb6c3549d8300f408ba22bd4cff1bcffdbc2
 F test/json-args.test 913c6acd79d6a728d8da6299901642e7fdebce36620a94f8c199d4ad2f2fd45d
 F test/json-caps.test 19e50fe5b4972760785d0f83d735dba29a31b8af7a7f6cde767f95777a712cc5
 F test/json-core.test 6b4bcac372774a1a239a43d364e01f6fb5301b046baaecf814292028398f5f3a
-F test/json-csrf.test 9fea8191590d7932a1393f912c4de344ef92416c3767b2bc94d7f8e3c528d979
+F test/json-csrf.test 82f166875fcf48932fab9391fcf3672cf8a802eb5fe1835f7027a528deab0e1d
 F test/json-hostile.test 94619660fb1551d03377957c04d36227e827e2ba7e2a10dbec95154808e87ba9
 F test/json-shape.test a8cbe28e68c3096f80743f4428248efd8d58f2bc948c044ee5ea4be340493181
 F test/json-shape.txt 414028d5628faf264813fddbd49f9e78940d28599b810a73cb8a0e2716480ded
@@ -1054,8 +1054,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P d080d4bff626de982e25f9b900e8b42e5b3a91fdba4d9143fc236675fcde3557
-R a2d403f6a5a92c5ccf8607d6026a240e
+P e2a698ec93be79d5496d6deb3f030f6d6d19c4003a4a5effdf26d584693d9fd9
+R f864ed58ab984d056d0ab782dd204b05
 U wyoung
-Z 89c9ef99c5ea8d3d37fcf0692d7d37de
+Z 67e9331f4146a596218438860f34ed5f
 # Remove this line to create a well-formed Fossil manifest.
