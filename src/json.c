@@ -2978,6 +2978,9 @@ static int json_dispatch_root_command( char const * zCommand ){
     g.json.dispatchDepth = 1;
     pageDef->func(&payload);
   }
+  /* Handlers report API errors with json_set_err() and return.  CLI mode
+  ** then exits non-zero, the same way a dispatch-level error does. */
+  if( rc==0 && g.json.resultCode ) rc = g.json.resultCode;
   json_create_response(&response, rc, NULL, &payload);
   json_send_response(&response);
   return rc;

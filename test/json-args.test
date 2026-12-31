@@ -1,0 +1,248 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# JSON handlers refuse a missing, empty, or wrong-type argument.
+# The reply is one JSON error document with no payload.  CLI exits
+# non-zero.  A refused write leaves the repository unchanged.
+#
+
+require_no_open_checkout
+
+set ::env(FOSSIL_USER) args
+test_setup
+
+write_file a.txt "a\n"
+fossil add a.txt
+fossil commit --no-warnings -m first
+write_file page.wiki "page body\n"
+fossil wiki create Page page.wiki
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode)
+    VALUES (50,'args','t',0,'c','SELECT 1');
+}
+
+# The JSON document in REPLY.  An error reply has resultCode and
+# resultText, and no payload.
+#
+proc json_args_values {reply} {
+  return [json::values [json_decode $reply]]
+}
+
+proc json_args_error {name reply code} {
+  if {[catch {json_args_values $reply} values]} {
+    test_eq json-args-$name $values "valid JSON"
+    return
+  }
+  test json-args-$name {
+    [dict exists $values resultCode]
+    && [dict exists $values resultText]
+    && ![dict exists $values payload]
+  }
+  test_eq json-args-$name-code [dict get $values resultCode] $code
+}
+
+# CLI: ARGS after "fossil json".  RESULT is the reply.
+#
+proc json_args_cli {name code args} {
+  fossil_raw json {*}$args
+  json_args_error $name $::RESULT $code
+  test json-args-$name-exit {$::CODE != 0}
+}
+
+proc json_args_cli_ok {name args} {
+  fossil_raw json {*}$args
+  set values [json_args_values $::RESULT]
+  test json-args-$name {![dict exists $values resultCode]}
+  test json-args-$name-exit {$::CODE == 0}
+}
+
+# HTTP GET PATH, or POST BODY to PATH.
+#
+proc json_args_http {path {body ""}} {
+  set headers {"Referer: http://x/"}
+  if {$body eq ""} {
+    set request [request_get $path $headers]
+  } else {
+    set request [request_post $path $body $headers application/json]
+  }
+  return [reply_body [fossil_http .rep.fossil $request \
+                          --ipaddr 127.0.0.1 --localauth]]
+}
+
+proc json_args_http_error {name path body code} {
+  json_args_error $name [json_args_http $path $body] $code
+}
+
+# --json-input of an envelope FILE.
+#
+proc json_args_input {name code envelope} {
+  write_file json-args-in.json $envelope
+  json_args_cli $name $code --json-input json-args-in.json
+}
+
+set argsState [repository_state]
+
+###############################################################################
+# user
+
+json_args_cli user-get-missing FOSSIL-3002 user get
+json_args_cli user-get-empty FOSSIL-3002 user get --name ""
+json_args_http_error user-get-http-missing /json/user/get "" FOSSIL-3002
+json_args_http_error user-get-http-empty /json/user/get?name= "" FOSSIL-3002
+json_args_input user-get-input-missing FOSSIL-3002 \
+    {{"command":"user/get","payload":{}}}
+json_args_input user-get-input-empty FOSSIL-3002 \
+    {{"command":"user/get","payload":{"name":""}}}
+
+json_args_cli user-save-neither FOSSIL-3002 user save
+json_args_cli user-save-empty FOSSIL-3002 user save --name ""
+json_args_input user-save-neither-input FOSSIL-3002 \
+    {{"command":"user/save","payload":{}}}
+json_args_input user-save-uid-neg FOSSIL-3002 \
+    {{"command":"user/save","payload":{"uid":-1}}}
+json_args_http_error user-save-http-neither /json/user/save \
+    {{"payload":{}}} FOSSIL-3002
+json_args_http_error user-save-http-uid-neg /json/user/save \
+    {{"payload":{"uid":-1}}} FOSSIL-3002
+
+###############################################################################
+# finfo, query, artifact, diff
+
+json_args_cli finfo-missing FOSSIL-3002 finfo
+json_args_cli finfo-empty FOSSIL-3002 finfo --name ""
+json_args_http_error finfo-http-missing /json/finfo "" FOSSIL-3002
+json_args_http_error finfo-http-empty /json/finfo?name= "" FOSSIL-3002
+json_args_input finfo-input-missing FOSSIL-3002 \
+    {{"command":"finfo","payload":{}}}
+
+json_args_cli query-missing FOSSIL-3002 query
+json_args_cli query-empty FOSSIL-3002 query --sql ""
+json_args_http_error query-http-missing /json/query \
+    {{"payload":{}}} FOSSIL-3002
+json_args_input query-input-empty FOSSIL-3002 \
+    {{"command":"query","payload":{"sql":""}}}
+
+json_args_cli artifact-missing FOSSIL-3002 artifact
+json_args_cli artifact-empty FOSSIL-3002 artifact --name ""
+json_args_http_error artifact-http-missing /json/artifact "" FOSSIL-3002
+json_args_input artifact-input-empty FOSSIL-3002 \
+    {{"command":"artifact","payload":{"name":""}}}
+
+json_args_cli diff-missing-v1 FOSSIL-3002 diff
+json_args_cli diff-missing-v2 FOSSIL-3002 diff tip
+json_args_http_error diff-http-missing-v1 /json/diff "" FOSSIL-3002
+json_args_http_error diff-http-missing-v2 /json/diff?v1=tip "" FOSSIL-3002
+json_args_input diff-input-missing FOSSIL-3002 \
+    {{"command":"diff","payload":{"v1":"tip"}}}
+
+###############################################################################
+# wiki
+
+json_args_cli wiki-get-missing FOSSIL-3002 wiki get
+json_args_cli wiki-get-empty FOSSIL-3002 wiki get --name ""
+json_args_http_error wiki-get-http-missing /json/wiki/get "" FOSSIL-3002
+json_args_input wiki-get-input-empty FOSSIL-3002 \
+    {{"command":"wiki/get","payload":{"name":"","uuid":""}}}
+
+json_args_cli wiki-diff-missing FOSSIL-3001 wiki diff
+json_args_cli wiki-diff-missing-v2 FOSSIL-3001 wiki diff Page
+json_args_http_error wiki-diff-http-missing /json/wiki/diff "" FOSSIL-3001
+json_args_input wiki-diff-input-missing FOSSIL-3001 \
+    {{"command":"wiki/diff","payload":{"v1":"Page"}}}
+
+json_args_input wiki-create-missing-name FOSSIL-3002 \
+    {{"command":"wiki/create","payload":{"content":"x"}}}
+json_args_input wiki-create-empty-name FOSSIL-3001 \
+    {{"command":"wiki/create","payload":{"name":"","content":"x"}}}
+json_args_input wiki-create-name-number FOSSIL-3001 \
+    {{"command":"wiki/create","payload":{"name":1,"content":"x"}}}
+json_args_input wiki-create-content-number FOSSIL-3001 \
+    {{"command":"wiki/create","payload":{"name":"NewPage","content":1}}}
+json_args_http_error wiki-create-http-missing /json/wiki/create \
+    {{"payload":{"content":"x"}}} FOSSIL-3002
+json_args_http_error wiki-create-http-empty /json/wiki/create \
+    {{"payload":{"name":"","content":"x"}}} FOSSIL-3001
+
+json_args_input wiki-save-missing-name FOSSIL-3002 \
+    {{"command":"wiki/save","payload":{"content":"x"}}}
+json_args_input wiki-save-empty-name FOSSIL-3001 \
+    {{"command":"wiki/save","payload":{"name":"","content":"x"}}}
+json_args_input wiki-save-missing-content FOSSIL-3002 \
+    {{"command":"wiki/save","payload":{"name":"Page"}}}
+json_args_input wiki-save-content-number FOSSIL-3001 \
+    {{"command":"wiki/save","payload":{"name":"Page","content":1}}}
+json_args_http_error wiki-save-http-missing-content /json/wiki/save \
+    {{"payload":{"name":"Page"}}} FOSSIL-3002
+
+###############################################################################
+# tag
+
+json_args_cli tag-add-missing-name FOSSIL-3002 tag add
+json_args_cli tag-add-empty-name FOSSIL-3002 tag add --name "" --checkin tip
+json_args_cli tag-add-missing-checkin FOSSIL-3002 tag add --name blue
+json_args_input tag-add-input-empty-name FOSSIL-3002 \
+    {{"command":"tag/add","payload":{"name":"","checkin":"tip"}}}
+json_args_http_error tag-add-http-missing /json/tag/add \
+    {{"payload":{"checkin":"tip"}}} FOSSIL-3002
+
+json_args_cli tag-cancel-missing-name FOSSIL-3002 tag cancel
+json_args_cli tag-cancel-missing-checkin FOSSIL-3002 tag cancel --name blue
+json_args_input tag-cancel-input-empty FOSSIL-3002 \
+    {{"command":"tag/cancel","payload":{"name":"","checkin":"tip"}}}
+
+json_args_cli tag-find-missing FOSSIL-3002 tag find
+json_args_cli tag-find-empty FOSSIL-3002 tag find --name ""
+json_args_http_error tag-find-http-missing /json/tag/find "" FOSSIL-3002
+json_args_input tag-find-input-empty FOSSIL-3002 \
+    {{"command":"tag/find","payload":{"name":""}}}
+
+###############################################################################
+# config, settings, branch, report
+
+json_args_cli config-get-no-area FOSSIL-3002 config get
+json_args_http_error config-get-http-no-area /json/config/get "" FOSSIL-3002
+json_args_input config-get-input-no-area FOSSIL-3002 \
+    {{"command":"config/get","payload":{}}}
+
+json_args_cli settings-set-no-payload FOSSIL-3002 settings set
+json_args_input settings-set-string-payload FOSSIL-3002 \
+    {{"command":"settings/set","payload":"max-upload"}}
+json_args_input settings-set-array-payload FOSSIL-3002 \
+    {{"command":"settings/set","payload":[1]}}
+json_args_input settings-set-empty-object FOSSIL-3001 \
+    {{"command":"settings/set","payload":{}}}
+json_args_input settings-set-array-value FOSSIL-3000 \
+    {{"command":"settings/set","payload":{"max-upload":[1]}}}
+json_args_input settings-set-object-value FOSSIL-3000 \
+    {{"command":"settings/set","payload":{"max-upload":{"n":1}}}}
+json_args_http_error settings-set-http-empty /json/settings/set \
+    {{"payload":{}}} FOSSIL-3001
+write_file json-args-in.json \
+    {{"command":"settings/set","payload":{"max-upload":1.5}}}
+json_args_cli_ok settings-set-real --json-input json-args-in.json
+
+json_args_cli branch-create-missing FOSSIL-3002 branch create
+json_args_input branch-create-empty FOSSIL-3001 \
+    {{"command":"branch/create","payload":{"name":""}}}
+json_args_http_error branch-create-http-missing /json/branch/create \
+    {{"payload":{}}} FOSSIL-3002
+
+json_args_cli report-get-missing FOSSIL-3002 report get
+json_args_cli report-run-missing FOSSIL-3002 report run
+json_args_http_error report-get-http-missing /json/report/get "" FOSSIL-3002
+json_args_input report-run-input-missing FOSSIL-3002 \
+    {{"command":"report/run","payload":{}}}
+
+test_eq json-args-repo-unchanged [repository_state] $argsState
+
+test_cleanup

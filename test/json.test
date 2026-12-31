@@ -549,13 +549,13 @@ test json-report-private-filter-allowed \
     {[llength [dict get $JR payload tickets]] == 1}
 
 # The table rules apply in the CLI, too.
-fossil_json report run 103
+fossil_json report run 103 -expectError
 test_json_envelope json-report-table-denied-env {resultCode resultText} payload
 test_match json-report-table-denied $RESULT \
     {FOSSIL-2002.*access to table \\"user\\" is restricted}
 
 # Reports are SELECT statements only.
-fossil_json report run 105
+fossil_json report run 105 -expectError
 test_json_envelope json-report-write-denied-env {resultCode resultText} payload
 test_match json-report-write-denied $RESULT \
     {FOSSIL-2002.*only SELECT statements are allowed}
