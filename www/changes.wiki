@@ -87,6 +87,9 @@
            Setting "robot-restrict" to "*" still allows pulls.  The
            "auto-hyperlink" setting also honors the "fossil-client-ok"
            cookie.
+      <li> Restricted <tt>/chat</tt> access channels. This breaks compatibillity
+           with older <tt>fossil chat</tt> CLI implementations; web chat is
+           unaffected, since the JS and C sides are served by the same binary.
       </ol>
   <li> Case-insensitive file systems: with "case-sensitive" off, Fossil
        refuses to open, update, add, or commit file names that differ only
