@@ -1,5 +1,5 @@
-C Documented\sthe\sbroken\scompatibility\sbetween\s`fossil\schat`\sand\sthew\snew\n`/chat`\simplementation.
-D 2026-12-31T09:51:37.416
+C Reduced\spassive\svoice\sin\stest/README.md,\saligned\stable\scolumns,\sand\nfixed\sa\stypo.
+D 2026-12-31T10:05:57.088
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -614,7 +614,7 @@ F src/xsystem.c 9c280a9dbfd89758bc7dc63f143f8c35af9a263d37cdcc2467c72b9c2f5fb275
 F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md f498eb1b2f737bba19895317cc2c97b8aa578c2963b4e2d44fc83dfd096149d2
+F test/README.md 6c233f4a5f148cd55086e0bb6c6dc011ca00ba19aa7f3edf086472186a0d0073
 F test/addremove.test b9b6189d9a91a00dfc0f29c601954e9a9b093761dcf078d53a8465e75c3a2681
 F test/amend.test 44843f48138958a4bc68ab9c6309c66dcaada342bec3e8541e49a24b13a57701
 F test/blob.test 2e92e47f50e9068eaa12829cad56dc89e30755a450e73bb2f3b0bd2b1f471339
@@ -1043,8 +1043,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 24a29a604f3b47c11d0d00b66148baa6cff0520e86e08c99cdaad5ae6ce78f1f
-R 2b016c94734702cce807533ea1e7da6d
+P a75f1eb820f7ef0a29db7d66ba4310fff0939a767fea02ddaf2a3e5e28d548aa
+R a7dc02d87dee4a9c69064eefd55ce1e6
 U wyoung
-Z 5e82d2130f593ea9364ac59b5062c100
+Z 6932b5603d1f6e7a3424224570ed3a3c
 # Remove this line to create a well-formed Fossil manifest.
