@@ -62,6 +62,53 @@ void pathelementFunc(
 }
 
 /*
+** Fill TEMP table localfiles with the files and subdirectories of zDir.
+** If zCI is not NULL, the listing is that check-in; otherwise it is every
+** file name in the repository.  Subdirectory names begin with "/".
+** The caller may DELETE rows afterwards, for example to apply re=.
+*/
+void browse_dir_collect(const char *zDir, const char *zCI){
+  int nD = zDir ? (int)strlen(zDir)+1 : 0;
+
+  sqlite3_create_function(g.db, "pathelement", 2, SQLITE_UTF8, 0,
+                          pathelementFunc, 0, 0);
+  db_multi_exec("DROP TABLE IF EXISTS temp.localfiles;");
+  db_multi_exec(
+     "CREATE TEMP TABLE localfiles(x UNIQUE NOT NULL, u);"
+  );
+  if( zCI ){
+    if( zDir ){
+      db_multi_exec(
+        "INSERT OR IGNORE INTO localfiles"
+        " SELECT pathelement(filename,%d), uuid"
+        "   FROM files_of_checkin(%Q)"
+        "  WHERE filename GLOB '%q/*'",
+        nD, zCI, zDir
+      );
+    }else{
+      db_multi_exec(
+        "INSERT OR IGNORE INTO localfiles"
+        " SELECT pathelement(filename,%d), uuid"
+        "   FROM files_of_checkin(%Q)",
+        nD, zCI
+      );
+    }
+  }else if( zDir ){
+    db_multi_exec(
+      "INSERT OR IGNORE INTO localfiles"
+      " SELECT pathelement(name,%d), NULL FROM filename"
+      "  WHERE name GLOB '%q/*'",
+      nD, zDir
+    );
+  }else{
+    db_multi_exec(
+      "INSERT OR IGNORE INTO localfiles"
+      " SELECT pathelement(name,0), NULL FROM filename"
+    );
+  }
+}
+
+/*
 ** Flag arguments for hyperlinked_path()
 */
 #if INTERFACE
@@ -303,43 +350,7 @@ void page_dir(void){
   ** first and it also gives us an easy way to distinguish files
   ** from directories in the loop that follows.
   */
-  db_multi_exec(
-     "CREATE TEMP TABLE localfiles(x UNIQUE NOT NULL, u);"
-  );
-  if( zCI ){
-    /* Files in the specific checked given by zCI */
-    if( zD ){
-      db_multi_exec(
-        "INSERT OR IGNORE INTO localfiles"
-        " SELECT pathelement(filename,%d), uuid"
-        "   FROM files_of_checkin(%Q)"
-        "  WHERE filename GLOB '%q/*'",
-        nD, zCI, zD
-      );
-    }else{
-      db_multi_exec(
-        "INSERT OR IGNORE INTO localfiles"
-        " SELECT pathelement(filename,%d), uuid"
-        "   FROM files_of_checkin(%Q)",
-        nD, zCI
-      );
-    }
-  }else{
-    /* All files across all check-ins */
-    if( zD ){
-      db_multi_exec(
-        "INSERT OR IGNORE INTO localfiles"
-        " SELECT pathelement(name,%d), NULL FROM filename"
-        "  WHERE name GLOB '%q/*'",
-        nD, zD
-      );
-    }else{
-      db_multi_exec(
-        "INSERT OR IGNORE INTO localfiles"
-        " SELECT pathelement(name,0), NULL FROM filename"
-      );
-    }
-  }
+  browse_dir_collect(zD, zCI);
 
   /* If the re=REGEXP query parameter is present, filter out names that
   ** do not match the pattern */

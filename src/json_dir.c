@@ -37,8 +37,8 @@ static void json_urlencode_sqlfunc(
 }
 
 /*
-** Impl of /json/dir. 98% of it was taken directly
-** from browse.c::page_dir()
+** Impl of /json/dir.  The listing comes from browse_dir_collect();
+** this handler adds the JSON entry keys.
 */
 void json_page_dir(Json *pPay){
   char * zD = NULL;
@@ -94,94 +94,48 @@ void json_page_dir(Json *pPay){
   nD = zD ? strlen(zD)+1 : 0;
   while( nD>1 && zD[nD-2]=='/' ){ zD[(--nD)-1] = 0; }
 
-  sqlite3_create_function(g.db, "pathelement", 2, SQLITE_UTF8, 0,
-                          pathelementFunc, 0, 0);
+  browse_dir_collect(zD, zUuid);
 
-  /* Compute the temporary table "localfiles" containing the names
-  ** of all files and subdirectories in the zD[] directory.
-  **
-  ** Subdirectory names begin with "/".  This causes them to sort
-  ** first and it also gives us an easy way to distinguish files
-  ** from directories in the loop that follows.
-  */
-
+  db_multi_exec("DROP TABLE IF EXISTS temp.json_dir_files;");
+  db_multi_exec("DROP VIEW IF EXISTS temp.json_dir_files;");
   if( zCI ){
-    Stmt ins;
-    ManifestFile *pFile;
-    ManifestFile *pPrev = 0;
-    int nPrev = 0;
-    int c;
-
     db_multi_exec(
-                  "CREATE TEMP TABLE json_dir_files("
-                  "  n UNIQUE NOT NULL," /* file name */
-                  "  fn UNIQUE NOT NULL," /* full file name */
-                  "  u DEFAULT NULL," /* file uuid */
-                  "  sz DEFAULT -1," /* file size */
-                  "  mtime DEFAULT NULL" /* file mtime in unix epoch format */
-                  ");"
-                  );
-
-    db_prepare(&ins,
-               "INSERT OR IGNORE INTO json_dir_files (n,fn,u,sz,mtime) "
-               "SELECT"
-               "  pathelement(:path,0),"
-               "  CASE WHEN %Q IS NULL THEN '' ELSE %Q||'/' END ||:abspath,"
-               "  a.uuid,"
-               "  a.size,"
-               "  CAST(strftime('%%s',e.mtime) AS INTEGER) "
-               "FROM"
-               "  mlink m, "
-               "  event e,"
-               "  blob a,"
-               "  blob b "
-               "WHERE"
-               " e.objid=m.mid"
-               " AND a.rid=m.fid"/*FILE artifact*/
-               " AND b.rid=m.mid"/*CHECKIN artifact*/
-               " AND a.uuid=:uuid",
-               zD, zD
-               );
-    manifest_file_rewind(pM);
-    while( (pFile = manifest_file_next(pM,0))!=0 ){
-      if( nD>0
-        && ((pFile->zName[nD-1]!='/') || (0!=memcmp(pFile->zName, zD, nD-1)))
-      ){
-        continue;
-      }
-      /*printf("zD=%s, nD=%d, pFile->zName=%s\n", zD, nD, pFile->zName);*/
-      if( pPrev
-       && memcmp(&pFile->zName[nD],&pPrev->zName[nD],nPrev)==0
-       && (pFile->zName[nD+nPrev]==0 || pFile->zName[nD+nPrev]=='/')
-      ){
-        continue;
-      }
-      db_bind_text( &ins, ":path", &pFile->zName[nD] );
-      db_bind_text( &ins, ":abspath", &pFile->zName[nD] );
-      db_bind_text( &ins, ":uuid", pFile->zUuid );
-      db_step(&ins);
-      db_reset(&ins);
-      pPrev = pFile;
-      for(nPrev=0; (c=pPrev->zName[nD+nPrev]) && c!='/'; nPrev++){}
-      if( c=='/' ) nPrev++;
-    }
-    db_finalize(&ins);
-  }else if( zD && *zD ){
+      "CREATE TEMP TABLE json_dir_files("
+      "  n UNIQUE NOT NULL,"
+      "  fn UNIQUE NOT NULL,"
+      "  u DEFAULT NULL,"
+      "  sz DEFAULT -1,"
+      "  mtime DEFAULT NULL"
+      ");"
+    );
     db_multi_exec(
-      "CREATE TEMP VIEW json_dir_files AS"
-      " SELECT DISTINCT(pathelement(name,%d)) AS n,"
-      " %Q||'/'||name AS fn,"
-      " NULL AS u, NULL AS sz, NULL AS mtime"
-      " FROM filename"
-      "  WHERE name GLOB '%q/*'"
-      " GROUP BY n",
-      nD, zD, zD
+      "INSERT INTO json_dir_files(n,fn,u,sz,mtime)"
+      " SELECT x,"
+      "        CASE WHEN %Q IS NULL THEN"
+      "               CASE WHEN substr(x,1,1)='/' THEN substr(x,2) ELSE x END"
+      "             ELSE %Q || '/' ||"
+      "               CASE WHEN substr(x,1,1)='/' THEN substr(x,2) ELSE x END"
+      "        END,"
+      "        u,"
+      "        CASE WHEN u IS NULL THEN -1"
+      "             ELSE coalesce((SELECT size FROM blob WHERE uuid=u), -1)"
+      "        END,"
+      "        CASE WHEN u IS NULL THEN NULL ELSE ("
+      "          SELECT CAST(strftime('%%s',e.mtime) AS INTEGER)"
+      "            FROM mlink m, event e, blob a"
+      "           WHERE a.uuid=localfiles.u"
+      "             AND m.fid=a.rid"
+      "             AND e.objid=m.mid"
+      "           LIMIT 1"
+      "        ) END"
+      "   FROM localfiles",
+      zD, zD
     );
   }else{
     db_multi_exec(
-      "CREATE TEMP VIEW json_dir_files"
-      " AS SELECT DISTINCT(pathelement(name,0)) AS n, NULL AS fn"
-      " FROM filename"
+      "CREATE TEMP VIEW json_dir_files AS"
+      " SELECT x AS n, NULL AS fn, u, NULL AS sz, NULL AS mtime"
+      "   FROM localfiles"
     );
   }
 
