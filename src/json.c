@@ -2999,9 +2999,12 @@ void json_page_top(void){
   assert(g.json.azCmd && "json_bootstrap_late() was not called!");
   zCommand = json_command_arg(1);
   if(!zCommand || !*zCommand){
+    Json response;
     json_dispatch_missing_args_err( JsonPageDefs,
                                     "No command (sub-path) specified."
                                     " Try one of: ");
+    json_create_response(&response, 0, NULL, NULL);
+    json_send_response(&response);
     return;
   }
   json_dispatch_root_command( zCommand );

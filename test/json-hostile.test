@@ -518,5 +518,97 @@ test_match json-hostile-content-type \
     [reply_header [json_hostile_http /json/version] Content-Type] \
     ^application/json
 
+###############################################################################
+# Request plumbing: Accept, Content-Type, directory-mode paths, and
+# the auth token as a GET parameter or a cookie.
+
+foreach {name accept want} {
+  none     {}                         application/json
+  json     {Accept: application/json} application/json
+  any      {Accept: */*}              application/json
+  html     {Accept: text/html}        text/plain
+} {
+  set headers [list "Referer: http://x/"]
+  if {$accept ne ""} { lappend headers $accept }
+  set reply [fossil_http .rep.fossil [request_get /json/version $headers] \
+                 --localauth --ipaddr 127.0.0.1]
+  test_match json-hostile-accept-$name [reply_header $reply Content-Type] \
+      "^$want"
+  test json-hostile-accept-$name-json \
+      {![catch {json_decode [reply_body $reply]}]}
+}
+
+set hostileWikiBody {{"payload":{"name":"Page"}}}
+foreach type {
+  application/json text/plain text/javascript application/javascript
+} {
+  set request [request_post /json/wiki/get $hostileWikiBody \
+                   [list "Referer: http://x/"] $type]
+  set reply [fossil_http .rep.fossil $request --localauth --ipaddr 127.0.0.1]
+  test_eq json-hostile-consume-$type \
+      [json_hostile_get $reply payload name] Page
+}
+set request [request_post /json/wiki/get $hostileWikiBody \
+                 [list "Referer: http://x/"] application/xml]
+set reply [fossil_http .rep.fossil $request --localauth --ipaddr 127.0.0.1]
+test_eq json-hostile-consume-xml [json_hostile_code $reply] FOSSIL-3002
+
+file mkdir httpdir
+file copy -force .rep.fossil httpdir/hostile.fossil
+set reply [fossil_http httpdir \
+    [request_get /hostile/json/version] --localauth --ipaddr 127.0.0.1]
+test json-hostile-dirmode \
+    {![dict exists [json::values [json_decode [reply_body $reply]]] resultCode]
+     && [dict get [json::values [json_decode [reply_body $reply]]] \
+            payload releaseVersion] ne ""}
+
+set reply [json_hostile_http /json]
+test_eq json-hostile-no-command [json_hostile_code $reply] FOSSIL-3002
+test json-hostile-no-command-payload \
+    {![dict exists [json::values [json_decode [reply_body $reply]]] payload]}
+
+fossil settings robot-restrict off
+# Cookie names may hold only [-a-zA-Z0-9_], so restore a project code
+# that makes a usable login cookie after the printf test above.
+# Password hashes include the project code, so create the user after.
+fossil_raw sql \
+    "UPDATE config SET value='0123456789abcdef0123456789abcdef01234567'\
+     WHERE name='project-code'"
+fossil user new PipeUser "Pipe user" pipepw
+set loginBody {{"payload":{"name":"PipeUser","password":"pipepw"}}}
+set reply [fossil_http .rep.fossil \
+    [request_post /json/login $loginBody [list "Referer: http://x/"] \
+         application/json] --ipaddr 9.9.9.9]
+test json-hostile-auth-login \
+    {![dict exists [json::values [json_decode [reply_body $reply]]] resultCode]}
+set hostileToken [dict get [json::values [json_decode [reply_body $reply]]] \
+                      payload authToken]
+set hostileCookie [dict get [json::values [json_decode [reply_body $reply]]] \
+                       payload loginCookieName]
+set hostileTokenEnc [string map {/ %2F} $hostileToken]
+set reply [fossil_http .rep.fossil \
+    [request_get /json/whoami \
+         [list "Cookie: $hostileCookie=$hostileTokenEnc"]] \
+    --ipaddr 9.9.9.9]
+test_eq json-hostile-auth-cookie \
+    [json_hostile_get $reply payload name] PipeUser
+set tokenPath /json/whoami?authToken=$hostileTokenEnc
+set reply [fossil_http .rep.fossil [request_get $tokenPath] --ipaddr 9.9.9.9]
+test_eq json-hostile-auth-get \
+    [json_hostile_get $reply payload name] PipeUser
+set reply [fossil_http .rep.fossil \
+    [request_get /json/whoami [list "Cookie: $hostileCookie="]] \
+    --ipaddr 9.9.9.9]
+test_eq json-hostile-auth-empty-cookie \
+    [json_hostile_get $reply payload name] nobody
+fossil unset robot-restrict
+
+write_file json-hostile-limit.json {{"command":"timeline/checkin"}}
+set ::env(limit) 1
+fossil_raw json --json-input json-hostile-limit.json
+unset ::env(limit)
+test_eq json-hostile-getenv-limit \
+    [dict get [json::values [json_decode $RESULT]] payload limit] 1
+
 unset ::env(FOSSIL_USER)
 test_cleanup

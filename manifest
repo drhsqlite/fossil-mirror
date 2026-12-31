@@ -1,5 +1,5 @@
-C json-values.test\scovers\sremaining\sfilters\sand\soption\svalues,\stag\sfind\smatches\sCLI\snames,\sand\s/json/dir\sreports\san\sunresolved\scheck-in\sinstead\sof\sexiting.
-D 2026-12-31T11:19:06.246
+C json-hostile.test\scovers\sAccept,\sContent-Type,\sdirectory-mode\sJSON\spaths,\sand\sauth\stokens,\sand\s/json\swith\sno\scommand\snow\sreturns\sa\sJSON\serror.
+D 2026-12-31T11:22:43.995
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -404,7 +404,7 @@ F src/bundle.c 3e335aeab5387e4e83ed0ac9f49940eee160775a0a3c8e3a47eecea0b8aed5f5
 F src/cache.c e7c49243b8b30cc82358f3a81e9c3652de500481c16f7691d6d6c4528ecc5300
 F src/capabilities.c 7b611448e775a4b7cf6600b188b4ffeb94f720e7cc437fe6f3b5efedc5ca3251
 F src/captcha.c f07d93b8bd0c2b5948725700000a6d8b5ecc8cf7614013ae0467f5106b60b349
-F src/cgi.c 4b82d49771390d8719bd715f51f136b1f0463dd93367277980a5ae9c668c18fd
+F src/cgi.c 557b7427ef203eceec3aa1cf15f7709d3acadadae90d040904f124f97c46cbd4
 F src/chat.c b1e31ec3ce4c65af22151a2ec15d5f5e78c21991314250cf1c927e17c6f2a453
 F src/checkin.c 35f66394512519c13f404a41325ffb0c0fde1fe4b67db611bdbebdf652cb788b
 F src/checkout.c 3e90f8d7b197c50953fe6e618160029de360fcb92eca8e1bf58988ec6343069e
@@ -482,7 +482,7 @@ F src/http_transport.c 803a049cc83dad8d041d7963af606e9c991a777badd06b1b660034880
 F src/import.c 55fee0145b5aba802c083d751dd2568673ea78343ee87aae0c65203ae39c0e4a
 F src/info.c 8a5637ae78f8589162facc03075b8faf52838991ef5559ecb58fd4692cbb546e
 F src/interwiki.c ad8719f0771c685fc7de0e79acb661a6ce59a0c4298300f1024ee9a22b1d5b67
-F src/json.c 1e34555741ee3e1716f65e66c094e4074b47f31587fd3e1fb8153861618af6c8
+F src/json.c 1ad54c176cfc8232bef2bb21cc91444da19f9fe4f1964c28c5cea24f4ebfdb8a
 F src/json_artifact.c 8c16472a0ff8f6d98a4f57ab1ae23398ee22c66d684346581e800bf8f40a85d8
 F src/json_branch.c fc5a392c45521162c22f33c9e92ab798bff80494a1136c1aec1253b92c43917f
 F src/json_config.c fb8dd45b7b9c5bc56e2efda58da98462d3f04239b26e609710dda1c93283fe4f
@@ -654,7 +654,7 @@ F test/json-args.test 913c6acd79d6a728d8da6299901642e7fdebce36620a94f8c199d4ad2f
 F test/json-caps.test 19e50fe5b4972760785d0f83d735dba29a31b8af7a7f6cde767f95777a712cc5
 F test/json-core.test 6b4bcac372774a1a239a43d364e01f6fb5301b046baaecf814292028398f5f3a
 F test/json-csrf.test 82f166875fcf48932fab9391fcf3672cf8a802eb5fe1835f7027a528deab0e1d
-F test/json-hostile.test 94619660fb1551d03377957c04d36227e827e2ba7e2a10dbec95154808e87ba9
+F test/json-hostile.test 2fdc462bddadba142d197ecd4292746306560b8e29eb1ff8bdad6c993ba4b1fe
 F test/json-shape.test a8cbe28e68c3096f80743f4428248efd8d58f2bc948c044ee5ea4be340493181
 F test/json-shape.txt 414028d5628faf264813fddbd49f9e78940d28599b810a73cb8a0e2716480ded
 F test/json-user.test bad73dce3558a6d26a611b1db00a88a7c99e9d41879f9f396e7a41a0e5e25020
@@ -1054,8 +1054,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P c00dde4a8c3a72676da3bd76a222adaf8abe52a2fe417ec73b84f0a66af6f667
-R 93a30bd710907e350618b460d25863c6
+P 52f0f000764fcd312ad55b844fb3ae52f13440bbb6f1147d0d7879b6eaf52bd0
+R e34d9f6af081efd3ae9a74cf144a5e7e
 U wyoung
-Z 31d2b376dd203cffcf17c581330b15c5
+Z 1260a0dec2d74be11db859d5ab806a3e
 # Remove this line to create a well-formed Fossil manifest.
