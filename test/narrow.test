@@ -1154,7 +1154,7 @@ foreach f {lib a.c/x sub/b.c/x lib-2 main.c} {write_file $f "$f\n"}
 commit_all d1
 fossil sql "DELETE FROM unsent"
 file copy ../dir.fossil ../dir-n.fossil
-fossil test-narrow-prune -f --include *.c ../dir-n.fossil
+fossil test-narrow-prune -f --include *.c -X a.c/x,sub/b.c/x ../dir-n.fossil
 cd ../dir-narrow
 fossil open --nested --nosync ../dir-n.fossil
 foreach {n name other} {
@@ -1185,13 +1185,44 @@ test narrow-guard-dir-ok {
 fossil add --reset
 file delete -force sub
 write_file sub "new\n"
-fossil sql "UPDATE config
-  SET name='narrow-exclude', value='lib,a.c,lib-2,sub/b.c'
-  WHERE name='narrow-include'"
+fossil sql "DELETE FROM config WHERE name='narrow-include';
+  UPDATE config SET value='lib,a.c,lib-2,sub/b.c' WHERE name='narrow-exclude'"
 fossil add sub
 fossil commit --dry-run --no-prompt -m x -expectError
 test narrow-guard-dir-no-glob {
   [string match "*sub: collides with omitted file sub/b.c/x*1 problem*" $RESULT]
+}
+cd $wd
+
+###############################################################################
+# An entry matches the same files as it does in ignore-glob
+
+fossil new glob.fossil
+file mkdir glob
+cd glob
+fossil open --nested ../glob.fossil
+file mkdir src/foo x/build y/z/build doc
+foreach f {root.c a.png doc/b.png src/config.h src/foo/a.c src/foo/c.png
+           src-2 x/build/a.o y/z/build/b.o y/build} {
+  write_file $f "$f\n"
+}
+set globs {*.png src/* src/*/* src src/ src/foo */* */build */build/ build
+           */build/* src/f* sr? src?2 {[sx]*} *.c/ {src/foo,*.o} doc/b.png}
+foreach glob $globs {
+  fossil extras --ignore $glob
+  set kept($glob) [split [normalize_result] \n]
+}
+fossil addremove
+fossil commit -m c1
+foreach glob $globs {
+  test narrow-like-ignore-glob-$glob {
+    [lsearch -all -inline -not [narrow_list --exclude $glob --list] \
+      "*matches no file"] eq $kept($glob)
+  }
+  if {[llength $kept($glob)]==10} continue
+  test narrow-like-ignore-glob-include-$glob {
+    [narrow_list --include $glob --omitted] eq $kept($glob)
+  }
 }
 cd $wd
 

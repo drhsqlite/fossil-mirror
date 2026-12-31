@@ -37,31 +37,29 @@
 #include "narrow.h"
 
 /*
-** Return true if the entry z of an --include or --exclude list matches the
-** file named zName.
+** Return true if any entry of pList matches the file named zName, or matches
+** a directory that has this file in it.  The name of a directory can be with
+** or without a "/" at the end.
 **
-** An entry with any of the characters "*", "?" or "[" is a GLOB.  Any other
-** entry is the name of a file, or of a directory with everything under it.
-** A "/" at the end of such a name is ignored.
-*/
-static int narrow_match_entry(const char *z, const char *zName){
-  size_t n;
-  if( strpbrk(z, "*?[")!=0 ) return sqlite3_strglob(z, zName)==0;
-  n = strlen(z);
-  while( n>0 && z[n-1]=='/' ) n--;
-  return n>0 && strncmp(z, zName, n)==0 && (zName[n]==0 || zName[n]=='/');
-}
-
-/*
-** Return true if any entry of pList matches the file named zName.
+** This is how the scan of a check-out uses the ignore-glob setting.  See
+** vfile_scan().
 */
 static int narrow_match(Glob *pList, const char *zName){
+  char *z;
   int i;
+  int isMatch;
   if( pList==0 ) return 0;
-  for(i=0; i<pList->nPattern; i++){
-    if( narrow_match_entry(pList->azPattern[i], zName) ) return 1;
+  isMatch = glob_match(pList, zName)!=0;
+  z = fossil_strdup(zName);
+  for(i=(int)strlen(z)-1; i>0 && !isMatch; i--){
+    if( z[i]!='/' ) continue;
+    z[i+1] = 0;
+    isMatch = glob_match(pList, z)!=0;
+    z[i] = 0;
+    if( !isMatch ) isMatch = glob_match(pList, z)!=0;
   }
-  return 0;
+  fossil_free(z);
+  return isMatch;
 }
 
 /*
@@ -76,8 +74,11 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
   db_prepare(&q, "SELECT name FROM filename");
   for(i=0; i<pList->nPattern; i++){
     int seen = 0;
+    Glob entry;
+    entry.nPattern = 1;
+    entry.azPattern = &pList->azPattern[i];
     while( !seen && db_step(&q)==SQLITE_ROW ){
-      seen = narrow_match_entry(pList->azPattern[i], db_column_text(&q, 0));
+      seen = narrow_match(&entry, db_column_text(&q, 0));
     }
     db_reset(&q);
     if( !seen ){
@@ -610,10 +611,10 @@ int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
 **
 ** The LIST argument to --exclude and --include is a comma-separated list.
 ** Both options can be repeated, which is the same as one longer list.
-** An entry with any of the characters "*", "?" or "[" is a GLOB, in which
-** "*" also matches "/".  Any other entry is the name of a file, or of a
-** directory with everything under it.  An entry may optionally be enclosed
-** in "..." or '...' so that it may contain commas.
+** An entry is the name of a file, or of a directory with everything under
+** it, or a GLOB for such names, in which "*" also matches "/".  Entries work
+** as in the "ignore-glob" setting.  An entry may optionally be enclosed in
+** "..." or '...' so that it may contain commas.
 **
 ** The names that --list and --omitted show are those of all check-ins, and
 ** not only of the latest one.

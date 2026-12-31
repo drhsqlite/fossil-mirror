@@ -122,10 +122,10 @@ void delete_private_content(void){
 ** check-ins, but omits the content of all files that do not match --include
 ** or that match --exclude.  Later pulls and check-outs omit the same files.
 ** The argument to both options is a comma-separated list of files,
-** directories and GLOBs, in which "*" also matches "/".  Both options can
-** be repeated.  The versioned settings are never omitted.  Commit and merge
-** do not work yet in a narrow clone, and older versions of Fossil refuse to
-** use one.
+** directories and GLOBs, which works like the "ignore-glob" setting.  Both
+** options can be repeated.  The versioned settings are never omitted.
+** Commit and merge do not work yet in a narrow clone, and older versions of
+** Fossil refuse to use one.
 **
 ** By default, the current login name is used to create the default
 ** admin user for the new clone. This can be overridden using
