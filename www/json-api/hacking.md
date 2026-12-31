@@ -32,10 +32,13 @@ guidelines which must be followed before committing any changes:
     file `test/json-shape.txt` has every key of every reply, and the type
     of its value, and `make test` compares the replies with it. See
     [`test/README.md`](/doc/trunk/test/README.md) for how to change it.
-3.  Changes to the files `src/json_*.c` affect only the JSON API.
-    `src/json.c` also writes the JSON of other pages and commands, such as
-    `fossil timeline --json`. When in doubt, create a branch
-    and post a request for a review.
+3.  Several `src/json_*.c` handlers now call shared repository cores in
+    other files, including `src/branch.c`, `src/browse.c`, `src/finfo.c`,
+    `src/tag.c`, and `src/timeline.c`. A change in those cores can affect
+    CLI, HTML, and `/json` together. Formatters and reply keys still live
+    in the JSON handlers. `src/json.c` also writes the JSON of other
+    pages and commands, such as `fossil timeline --json`. When in doubt,
+    create a branch and post a request for a review.
 4.  The Golden Rule is: *do not break the trunk build*.
 
 
