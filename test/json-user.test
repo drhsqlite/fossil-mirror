@@ -1,0 +1,209 @@
+#
+# Copyright © 2026 Warren Young
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# /json/user/save identity and privilege rules.  CLI JSON has every
+# capability, so these cases log in over HTTP.
+#
+
+test_setup
+
+set userRepo .rep.fossil
+fossil user new ureader ureader readerpw
+fossil user capabilities ureader u
+fossil user new ureadonly ureadonly ropw
+fossil user capabilities ureadonly o
+fossil user new upw upw pwpw
+fossil user capabilities upw p
+fossil user new uadmin uadmin adminpw
+fossil user capabilities uadmin a
+fossil user new usetup usetup setuppw
+fossil user capabilities usetup s
+fossil user new uboth uboth bothpw
+fossil user capabilities uboth as
+fossil user new uother uother otherpw
+fossil user capabilities uother u
+fossil user new usadmin usadmin sadmpw
+fossil user capabilities usadmin as
+
+proc json_user_http {text} {
+  return [fossil_http $::userRepo $text --ipaddr 9.9.9.9]
+}
+
+proc json_user_values {reply} {
+  return [json::values [json_decode [reply_body $reply]]]
+}
+
+proc json_user_code {reply} {
+  set values [json_user_values $reply]
+  return [expr {[dict exists $values resultCode]
+                ? [dict get $values resultCode] : "-"}]
+}
+
+proc json_user_login {user pw} {
+  set body [subst {{"payload":{"name":"$user","password":"$pw"}}}]
+  set reply [json_user_http [request_post /json/login $body \
+      [list "Referer: http://x/"] application/json]]
+  set payload [dict get [json_user_values $reply] payload]
+  set name [dict get $payload loginCookieName]
+  set token [string map {/ %2F} [dict get $payload authToken]]
+  return [list "Cookie: $name=$token"]
+}
+
+proc json_user_save {headers payload} {
+  lappend headers "Referer: http://x/"
+  return [json_user_http [request_post /json/user/save $payload \
+      $headers application/json]]
+}
+
+proc json_user_get {headers path} {
+  return [json_user_http [request_get $path $headers]]
+}
+
+proc json_user_login_ok {name user pw} {
+  set body [subst {{"payload":{"name":"$user","password":"$pw"}}}]
+  set reply [json_user_http [request_post /json/login $body \
+      [list "Referer: http://x/"] application/json]]
+  test_eq json-user-$name [json_user_code $reply] -
+}
+
+set readerHdr [json_user_login ureader readerpw]
+set readonlyHdr [json_user_login ureadonly ropw]
+set pwHdr [json_user_login upw pwpw]
+set adminHdr [json_user_login uadmin adminpw]
+set setupHdr [json_user_login usetup setuppw]
+set bothHdr [json_user_login uboth bothpw]
+set otherHdr [json_user_login uother otherpw]
+
+###############################################################################
+# Create, lookup, and a save with nothing to change.
+
+set reply [json_user_save $readerHdr \
+    {{"payload":{"uid":-1,"name":"newby","password":"x"}}}]
+test_eq json-user-create-reader [json_user_code $reply] FOSSIL-2002
+test_eq json-user-create-reader-absent \
+    [fossil_sql {SELECT count(*) FROM user WHERE login='newby'}] 0
+
+set reply [json_user_save $adminHdr {{"payload":{"uid":-1,"name":"created"}}}]
+test_eq json-user-create-nofields [json_user_code $reply] FOSSIL-3002
+test_eq json-user-create-nofields-absent \
+    [fossil_sql {SELECT count(*) FROM user WHERE login='created'}] 0
+
+set reply [json_user_save $adminHdr \
+    {{"payload":{"uid":-1,"name":"created","password":"createdpw"}}}]
+test_eq json-user-create-admin [json_user_code $reply] -
+json_user_login_ok create-admin-login created createdpw
+
+set reply [json_user_save $bothHdr {{"payload":{"name":"uother"}}}]
+test_eq json-user-save-nofields [json_user_code $reply] FOSSIL-3002
+
+set reply [json_user_save $bothHdr \
+    {{"payload":{"name":"uother","capabilities":"","password":""}}}]
+test_eq json-user-empty-fields [json_user_code $reply] FOSSIL-3002
+test_eq json-user-empty-fields-caps \
+    [fossil_sql {SELECT cap FROM user WHERE login='uother'}] u
+
+set otherUid [fossil_sql {SELECT uid FROM user WHERE login='uother'}]
+set reply [json_user_save $bothHdr \
+    [subst {{"payload":{"uid":$otherUid,"info":"byuid"}}}]]
+test_eq json-user-save-uid [json_user_code $reply] -
+test_eq json-user-save-uid-info \
+    [dict get [dict get [json_user_values $reply] payload] info] byuid
+
+set reply [json_user_save $bothHdr {{"payload":{"uid":99999,"info":"x"}}}]
+test_eq json-user-save-uid-missing [json_user_code $reply] FOSSIL-3006
+
+###############################################################################
+# Who may edit whom.
+
+set reply [json_user_save $readerHdr \
+    {{"payload":{"name":"uother","info":"hacked"}}}]
+test_eq json-user-edit-other-reader [json_user_code $reply] FOSSIL-2002
+test_eq json-user-edit-other-kept \
+    [fossil_sql {SELECT info FROM user WHERE login='uother'}] byuid
+
+set reply [json_user_save $readonlyHdr \
+    {{"payload":{"name":"ureadonly","password":"newropw"}}}]
+test_eq json-user-pw-without-p [json_user_code $reply] FOSSIL-2002
+json_user_login_ok pw-without-p-kept ureadonly ropw
+
+set reply [json_user_save $pwHdr \
+    {{"payload":{"name":"upw","password":"newpwpw"}}}]
+test_eq json-user-pw-own [json_user_code $reply] -
+json_user_login_ok pw-own-login upw newpwpw
+
+set reply [json_user_save $pwHdr \
+    {{"payload":{"name":"uother","password":"x"}}}]
+test_eq json-user-pw-other [json_user_code $reply] FOSSIL-2002
+json_user_login_ok pw-other-kept uother otherpw
+
+set reply [json_user_save $adminHdr \
+    {{"payload":{"name":"uother","capabilities":"v"}}}]
+test_eq json-user-caps-admin-only [json_user_code $reply] FOSSIL-2002
+test_eq json-user-caps-admin-only-kept \
+    [fossil_sql {SELECT cap FROM user WHERE login='uother'}] u
+
+set reply [json_user_save $setupHdr \
+    {{"payload":{"name":"uother","capabilities":"v"}}}]
+test_eq json-user-caps-setup [json_user_code $reply] -
+test_eq json-user-caps-setup-got \
+    [fossil_sql {SELECT cap FROM user WHERE login='uother'}] v
+
+set reply [json_user_save $adminHdr \
+    {{"payload":{"name":"usadmin","info":"nope"}}}]
+test_eq json-user-admin-edit-setup [json_user_code $reply] FOSSIL-2002
+
+set reply [json_user_save $adminHdr \
+    {{"payload":{"name":"uother","capabilities":"vs"}}}]
+test_eq json-user-admin-grant-s [json_user_code $reply] FOSSIL-2002
+test_eq json-user-admin-grant-s-kept \
+    [fossil_sql {SELECT cap FROM user WHERE login='uother'}] v
+
+###############################################################################
+# Rename needs admin or setup, and it ends the old login cookie.
+
+set readerUid [fossil_sql {SELECT uid FROM user WHERE login='ureader'}]
+set reply [json_user_save $readerHdr \
+    [subst {{"payload":{"uid":$readerUid,"name":"ureader2","info":"x"}}}]]
+test_eq json-user-rename-reader [json_user_code $reply] FOSSIL-2002
+test_eq json-user-rename-reader-kept \
+    [fossil_sql "SELECT login FROM user WHERE uid=$readerUid"] ureader
+
+set reply [json_user_save $bothHdr \
+    [subst {{"payload":{"uid":$otherUid,"name":"uother2","password":"otherpw"}}}]]
+test_eq json-user-rename [json_user_code $reply] -
+test_eq json-user-rename-login \
+    [fossil_sql "SELECT login FROM user WHERE uid=$otherUid"] uother2
+set reply [json_user_get $otherHdr /json/whoami]
+test json-user-rename-logout \
+    {[json_user_code $reply] ne "-"}
+json_user_login_ok rename-new-login uother2 otherpw
+
+###############################################################################
+# forceLogout clears a cookie only for admin or setup.
+
+set pwHdr [json_user_login upw newpwpw]
+set reply [json_user_save $pwHdr \
+    {{"payload":{"name":"upw","password":"newpwpw2","forceLogout":true}}}]
+test_eq json-user-forcelogout-pw [json_user_code $reply] -
+set reply [json_user_get $pwHdr /json/whoami]
+test_eq json-user-forcelogout-pw-kept [json_user_code $reply] -
+
+set otherHdr [json_user_login uother2 otherpw]
+set reply [json_user_save $bothHdr \
+    {{"payload":{"name":"uother2","forceLogout":true}}}]
+test_eq json-user-forcelogout-admin [json_user_code $reply] -
+set reply [json_user_get $otherHdr /json/whoami]
+test json-user-forcelogout-admin-cleared \
+    {[json_user_code $reply] ne "-"}
+
+test_cleanup

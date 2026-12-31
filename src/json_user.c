@@ -169,6 +169,7 @@ static int json_user_update_from_json(JsonMember **ppUser){
   char tgtHadSetup = 0;
   Blob sql = empty_blob;
   Stmt q = empty_Stmt;
+  int inTrans = 0;
 
   if(uid<=0 && (!zName||!*zName)){
     return json_set_err(FSL_JSON_E_MISSING_ARGS,
@@ -196,8 +197,16 @@ static int json_user_update_from_json(JsonMember **ppUser){
       goto error;
     }else{
       Stmt ins = empty_Stmt;
+      /* Create and the later UPDATE are one write.  Roll back if a
+      ** later check refuses the save, so a refused create leaves no
+      ** leftover user. */
+      db_begin_transaction();
+      inTrans = 1;
       db_unprotect(PROTECT_USER);
-      db_prepare(&ins, "INSERT INTO user (login) VALUES(%Q)",zName);
+      /* info must be a string: login refuses a NULL info. */
+      db_prepare(&ins,
+        "INSERT INTO user (login, cap, info) VALUES(%Q, %Q, '')",
+        zName, db_get("default-perms", "u"));
       db_step( &ins );
       db_finalize(&ins);
       db_protect_pop();
@@ -331,6 +340,10 @@ static int json_user_update_from_json(JsonMember **ppUser){
   db_exec(&q);
   db_finalize(&q);
   db_protect_pop();
+  if( inTrans ){
+    db_end_transaction(0);
+    inTrans = 0;
+  }
 #if TRY_LOGIN_GROUP
   if( zPW || bForceLogout ){
     Blob groupSql = empty_blob;
@@ -363,6 +376,7 @@ static int json_user_update_from_json(JsonMember **ppUser){
 
   error:
   assert(0 != g.json.resultCode);
+  if( inTrans ) db_end_transaction(1);
   free(zNameFree);
   blob_reset(&sql);
   return g.json.resultCode;
