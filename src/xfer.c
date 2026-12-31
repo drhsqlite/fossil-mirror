@@ -2223,13 +2223,16 @@ int client_sync(
   int nUvGimmeSent = 0;   /* Number of uvgimme cards sent on this cycle */
   int nUvFileRcvd = 0;    /* Number of uvfile cards received on this cycle */
   int nGimmeRcvd = 0;     /* Number of gimme cards recevied on the prev cycle */
+  Bag notHeld;            /* Requested files that a narrow clone omits */
   sqlite3_int64 mtime;    /* Modification time on a UV file */
   int autopushFailed = 0; /* Autopush following commit failed if true */
   const char *zCkinLock;  /* Name of check-in to lock.  NULL for none */
   const char *zClientId;  /* A unique identifier for this check-out */
   unsigned int mHttpFlags;/* Flags for the http_exchange() subsystem */
   const int bOutIsTty = fossil_isatty(fossil_fileno(stdout));
+  const int isNarrow = repository_is_narrow();
 
+  bag_init(&notHeld);
   if( pnRcvd ) *pnRcvd = 0;
   if( db_get_boolean("dont-push", 0) ) syncFlags &= ~SYNC_PUSH;
   if( (syncFlags & (SYNC_PUSH|SYNC_PULL|SYNC_CLONE|SYNC_UNVERSIONED|SYNC_PING))
@@ -2695,6 +2698,12 @@ int client_sync(
         if( syncFlags & SYNC_PUSH ){
           int rid = rid_from_uuid(&xfer.aToken[1], 0, 0);
           if( rid ){
+            if( isNarrow
+             && db_exists("SELECT 1 FROM phantom WHERE rid=%d"
+                          "   AND rid IN (SELECT fid FROM mlink)", rid)
+            ){
+              bag_insert(&notHeld, rid);
+            }
             send_file(&xfer, rid, &xfer.aToken[1], 0);
             nGimmeRcvd++;
           }
@@ -3225,6 +3234,16 @@ int client_sync(
     );
     nErr--;
   }
+  if( bag_count(&notHeld)>0 ){
+    fossil_warning(
+      "***** WARNING: the server asked for %d file%s that this narrow clone "
+      "omits *****\n"
+      "Some check-ins are incomplete on that server until someone pushes to\n"
+      "it from a full clone.",
+      bag_count(&notHeld), bag_count(&notHeld)==1 ? "" : "s"
+    );
+  }
+  bag_clear(&notHeld);
   if( (syncFlags & SYNC_CLONE)==0 && g.rcvid && fossil_any_has_fork(g.rcvid) ){
     fossil_warning("***** WARNING: a fork has occurred *****\n"
                    "use \"fossil leaves -multiple\" for more details.");

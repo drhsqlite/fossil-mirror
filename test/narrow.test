@@ -1227,5 +1227,100 @@ foreach glob $globs {
 cd $wd
 
 ###############################################################################
+# A push to a server that lacks some of the omitted files, such as one that
+# was restored from an old backup
+
+fossil new push.fossil
+file mkdir push
+cd push
+fossil open --nested ../push.fossil
+file mkdir src doc
+write_file src/a "a1\n"
+write_file doc/a "a1 doc\n"
+fossil add src doc
+fossil commit -m p1
+cd $wd
+foreach f {old-n old-full old-slow} {file copy push.fossil $f.fossil}
+cd push
+write_file src/a "a2 changed\n"
+write_file doc/a "a2 doc changed\n"
+write_file doc/b "b doc\n"
+fossil add doc/b
+fossil commit -m p2
+cd $wd
+file copy push.fossil push-full.fossil
+file copy push.fossil push-n.fossil
+fossil sql -R push-n.fossil "DELETE FROM unsent"
+fossil test-narrow-prune -f --include src push-n.fossil
+
+# Push from repo to a server for the repository named by server.
+#
+proc push_to {server repo args} {
+  set s [test_start_server $server.fossil stopArg]
+  fossil push http://test:test@127.0.0.1:[lindex $s 1]/ --once \
+    -R $repo.fossil {*}$args
+  test_stop_server $stopArg [lindex $s 0] [lindex $s 2]
+}
+# The number of check-ins and of phantoms in a repository
+#
+proc state_of {repo} {
+  list [checkins $repo.fossil] \
+    [sql_in $repo.fossil "SELECT count(*) FROM phantom"]
+}
+foreach r {push old-n old-full old-slow} {
+  fossil user new test "" test -R $r.fossil
+  fossil user capabilities test s -R $r.fossil
+}
+set lacks "*WARNING: the server asked for 2 files that this narrow clone omits*"
+
+push_to old-n push-n -expectError
+test narrow-push-lacks {[string match $lacks $RESULT]}
+test narrow-push-lacks-once {[regexp -all WARNING $RESULT]==1}
+test narrow-push-lacks-server {[state_of old-n] eq {3 2}}
+
+# The server asks for the same files again at each round trip, as it receives
+# the rest in small parts
+#
+file copy push-n.fossil push-slow.fossil
+fossil sql -R push-slow.fossil "REPLACE INTO config(name,value,mtime)
+  VALUES('max-upload',600,now())"
+push_to old-slow push-slow -expectError
+test narrow-push-lacks-slow {
+  [string match $lacks $RESULT] &&
+  [regexp {.*Round-trips: (\d+)} $RESULT -> trips] && $trips>=3 &&
+  [state_of old-slow] eq {3 2}
+}
+
+# Again, now that the server has the check-in
+#
+push_to old-n push-n -expectError
+test narrow-push-lacks-again {[string match $lacks $RESULT]}
+
+# A push from a full clone completes the server
+#
+push_to old-n push-full
+test narrow-push-completed {[state_of old-n] eq {3 0}}
+push_to old-n push-n
+test narrow-push-completed-quiet {![string match "*WARNING*" $RESULT]}
+
+# There is no warning from a full clone, or for a server that lacks nothing,
+# or for an artifact that is not a file of a check-in
+#
+push_to old-full push-full
+test narrow-push-full {
+  ![string match "*WARNING*" $RESULT] && [state_of old-full] eq {3 0}
+}
+push_to push push-n
+test narrow-push-complete {![string match "*WARNING*" $RESULT]}
+set unknown [string repeat 12ab 16]
+foreach r {push push-n} {
+  fossil sql -R $r.fossil "INSERT INTO blob(rcvid,size,uuid)
+    VALUES(0,-1,'$unknown');
+    INSERT INTO phantom VALUES(last_insert_rowid())"
+}
+push_to push push-n
+test narrow-push-unknown {![string match "*WARNING*" $RESULT]}
+
+###############################################################################
 
 test_cleanup

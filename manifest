@@ -1,5 +1,5 @@
-C The\s--include\sand\s--exclude\slists\sof\sa\snarrow\sclone\smatch\sfiles\slike\sthe\signore-glob\ssetting\sdoes,\sso\sthat\sa\sGLOB\scan\salso\smatch\sa\sdirectory.\n
-D 2026-12-31T04:40:29.502
+C When\sa\sserver\sasks\sa\snarrow\sclone\sfor\sfiles\sthat\sit\somits,\s"fossil\spush"\sand\s"fossil\ssync"\sshow\sa\swarning\swith\sthe\snumber\sof\sfiles,\sinstead\sof\ssaying\snothing.\n
+D 2026-12-31T15:28:21.548
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -609,7 +609,7 @@ F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
 F src/wikiformat.c 8ee40600a8fcd1b644144728eed6e4a62993de59548ee222f48a1c1aab7b2801
 F src/winfile.c 9b1ef0cc84959c86839f2de9e52df875c0e77652794aea5487112ebdfb208788
 F src/winhttp.c 093582715f8a7b142b04b651b28473c585fc1e07f4570e33f64b122cf3e9457d
-F src/xfer.c 3becdd38f92bd97c9e5afc3c9974ae862b1c791631f50fa7adcc552d7b11f645
+F src/xfer.c 8c7628547183f0446fc0913006df9587917deb0853fc898a3bbb95d50b6bcb49
 F src/xfersetup.c 91456753ed7097ee17b6e4052e091f13893e6c0f26c804bc41c967e864605b6b
 F src/xsystem.c 9c280a9dbfd89758bc7dc63f143f8c35af9a263d37cdcc2467c72b9c2f5fb275
 F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
@@ -675,7 +675,7 @@ F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test 5b7b0ba96db41b3c1246e253ceafd44c52efc22e7bd6f75d55a0adff3f35ca63
-F test/narrow.test 7424efd44ee8acdf1561f0b085f39b40b808d3b5ee333e3487929d6388cf1673
+F test/narrow.test a46fe4d765859ba1a1cd2bfcd8fe3419d8ebfa4a7ff7e0f8e8b7a452798f64f2
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P a2d17669cac11c97829d793dfeac6638c2773fad39fe66cd2ba2d67a55a7900c
-R 0626da3ea80e0b9e30a76a522c3a3197
+P 84e8ca3acd07672740dc368d2eeeeea3bfc43da6f40946a3c261382ac9ded283
+R 7744cd32e48e280db0a4e9cee1569e38
 U mgagnon
-Z 05fc152e1afb1ea88779f3d2b08004bb
+Z 79758b025703b32899ce5240ac1e713a
 # Remove this line to create a well-formed Fossil manifest.
