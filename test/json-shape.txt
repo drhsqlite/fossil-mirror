@@ -1609,7 +1609,13 @@ procTimeUs integer
 timestamp integer
 
 == http-none
-invalid: no JSON
+command string
+fossil string
+procTimeMs integer
+procTimeUs integer
+resultCode string
+resultText string
+timestamp integer
 
 == http-version
 command string

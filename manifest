@@ -1,5 +1,5 @@
-C Document\sjson-args,\sjson-user,\sjson-caps,\sjson-csrf,\sand\sjson-values\sin\sthe\stest\scoverage\stable.
-D 2026-12-31T11:24:23.504
+C json-shape.txt\srecords\sGET\s/json\swith\sno\scommand\sas\sa\sJSON\serror\senvelope,\safter\sthat\srequest\sstarted\ssending\sone.
+D 2026-12-31T11:25:17.160
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -656,7 +656,7 @@ F test/json-core.test 1ce9ca24994203997977255d9293ff6e80f46b10dce562faaaa543f06c
 F test/json-csrf.test 82f166875fcf48932fab9391fcf3672cf8a802eb5fe1835f7027a528deab0e1d
 F test/json-hostile.test 2fdc462bddadba142d197ecd4292746306560b8e29eb1ff8bdad6c993ba4b1fe
 F test/json-shape.test a8cbe28e68c3096f80743f4428248efd8d58f2bc948c044ee5ea4be340493181
-F test/json-shape.txt 414028d5628faf264813fddbd49f9e78940d28599b810a73cb8a0e2716480ded
+F test/json-shape.txt 7a7ba5d7cd865adad8106eb05d02ae9a65813241e937e4cf4b9d29d27d8b00d2
 F test/json-user.test bad73dce3558a6d26a611b1db00a88a7c99e9d41879f9f396e7a41a0e5e25020
 F test/json-values.test bb483340ea7fe88a19a45f12b90fe62bc0bb54f998940913c1cff5f451db62a5
 F test/json.test 37136b90bb6058df6baed4d888b31e15dc376d93528fedacddb9c2bfcf762354
@@ -1054,8 +1054,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P fe156046fa997e766400d4f1cf4667feea4da8fb76aa3639740c34a3b349ca7c
-R bc7d2890bb1ecd02208fe4cb938b541e
+P 2fb59bcb5ef30e96596d9addf5e32d7dd2e7072cd0d8e1f7a95b4a2fcd936bf2
+R 44dad2cebd61df02659ce2396def66c1
 U wyoung
-Z 23c573c702c5900a46c86111bef6039f
+Z 84f121b8d8c5425f6006a4ab093d69cc
 # Remove this line to create a well-formed Fossil manifest.
