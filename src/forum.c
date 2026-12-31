@@ -3963,8 +3963,10 @@ static void forum_show_cmd(void){
 **                              the format 'YYYY-MM-DD HH:MM:SS'.
 **       --dry-run              Do not commit. Just print the artifact.
 **       --markup FORMAT        The markup format of the content.  FORMAT
-**                              is one of "markdown" (the default), "wiki",
-**                              or "plaintext".
+**                              is one of "markdown", "wiki", or
+**                              "plaintext".  The default is from the
+**                              FILE extension: .md, .wiki, or .txt.
+**                              Required for any other FILE, such as "-".
 **       --moderate             Hold the new post pending moderation
 **       --title TITLE          Title of the new thread.  Required.
 **       --user-override USER   Post as USER instead of the default user

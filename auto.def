@@ -14,6 +14,7 @@ options {
     with-exec-rel-paths=0
                          => {Enable relative paths for external diff/gdiff}
     with-sanitizer:      => {Build with C compiler's -fsanitize=LIST; e.g. address,enum,null,undefined}
+    with-coverage-mcdc=0 => {Build with Clang MC/DC coverage so "make test" reports it, writes an HTML coverage report, and opens that report}
     with-th1-docs=0      => {Enable TH1 for embedded documentation pages}
     with-th1-hooks=0     => {Enable TH1 hooks for commands and web pages}
     with-tcl:path        => {Enable Tcl integration, with Tcl in the specified path}
@@ -953,6 +954,94 @@ if {[string length $fsan]} {
     # GCC with -fsanitize=undefined.
     cc-check-function-in-lib __ubsan_handle_add_overflow ubsan
   }
+}
+
+# Find an LLVM coverage tool.  Prefer PATH, then xcrun on macOS, then
+# Homebrew's keg-only llvm prefix.
+proc find-llvm-coverage-tool {name} {
+  set path [find-executable-path $name]
+  if {$path ne ""} {
+    return $path
+  }
+  if {[find-executable xcrun]} {
+    if {![catch {exec xcrun --find $name} found]} {
+      set found [string trim $found]
+      if {$found ne "" && [file executable $found]} {
+        return $found
+      }
+    }
+  }
+  if {[find-executable brew]} {
+    if {![catch {exec brew --prefix llvm} prefix]} {
+      set cand [file join [string trim $prefix] bin $name]
+      if {[file executable $cand]} {
+        return $cand
+      }
+    }
+  }
+  return ""
+}
+
+# Return the combined stdout and stderr of "tool subcmd --help".
+# llvm-cov --help writes to stdout and exits 0; keep the text either way.
+proc llvm-coverage-help {tool subcmd} {
+  set qtool '[string map {' '\\''} $tool]'
+  catch {exec sh -c "$qtool $subcmd --help 2>&1"} out
+  return $out
+}
+
+define HAVE_COVERAGE_MCDC no
+define LLVM_COV ""
+define LLVM_PROFDATA ""
+define COVERAGE_PROFDIR ""
+
+# Add Clang MC/DC coverage flags late: earlier compiler probes must not
+# be instrumented, and the profile runtime is only needed for this build.
+if {[opt-bool with-coverage-mcdc]} {
+  msg-checking "Clang MC/DC coverage support... "
+  set mcdc_cflags {-fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc}
+  set mcdc_ok [cctest -link 1 -cflags $mcdc_cflags -libs {-fprofile-instr-generate} \
+                 -source {int main(void){return 0;}}]
+  if {!$mcdc_ok} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs a compiler that accepts -fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc and can link the profile runtime"
+  }
+  set llvm_cov [find-llvm-coverage-tool llvm-cov]
+  set llvm_profdata [find-llvm-coverage-tool llvm-profdata]
+  if {$llvm_cov eq ""} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs llvm-cov"
+  }
+  if {$llvm_profdata eq ""} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs llvm-profdata"
+  }
+  set report_help [llvm-coverage-help $llvm_cov report]
+  set show_help [llvm-coverage-help $llvm_cov show]
+  if {[string first "--show-mcdc-summary" $report_help] < 0} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs llvm-cov report --show-mcdc-summary"
+  }
+  if {[string first "--format" $show_help] < 0 || [string first "html" $show_help] < 0} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs llvm-cov show -format=html"
+  }
+  if {![regexp -- {--show-mcdc([^-]|$)} $show_help]} {
+    msg-result "no"
+    user-error "--with-coverage-mcdc needs llvm-cov show --show-mcdc"
+  }
+  msg-result "yes"
+  set profdir [file join $autosetup(builddir) prof]
+  set profpattern [file join $profdir fossil-%4m.profraw]
+  define-append AS_CFLAGS -fprofile-instr-generate=$profpattern
+  define-append AS_CFLAGS -fcoverage-mapping
+  define-append AS_CFLAGS -fcoverage-mcdc
+  define-append EXTRA_LDFLAGS -fprofile-instr-generate=$profpattern
+  define HAVE_COVERAGE_MCDC yes
+  define LLVM_COV $llvm_cov
+  define LLVM_PROFDATA $llvm_profdata
+  define COVERAGE_PROFDIR $profdir
+  msg-result "MC/DC coverage enabled; make test will report it"
 }
 
 ########################################################################

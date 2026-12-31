@@ -167,6 +167,14 @@ char *fossil_expand_datetime(const char *zIn,int bVerifyNotAHash,int bRoundUp){
 ** seconds, or the time, that might mess up the == part of the
 ** comparison.  So add in missing factional seconds or seconds or time.
 **
+** The mtime of an event can differ from the julianday() of its own D-card
+** by a few units in the last place if it was stored by a version of Fossil
+** before 2.29, which lost some precision in "%.17g".  Hence an event at SS.999 can be
+** slightly later than the upper bound computed here.  Queries should allow
+** for that by adding half a millisecond (5.787e-9 days) to the bound:
+**
+**      mtime<=julianday(zDate,'localtime')+5.787e-9
+**
 ** The returned string is held in a static buffer that is overwritten
 ** with each call, or else is just a copy of its input if there are
 ** no changes.
@@ -549,7 +557,7 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
     if( zDate==0 ) zDate = &zTag[5];
     rid = db_int(0,
       "SELECT objid FROM event"
-      " WHERE mtime<=julianday(%Q,fromLocal()) AND type GLOB '%q'"
+      " WHERE mtime<=julianday(%Q,fromLocal())+5.787e-9 AND type GLOB '%q'"
       " ORDER BY mtime DESC LIMIT 1",
       fossil_roundup_date(zDate), zType);
     return rid;
@@ -557,7 +565,7 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
   if( fossil_isdate(zTag) ){
     rid = db_int(0,
       "SELECT objid FROM event"
-      " WHERE mtime<=julianday(%Q,fromLocal()) AND type GLOB '%q'"
+      " WHERE mtime<=julianday(%Q,fromLocal())+5.787e-9 AND type GLOB '%q'"
       " ORDER BY mtime DESC LIMIT 1",
       fossil_roundup_date(zTag), zType);
     if( rid) return rid;
@@ -576,7 +584,7 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
   if( strncmp(zTag, "utc:", 4)==0 ){
     rid = db_int(0,
       "SELECT objid FROM event"
-      " WHERE mtime<=julianday('%qz') AND type GLOB '%q'"
+      " WHERE mtime<=julianday('%qz')+5.787e-9 AND type GLOB '%q'"
       " ORDER BY mtime DESC LIMIT 1",
       fossil_roundup_date(&zTag[4]), zType);
     return rid;
@@ -629,7 +637,7 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
       " WHERE tag.tagname='sym-%q' "
       "   AND tagxref.tagid=tag.tagid AND tagxref.tagtype>0 "
       "   AND event.objid=tagxref.rid "
-      "   AND event.mtime<=julianday(%Q,fromLocal())"
+      "   AND event.mtime<=julianday(%Q,fromLocal())+5.787e-9"
       "   AND event.type GLOB '%q'",
       zTagBase, fossil_roundup_date(zXDate), zType
     );
@@ -701,7 +709,7 @@ int symbolic_name_to_rid(const char *zTag, const char *zType){
   if( zDate ){
     rid = db_int(0,
       "SELECT objid FROM event"
-      " WHERE mtime<=julianday(%Q,fromLocal()) AND type GLOB '%q'"
+      " WHERE mtime<=julianday(%Q,fromLocal())+5.787e-9 AND type GLOB '%q'"
       " ORDER BY mtime DESC LIMIT 1",
       fossil_roundup_date(zDate), zType);
     if( rid) return rid;

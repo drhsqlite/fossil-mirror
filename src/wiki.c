@@ -939,13 +939,15 @@ static int wiki_ajax_emit_page_object(const char *zPageName,
     return 0;
   }else{
     zUuid = rid_to_uuid(pWiki->rid);
+    /* A manifest with no N-card is, by convention, in fossil-wiki
+       format. That is independent of the default for new pages. */
     CX("{\"name\": %!j, \"type\": %!j, "
        "\"version\": %!j, "
        "\"mimetype\": %!j, ",
        pWiki->zWikiTitle,
        wiki_page_type_name(pWiki->zWikiTitle),
        zUuid,
-       pWiki->zMimetype ? pWiki->zMimetype : "text/x-markdown");
+       pWiki->zMimetype ? pWiki->zMimetype : "text/x-fossil-wiki");
     CX("\"parent\": ");
     if(pWiki->nParent){
       CX("%!j", pWiki->azParent[0]);
@@ -1309,7 +1311,7 @@ void wikiedit_emit_toggle_preview(void){
 **
 ** When creating a new page, the mimetype URL parameter may optionally
 ** be used to set its mimetype to one of text/x-fossil-wiki,
-** text/x-markdown, or text/plain, defaulting to the former.
+** text/x-markdown, or text/plain, defaulting to text/x-markdown.
 */
 void wikiedit_page(void){
   const char *zPageName;

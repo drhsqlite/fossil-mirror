@@ -147,7 +147,7 @@ can be removed.
 
 | What | Fossil behavior | Reference |
 | --- | --- | --- |
-| Unversioned files | Keeps only the newest version of each file. A sync replaces an older version with the newer one. A clone copies them only with `--unversioned` | docs; [1](./unvers.wiki, [2](./backup.md) |
+| Unversioned files | Keeps only the newest version of each file. A sync replaces an older version with the newer one. A clone copies them only with `--unversioned` | docs; [1](./unvers.wiki), [2](./backup.md) |
 | Configuration | A configuration item received in a sync overwrites the receiver's. Most of it, such as the skin and the email alert settings, doesn't sync unless you ask | docs; [1](./sync.wiki), [2](./backup.md) |
 | Private branches | Never synced automatically. `fossil scrub --private` removes them permanently | [docs](./private.wiki) |
 | Purged check-ins | `fossil purge` moves them to a graveyard, and `fossil purge obliterate` makes them unrecoverable | [source](../src/purge.c) |

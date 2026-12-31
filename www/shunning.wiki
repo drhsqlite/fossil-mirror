@@ -138,9 +138,9 @@ using the "configuration" command:
 The two commands above will pull or push shunning lists from or to
 the <i>remote-url</i> indicated and merge the lists on the receiving
 end.  "Admin" privilege on the remote server is required in order to
-push a shun list.  In contrast, the shunning list will be automatically
-received by default as part of a normal client "pull" operation unless
-disabled by the "<tt>auto-shun</tt>" setting.
+push a shun list.  If the "<tt>auto-shun</tt>" setting is on, the
+shunning list is also received as part of a normal client "pull"
+operation from the default remote.  That setting is off by default.
 
 Note that the shunning list remains in the repository even after the
 shunned artifact has been removed.  This is to prevent the artifact

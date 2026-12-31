@@ -51,9 +51,9 @@ proc name_commit {comment date args} {
 set nameSeq 0
 
 # Store the artifact whose cards, without the Z card, are BODY and
-# crosslink it.  Return its hash.
+# crosslink it.  Return its hash.  ARGS are more options.
 #
-proc name_put {body} {
+proc name_put {body args} {
   global nameSeq RESULT
   set fn artifact-[incr nameSeq].txt
   set fd [open $fn wb]
@@ -64,10 +64,12 @@ proc name_put {body} {
   set fd [open $fn ab]
   puts -nonewline $fd "Z $sum\n"
   close $fd
-  fossil test-content-put --crosslink $fn
+  fossil sha3sum $fn
+  set hash [lindex $RESULT 0]
+  fossil test-content-put --crosslink {*}$args $fn
   file delete $fn
-  if {![regexp {inserted as record (\d+)} $RESULT all rid]} { return "" }
-  return [fossil_sql "SELECT uuid FROM blob WHERE rid=$rid"]
+  if {![regexp {inserted as record (\d+)} $RESULT]} { return "" }
+  return $hash
 }
 
 # The strings in WANTED that TEXT does not hold, and those that begin
@@ -388,6 +390,52 @@ foreach {nameCase nameName nameType nameWant} [list \
   root-empty      root:              {}   {ERROR: cannot resolve name: root:} \
 ] {
   test_eq name-checkin-$nameCase [name_id $nameName $nameType] $nameWant
+}
+
+###############################################################################
+# An artifact dated at the last millisecond of a second.  A name for that
+# second must find it, not the artifact before it, also if its event.mtime
+# is a little later than the julianday() of its own D-card, as Fossil
+# before 2.29 stored it.  These are two dates for which that happened.
+# They are in a repository of their own, so that they do not change "the
+# latest" above.
+
+set nameMsRepo [file join [pwd] name-ms.fossil]
+fossil new --admin-user alice --date-override "2025-01-01 00:00:00" $nameMsRepo
+foreach {nameCase nameDate} {
+  1 2026-11-19T00:48:08
+  2 2026-12-27T03:34:24
+} {
+  set nameDay [string range $nameDate 0 9]
+  name_put "D ${nameDay}T00:00:00.000\nH early$nameCase\nU alice\nW 4\npost\n" \
+      -R $nameMsRepo --user alice
+  set nameWant [name_put \
+      "D $nameDate.999\nH late$nameCase\nU alice\nW 4\npost\n" \
+      -R $nameMsRepo --user alice]
+  test name-last-ms-setup-$nameCase {[string length $nameWant] == 64}
+  fossil sql -R $nameMsRepo "SELECT count(*) FROM event
+      WHERE mtime=julianday('$nameDate.999')"
+  test name-last-ms-exact-$nameCase {[string trim $RESULT] eq "1"}
+  # The date as it is stored now, and as it was stored.
+  foreach nameUlp {{} -old} {
+    if {$nameUlp ne ""} {
+      fossil sql -R $nameMsRepo "UPDATE event SET mtime=mtime+4.7e-10
+          WHERE mtime=julianday('$nameDate.999')"
+    }
+    set nameDigits [string map {- {} T {} : {}} $nameDate]
+    foreach {nameForm nameName} [list \
+      plain    $nameDate \
+      zulu     ${nameDate}Z \
+      milli    $nameDate.999 \
+      date     date:$nameDate \
+      utc      utc:$nameDate \
+      compact  $nameDigits \
+    ] {
+      fossil whatis -R $nameMsRepo $nameName
+      test name-last-ms-$nameCase-$nameForm$nameUlp \
+          {[string match "*Post: late$nameCase*" $RESULT]}
+    }
+  }
 }
 
 if {[test_assurance] ne "stress"} {
