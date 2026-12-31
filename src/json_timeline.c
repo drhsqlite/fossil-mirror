@@ -275,6 +275,7 @@ static int json_timeline_limit(int defaultLimit){
 */
 static int json_timeline_begin(const char *zEventType, Json *pPay){
   Blob sql = empty_blob;
+  Stmt q = empty_Stmt;
   int limit;
   json_open_object(pPay, 0);
   json_timeline_temp_table();
@@ -294,9 +295,9 @@ static int json_timeline_begin(const char *zEventType, Json *pPay){
   json_add_int(pPay, "limit", limit);
   db_multi_exec("%s", blob_str(&sql) /*safe-for-%s*/);
   blob_reset(&sql);
-  timeline_rid_reset();
-  db_multi_exec("INSERT INTO timeline_rid(rid)"
-                " SELECT rid FROM json_timeline ORDER BY rowid");
+  db_prepare(&q, "SELECT rid FROM json_timeline ORDER BY rowid");
+  timeline_rid_load(&q, 0);
+  db_finalize(&q);
   return 0;
 }
 
@@ -366,6 +367,7 @@ void json_add_changed_files(Json *p, const char *zKey, int rid, int flags){
 
 static void json_timeline_branch(Json *pPay){
   Blob sql = empty_blob;
+  Stmt q = empty_Stmt;
   int limit = 0;
   if(!g.perm.Read){
     json_set_err(FSL_JSON_E_DENIED,
@@ -405,8 +407,11 @@ static void json_timeline_branch(Json *pPay){
   if(limit>0){
     json_add_int(pPay, "limit", limit);
   }
+  db_prepare(&q, "%s", blob_sql_text(&sql));
+  timeline_rid_load(&q, 0);
+  db_finalize(&q);
   /* isLeaf is a JSON boolean.  Empty tags stay omitted, as json_add_tags()
-  ** did.  An empty timeline is []. */
+  ** did.  An empty timeline is [].  Row order is timeline_rid.seq. */
   if( !json_add_sql(pPay, "timeline",
         "SELECT json_group_array(json(obj)) FROM ("
         "  SELECT json_patch(json_object("
@@ -418,7 +423,8 @@ static void json_timeline_branch(Json *pPay){
         "    'bgColor', bgColor"
         "  ), CASE WHEN tags IS NULL THEN '{}'"
         "          ELSE json_object('tags', json(tags)) END) AS obj"
-        "  FROM (%s)"
+        "  FROM (%s) AS br JOIN timeline_rid ON timeline_rid.rid=br.rid"
+        "  ORDER BY timeline_rid.seq"
         ")",
         blob_sql_text(&sql))
   ){
