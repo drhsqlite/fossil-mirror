@@ -22,6 +22,48 @@
 #include <assert.h>
 
 /*
+** Return a tagid for tag find.  With fRaw, zName is the exact tag.
+** Otherwise match zName and the sym-/wiki-/tkt-/event- prefixes.
+** Return 0 if no such tag exists.
+*/
+int tag_find_tagid(const char *zName, int fRaw){
+  if( zName==0 || zName[0]==0 ) return 0;
+  if( fRaw ){
+    return db_int(0, "SELECT tagid FROM tag WHERE tagname=%Q", zName);
+  }
+  return db_int(0,
+    "SELECT tagid FROM tag WHERE tagname IN ("
+    "  %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q"
+    ") LIMIT 1",
+    zName, zName, zName, zName, zName);
+}
+
+/*
+** Append a predicate that zRidExpr is an artifact carrying the tag
+** named by zName.  fRaw selects an exact tag name; otherwise the
+** usual find prefixes are included.
+*/
+void tag_find_append_filter(
+  Blob *pSql,
+  const char *zRidExpr,
+  const char *zName,
+  int fRaw
+){
+  blob_append_sql(pSql, " %s IN (SELECT rid FROM tagxref WHERE tagtype>0",
+                  zRidExpr /*safe-for-%s*/);
+  if( fRaw ){
+    blob_append_sql(pSql,
+      " AND tagid=(SELECT tagid FROM tag WHERE tagname=%Q))",
+      zName);
+  }else{
+    blob_append_sql(pSql,
+      " AND tagid IN (SELECT tagid FROM tag WHERE tagname IN ("
+      "  %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q)))",
+      zName, zName, zName, zName, zName);
+  }
+}
+
+/*
 ** Propagate the tag given by tagid to the children of pid.
 **
 ** This routine assumes that tagid is a tag that should be
@@ -633,13 +675,8 @@ void tag_cmd(void){
     }
     zTag = g.argv[3];
     if( fRaw ){
-      blob_append_sql(&sql,
-        "SELECT blob.uuid FROM tagxref, blob"
-        " WHERE tagid=(SELECT tagid FROM tag WHERE tagname=%Q)"
-        "   AND tagxref.tagtype>0"
-        "   AND blob.rid=tagxref.rid",
-        zTag
-      );
+      blob_append_sql(&sql, "SELECT blob.uuid FROM blob WHERE");
+      tag_find_append_filter(&sql, "blob.rid", zTag, 1);
       if( nFindLimit>0 ){
         blob_append_sql(&sql, " LIMIT %d", nFindLimit);
       }
@@ -652,17 +689,11 @@ void tag_cmd(void){
     }else{
       blob_append_sql(&sql,
         "%s"
-        "  AND event.type GLOB '%q'"
-        "  AND blob.rid IN ("
-                  " SELECT rid FROM tagxref"
-                  "  WHERE tagtype>0 AND tagid IN ("
-                  "    SELECT tagid FROM tag WHERE tagname IN "
-                  "    ('%q','sym-%q','wiki-%q','tkt-%q','event-%q')"
-                  "  )"
-                  ")"
-        " ORDER BY event.mtime DESC /*sort*/",
-        timeline_query_for_tty(), zType, zTag, zTag, zTag, zTag, zTag
+        "  AND event.type GLOB '%q' AND",
+        timeline_query_for_tty(), zType
       );
+      tag_find_append_filter(&sql, "blob.rid", zTag, 0);
+      blob_append_sql(&sql, " ORDER BY event.mtime DESC /*sort*/");
       db_prepare(&q, "%s", blob_sql_text(&sql));
       blob_reset(&sql);
       print_timeline(&q, nFindLimit, 79, 0, 0);

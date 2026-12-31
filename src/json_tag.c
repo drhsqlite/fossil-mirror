@@ -235,15 +235,7 @@ static void json_tag_find(Json *pPay){
   json_add_str(pPay, "type", zType2);
   json_add_int(pPay, "limit", limit);
 
-  if( fRaw ){
-    tagid = db_int(0, "SELECT tagid FROM tag WHERE tagname=%Q", zName);
-  }else{
-    tagid = db_int(0,
-      "SELECT tagid FROM tag WHERE tagname IN ("
-      "  %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q"
-      ") LIMIT 1",
-      zName, zName, zName, zName, zName);
-  }
+  tagid = tag_find_tagid(zName, fRaw);
   if( tagid<=0 ){
     json_add_null(pPay, "artifacts");
     json_close(pPay);
@@ -252,12 +244,8 @@ static void json_tag_find(Json *pPay){
   }
 
   if( fRaw ){
-    blob_append_sql(&sql,
-               "SELECT blob.uuid AS uuid FROM tagxref, blob"
-               " WHERE tagid=(SELECT tagid FROM tag WHERE tagname=%Q)"
-               "   AND tagxref.tagtype>0"
-               "   AND blob.rid=tagxref.rid",
-               zName);
+    blob_append_sql(&sql, "SELECT blob.uuid AS uuid FROM blob WHERE");
+    tag_find_append_filter(&sql, "blob.rid", zName, 1);
     if( limit>0 ) blob_append_sql(&sql, " LIMIT %d", limit);
     if( !json_add_sql(pPay, "artifacts",
           "SELECT CASE WHEN count(*)=0 THEN NULL"
@@ -284,16 +272,10 @@ static void json_tag_find(Json *pPay){
       " FROM event, blob"
       " WHERE blob.rid=event.objid"
       "  AND event.type GLOB '%q'"
-      "  AND blob.rid IN ("
-      "    SELECT rid FROM tagxref"
-      "      WHERE tagtype>0 AND tagid IN ("
-      "        SELECT tagid FROM tag WHERE tagname IN ("
-      "          %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q"
-      "        )"
-      "      )"
-      "  )"
-      " ORDER BY event.mtime DESC",
-      zType, zName, zName, zName, zName, zName);
+      "  AND",
+      zType);
+    tag_find_append_filter(&sql, "blob.rid", zName, 0);
+    blob_append_sql(&sql, " ORDER BY event.mtime DESC");
     if( limit>0 ) blob_append_sql(&sql, " LIMIT %d", limit);
     if( !json_add_sql(pPay, "artifacts",
           "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array("
