@@ -1,5 +1,5 @@
-C Missing\s--json-input\sis\sa\sfail-fast\sFOSSIL-1110\sJSON\serror,\sand\sthe\sresult-code\slist\sin\sconventions.md\smatches\sthe\sbinary.
-D 2026-12-31T11:24:19.320
+C Document\sjson-args,\sjson-user,\sjson-caps,\sjson-csrf,\sand\sjson-values\sin\sthe\stest\scoverage\stable.
+D 2026-12-31T11:24:23.504
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -612,7 +612,7 @@ F src/xsystem.c 1b1248dcb8013efdf41054922e540d6f2a3c8f52ac16aacd2a4f50b7e26b40ff
 F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
 F test/Greek-Lipsum-1.txt 55659c6e062994f462feae602db99df94d5a4d83
 F test/Greek-Lipsum-2.txt e3b3df6e8dd627b516e18105656345352a471b0c
-F test/README.md 43f22ae270500b052e2f7ff6424c6928cd4ccd58d7dd4ea1d180c56bf8f5bfe2
+F test/README.md e0d72d376c07cbe3dafa8ec8d9bdffd538582214a5856eef4722e303ec777e2e
 F test/addremove.test b9b6189d9a91a00dfc0f29c601954e9a9b093761dcf078d53a8465e75c3a2681
 F test/altjson.tcl 40d10c98a2bf8cc03f8517d23c34d205278eaf0a02022a338167eff51ae170c2
 F test/altjson.test 9312db97080b19a354c0bcca0ba936cd8a03bdc0efde1ab90583fb6b4389528b
@@ -1054,8 +1054,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P ee1fd89ea6b7a865c3595faae6f26b827d443ae978733b58f503c9d4b5ef4e41
-R 73911724c566e446bfc8bd210f2c4ab3
+P fe156046fa997e766400d4f1cf4667feea4da8fb76aa3639740c34a3b349ca7c
+R bc7d2890bb1ecd02208fe4cb938b541e
 U wyoung
-Z 3dae34b7f537327e65b29c60ecf197fd
+Z 23c573c702c5900a46c86111bef6039f
 # Remove this line to create a well-formed Fossil manifest.
