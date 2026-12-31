@@ -1071,6 +1071,7 @@ char *json_member_raw(const char *zJson, const char *zKey){
 **
 ** Usage: %fossil test-json write|raw FILE ?OPTIONS?
 **    or: %fossil test-json read FILE KEY
+**    or: %fossil test-json row FILE
 **
 ** Test the functions that write and read JSON.  FILE can be "-" for standard
 ** input.
@@ -1084,6 +1085,9 @@ char *json_member_raw(const char *zJson, const char *zKey){
 **    read      Check that FILE is valid JSON, and write the type and the
 **              value of its member KEY, also as JSON.  Also write the
 **              members after changes to "remove", "replace" and "added".
+**
+**    row       Run the SQL in FILE on the repository and write the first
+**              row as a JSON object, the way json_add_row() does.
 **
 ** Options:
 **    --indent TEXT        Indent each level of the output by TEXT
@@ -1099,7 +1103,7 @@ void test_json_cmd(void){
   Blob in;
   Json j;
   verify_all_options();
-  if( g.argc<4 ) usage("write|raw|read FILE ...");
+  if( g.argc<4 ) usage("write|raw|read|row FILE ...");
   zOp = g.argv[2];
   blob_read_from_file(&in, g.argv[3], ExtFILE);
   if( bLines ) json_init_lines(&j); else json_init(&j);
@@ -1168,8 +1172,19 @@ void test_json_cmd(void){
     json_close(&j);
     json_free_members(pList);
     fossil_free(zRaw);
+  }else if( fossil_strcmp(zOp, "row")==0 ){
+    Stmt q = empty_Stmt;
+    db_find_and_open_repository(0, 0);
+    db_prepare(&q, "%s", blob_str(&in) /*safe-for-%s*/);
+    if( db_step(&q)==SQLITE_ROW ){
+      json_add_row(&j, 0, &q);
+    }else{
+      json_open_object(&j, 0);
+      json_close(&j);
+    }
+    db_finalize(&q);
   }else{
-    usage("write|raw|read FILE ...");
+    usage("write|raw|read|row FILE ...");
   }
   json_print(&j, zIndent);
   blob_reset(&in);

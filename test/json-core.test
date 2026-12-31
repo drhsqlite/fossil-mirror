@@ -274,4 +274,78 @@ foreach f [lsort [glob [file join jsontestsuite *]]] {
   }
 }
 
+###############################################################################
+# Row conversion used by user get and report get: duplicate names keep the
+# last column, a REAL column is a JSON number, and NULL is null.
+
+write_file json-core-row.sql \
+    {SELECT 1 AS a, 2 AS b, 3 AS a, 1.5 AS r, NULL AS n}
+fossil_raw test-json row json-core-row.sql
+test_eq json-core-row-dup-float \
+    [json::values [json_decode $RESULT]] \
+    {a 3 b 2 r 1.5 n null}
+
+fossil_raw json user get $::env(USER)
+set coreUser [json::values [json_decode $RESULT]]
+test json-core-user-float {
+  [dict exists $coreUser payload timestamp]
+  && [string is double -strict [dict get $coreUser payload timestamp]]
+}
+
+fossil sql {
+  INSERT INTO reportfmt(rn,owner,title,mtime,cols,sqlcode) VALUES
+    (60,'core','Dup',strftime('%s','now'),'',
+     'SELECT 1 AS a, 2 AS b, 3 AS a, 1.5 AS r, NULL AS n');
+}
+fossil_raw json report run 60 --format o
+set coreReport [json::values [json_decode $RESULT]]
+test_eq json-core-report-dup-float \
+    [lindex [dict get $coreReport payload tickets] 0] \
+    {a 3 b 2 r 1.5 n null}
+
+# An empty wiki glob is [] because json_group_array of no rows is NULL
+# and the handler substitutes an empty array.
+fossil_raw json wiki list --glob nosuchpage
+test_eq json-core-wiki-empty-list \
+    [dict get [json::values [json_decode $RESULT]] payload] {}
+
+# forceLogout is json_member_bool(): true, a non-zero number, and a
+# non-empty string log out; false, 0, empty, and null do not.
+fossil user new CoreUser "Core user" corepw
+fossil user capabilities CoreUser s
+fossil settings robot-restrict off
+proc json_core_http {text} {
+  return [fossil_http .rep.fossil $text --ipaddr 9.9.9.9]
+}
+proc json_core_login {} {
+  set reply [json_core_http [request_post /json/login \
+      {{"payload":{"name":"CoreUser","password":"corepw"}}} \
+      [list "Referer: http://x/"] application/json]]
+  set payload [dict get [json::values [json_decode [reply_body $reply]]] \
+                   payload]
+  set name [dict get $payload loginCookieName]
+  set token [string map {/ %2F} [dict get $payload authToken]]
+  return [list "Cookie: $name=$token"]
+}
+foreach {name json wantOut} {
+  true   true     1
+  one    1        1
+  yes    {"yes"}  1
+  array  {[]}     1
+  false  false    0
+  zero   0        0
+  empty  {""}     0
+  null   null     0
+} {
+  set hdr [json_core_login]
+  set body [subst {{"payload":{"name":"CoreUser","info":"x","forceLogout":$json}}}]
+  json_core_http [request_post /json/user/save $body \
+      [concat $hdr [list "Referer: http://x/"]] application/json]
+  set reply [json_core_http [request_get /json/whoami $hdr]]
+  set who [dict get [json::values [json_decode [reply_body $reply]]] \
+               payload name]
+  test_eq json-core-forceLogout-$name $who \
+      [expr {$wantOut ? "nobody" : "CoreUser"}]
+}
+
 test_cleanup
