@@ -1542,10 +1542,6 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      "timeline", and "forum", accept "-R REPOSITORY-FILE", so they can be
 **      used from outside of a checkout of that repository.
 **
-**   *  These have a --json option: changes, diff, forum list, forum show,
-**      info, status, timeline.  Dates in their output are UTC.  Use -v with
-**      "timeline" to list the changed files.
-**
 **   *  VERSION may be a hash prefix, a branch or tag name, a date, or
 **      one of several different forms, as described in "fossil help names".
 **      The most common main branch name is "trunk".
@@ -1583,10 +1579,36 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **   *  "fossil diff" exits with 0 whether or not there are differences.
 **      "fossil status -b" outputs one word: clean, dirty, or none.
 **
-** SQL queries can answer almost anything else.  Always use --readonly.  Add
-** --json for JSON output.  For example:
+**   *  The following fossil sub-commands have a --json option: changes,
+**      diff, forum list, forum show, info, status, timeline.  Dates in
+**      their output are UTC.  Use -v with "timeline" to list changed files.
 **
-**      fossil sql --readonly "SELECT ..."
+**   *  Commands without a --json option may yet give JSON formatted answers
+**      via the local JSON API, "fossil json COMMAND", where COMMAND is one
+**      of: artifact, branch/list, dir, finfo, tag/list, wiki/get, wiki/list.
+**
+**   *  The same JSON API *may* be available on a remote server via
+**      http[s]://REPO-URL/json/COMMAND calls.  The following are the only
+**      APIs that give answers a local repository or checkout cannot:
+**
+**      *  "/json/version" reports the server's Fossil version
+**      *  "/json/whoami" reports this login's capabilities there
+**
+**      The only good reason to attempt other calls is when there is no
+**      local repository or checkout to query, but you happen to know the
+**      remote's URL and valid login credentials for same.
+**
+**      Login via "/json/login" using the user of "fossil remote", with the
+**      password saved for "fossil sync".  Do not print the password or the
+**      authToken.  Send the token with later requests.  Follow the CSRF
+**      restrictions, with a same-origin POST.  Not all servers allow /json
+**      access, even with valid login credentials, and besides, the user's
+**      capabilities on the remote host may be restricted.
+**
+** Local SQL queries can answer almost anything else.  (Remote queries via
+** "/json/query" are refused for non-Setup users.)  Good practice:
+**
+**      fossil sql --readonly --json "SELECT ..."
 **
 **   *  Check-ins whose comment mentions a word:
 **
@@ -1617,13 +1639,17 @@ static void command_list(int cmdMask, int verboseFlag, int useHtml){
 **      "subscriber", "accesslog", or "chat" tables, which may contain PII,
 **      passwords, or other sensitive information.
 **
+**   *  Do not print remote passwords, saved sync passwords, or JSON
+**      auth tokens.
+**
 **   *  Do not use these unless specifically asked to: purge, scrub, rebuild,
 **      deconstruct, reconstruct, "configuration reset", "clean --verily",
 **      and "sql" without --readonly.
 **
 **   *  "fossil ui" and "fossil server" run until they are stopped.
 **
-** See also: [[options]], [[sql]], [[forum]], [[status]], [[timeline]]
+** See also: [[options]], [[sql]], [[forum]], [[status]], [[timeline]],
+** [[/json]], [[remote]]
 */
 
 /*
