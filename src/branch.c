@@ -72,6 +72,165 @@ char *branch_of_rid(int rid){
   return zBr;
 }
 
+#if INTERFACE
+/*
+** Result codes from branch_prepare_checkin().  Callers map these to
+** CLI fatals or JSON errors.  Existence checks stay with the caller:
+** CLI refuses an open branch; JSON refuses any live sym-NAME tag.
+*/
+#define BRANCH_CREATE_OK             0
+#define BRANCH_CREATE_EMPTY_NAME     1
+#define BRANCH_CREATE_AMBIGUOUS      2
+#define BRANCH_CREATE_UNRESOLVED     3
+#define BRANCH_CREATE_BAD_MANIFEST   4
+#define BRANCH_CREATE_STORE_FAILED   5
+#endif
+
+/*
+** Build an unsigned check-in manifest for a new branch named zName
+** based on zBasis.  On success the caller owns *pBranch, the
+** transaction is open, *pRootid is the basis RID, and *pIsPrivate is
+** set if the basis is private.  On error nothing is stored and no
+** transaction is left open.
+**
+** zComment, zDate, and zUser may be NULL.  A NULL comment becomes
+** "Create new branch named \"NAME\"".  A NULL date is "now".  A NULL
+** user is login_name().
+*/
+int branch_prepare_checkin(
+  const char *zName,
+  const char *zBasis,
+  const char *zColor,
+  const char *zComment,
+  const char *zDate,
+  const char *zUser,
+  int *pIsPrivate,
+  int *pRootid,
+  Blob *pBranch,
+  const char **pzErr
+){
+  int rootid;
+  int i;
+  char *zUuid;
+  char *zAutoComment = 0;
+  char *zAutoDate = 0;
+  Stmt q;
+  Manifest *pParent;
+  Blob mcksum;
+
+  if( zName==0 || zName[0]==0 ){
+    if( pzErr ) *pzErr = "branch name cannot be empty";
+    return BRANCH_CREATE_EMPTY_NAME;
+  }
+  rootid = symbolic_name_to_rid(zBasis, "ci");
+  if( rootid<0 ){
+    if( pzErr ) *pzErr = "ambiguous branch basis";
+    return BRANCH_CREATE_AMBIGUOUS;
+  }
+  if( rootid==0 ){
+    if( pzErr ) *pzErr = "unable to locate check-in off of which to branch";
+    return BRANCH_CREATE_UNRESOLVED;
+  }
+  pParent = manifest_get(rootid, CFTYPE_MANIFEST, 0);
+  if( pParent==0 ){
+    if( pzErr ) *pzErr = "basis is not a valid check-in";
+    return BRANCH_CREATE_BAD_MANIFEST;
+  }
+
+  db_begin_transaction();
+  blob_zero(pBranch);
+  if( pParent->zBaseline ){
+    blob_appendf(pBranch, "B %s\n", pParent->zBaseline);
+  }
+  if( zComment==0 ){
+    zAutoComment = mprintf("Create new branch named \"%h\"", zName);
+    zComment = zAutoComment;
+  }
+  blob_appendf(pBranch, "C %F\n", zComment);
+  fossil_free(zAutoComment);
+  zAutoDate = date_in_standard_format(zDate ? zDate : "now");
+  blob_appendf(pBranch, "D %s\n", zAutoDate);
+  fossil_free(zAutoDate);
+
+  for(i=0; i<pParent->nFile; ++i){
+    blob_appendf(pBranch, "F %F", pParent->aFile[i].zName);
+    if( pParent->aFile[i].zUuid ){
+      blob_appendf(pBranch, " %s", pParent->aFile[i].zUuid);
+      if( pParent->aFile[i].zPerm && pParent->aFile[i].zPerm[0] ){
+        blob_appendf(pBranch, " %s", pParent->aFile[i].zPerm);
+      }
+    }
+    blob_append(pBranch, "\n", 1);
+  }
+  zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rootid);
+  blob_appendf(pBranch, "P %s\n", zUuid);
+  free(zUuid);
+  if( pParent->zRepoCksum ){
+    blob_appendf(pBranch, "R %s\n", pParent->zRepoCksum);
+  }
+  manifest_destroy(pParent);
+
+  if( content_is_private(rootid) ) *pIsPrivate = 1;
+  if( zColor!=0 ){
+    blob_appendf(pBranch, "T *bgcolor * %F\n", zColor);
+  }
+  blob_appendf(pBranch, "T *branch * %F\n", zName);
+  blob_appendf(pBranch, "T *sym-%F *\n", zName);
+
+  db_prepare(&q,
+      "SELECT tagname FROM tagxref, tag"
+      " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
+      "   AND tagtype>0 AND tagname GLOB 'sym-*'"
+      " ORDER BY tagname",
+      rootid);
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zTag = db_column_text(&q, 0);
+    blob_appendf(pBranch, "T -%F *\n", zTag);
+  }
+  db_finalize(&q);
+
+  blob_appendf(pBranch, "U %F\n", zUser ? zUser : login_name());
+  md5sum_blob(pBranch, &mcksum);
+  blob_appendf(pBranch, "Z %b\n", &mcksum);
+  if( pRootid ) *pRootid = rootid;
+  return BRANCH_CREATE_OK;
+}
+
+/*
+** Store a branch check-in built by branch_prepare_checkin().  The
+** caller may have signed *pBranch.  On success the transaction is
+** committed and *pRid is the new check-in.  On error the transaction
+** is rolled back.
+*/
+int branch_store_checkin(
+  Blob *pBranch,
+  int rootid,
+  int isPrivate,
+  int *pRid,
+  const char **pzErr
+){
+  int brid;
+
+  brid = content_put_ex(pBranch, 0, 0, 0, isPrivate);
+  if( brid==0 ){
+    db_end_transaction(1);
+    if( pzErr ) *pzErr = g.zErrMsg ? g.zErrMsg : "trouble committing manifest";
+    blob_reset(pBranch);
+    return BRANCH_CREATE_STORE_FAILED;
+  }
+  db_add_unsent(brid);
+  if( manifest_crosslink(brid, pBranch, MC_PERMIT_HOOKS)==0 ){
+    db_end_transaction(1);
+    if( pzErr ) *pzErr = g.zErrMsg ? g.zErrMsg : "unable to crosslink branch";
+    return BRANCH_CREATE_STORE_FAILED;
+  }
+  assert( blob_is_reset(pBranch) );
+  content_deltify(rootid, &brid, 1, 0);
+  if( pRid ) *pRid = brid;
+  db_end_transaction(0);
+  return BRANCH_CREATE_OK;
+}
+
 /*
 **  fossil branch new    NAME  BASIS ?OPTIONS?
 **  argv0  argv1  argv2  argv3 argv4
@@ -80,18 +239,14 @@ void branch_new(void){
   int rootid;            /* RID of the root check-in - what we branch off of */
   int brid;              /* RID of the branch check-in */
   int noSign;            /* True if the branch is unsigned */
-  int i;                 /* Loop counter */
+  int rc;                /* Result of the shared create helpers */
   char *zUuid;           /* Artifact ID of origin */
-  Stmt q;                /* Generic query */
   const char *zBranch;   /* Name of the new branch */
-  char *zDate;           /* Date that branch was created */
-  char *zComment;        /* Check-in comment for the new branch */
   const char *zColor;    /* Color of the new branch */
   Blob branch;           /* manifest for the new branch */
-  Manifest *pParent;     /* Parsed parent manifest */
-  Blob mcksum;           /* Self-checksum on the manifest */
   const char *zDateOvrd; /* Override date string */
   const char *zUserOvrd; /* Override user name */
+  const char *zErr = 0;  /* Error text from the shared helpers */
   int isPrivate = 0;     /* True if the branch should be private */
 
   noSign = find_option("nosign","",0)!=0;
@@ -118,73 +273,20 @@ void branch_new(void){
   }
 
   user_select();
-  db_begin_transaction();
-  rootid = name_to_typed_rid(g.argv[4], "ci");
-  if( rootid==0 ){
-    fossil_fatal("unable to locate check-in off of which to branch");
-  }
-
-  pParent = manifest_get(rootid, CFTYPE_MANIFEST, 0);
-  if( pParent==0 ){
+  rc = branch_prepare_checkin(zBranch, g.argv[4], zColor, 0, zDateOvrd,
+                              zUserOvrd, &isPrivate, &rootid, &branch, &zErr);
+  if( rc==BRANCH_CREATE_AMBIGUOUS ){
+    fossil_fatal("ambiguous name: %s", g.argv[4]);
+  }else if( rc==BRANCH_CREATE_UNRESOLVED ){
+    fossil_fatal("cannot resolve name: %s", g.argv[4]);
+  }else if( rc==BRANCH_CREATE_BAD_MANIFEST ){
     fossil_fatal("%s is not a valid check-in", g.argv[4]);
+  }else if( rc ){
+    fossil_fatal("%s", zErr ? zErr : "unable to create branch");
   }
-
-  /* Create a manifest for the new branch */
-  blob_zero(&branch);
-  if( pParent->zBaseline ){
-    blob_appendf(&branch, "B %s\n", pParent->zBaseline);
-  }
-  zComment = mprintf("Create new branch named \"%h\"", zBranch);
-  blob_appendf(&branch, "C %F\n", zComment);
-  zDate = date_in_standard_format(zDateOvrd ? zDateOvrd : "now");
-  blob_appendf(&branch, "D %s\n", zDate);
-
-  /* Copy all of the content from the parent into the branch */
-  for(i=0; i<pParent->nFile; ++i){
-    blob_appendf(&branch, "F %F", pParent->aFile[i].zName);
-    if( pParent->aFile[i].zUuid ){
-      blob_appendf(&branch, " %s", pParent->aFile[i].zUuid);
-      if( pParent->aFile[i].zPerm && pParent->aFile[i].zPerm[0] ){
-        blob_appendf(&branch, " %s", pParent->aFile[i].zPerm);
-      }
-    }
-    blob_append(&branch, "\n", 1);
-  }
-  zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rootid);
-  blob_appendf(&branch, "P %s\n", zUuid);
-  if( pParent->zRepoCksum ){
-    blob_appendf(&branch, "R %s\n", pParent->zRepoCksum);
-  }
-  manifest_destroy(pParent);
-
-  /* Add the symbolic branch name and the "branch" tag to identify
-  ** this as a new branch */
-  if( content_is_private(rootid) ) isPrivate = 1;
-  if( zColor!=0 ){
-    blob_appendf(&branch, "T *bgcolor * %F\n", zColor);
-  }
-  blob_appendf(&branch, "T *branch * %F\n", zBranch);
-  blob_appendf(&branch, "T *sym-%F *\n", zBranch);
   if( isPrivate ){
     noSign = 1;
   }
-
-  /* Cancel all other symbolic tags */
-  db_prepare(&q,
-      "SELECT tagname FROM tagxref, tag"
-      " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
-      "   AND tagtype>0 AND tagname GLOB 'sym-*'"
-      " ORDER BY tagname",
-      rootid);
-  while( db_step(&q)==SQLITE_ROW ){
-    const char *zTag = db_column_text(&q, 0);
-    blob_appendf(&branch, "T -%F *\n", zTag);
-  }
-  db_finalize(&q);
-
-  blob_appendf(&branch, "U %F\n", zUserOvrd ? zUserOvrd : login_name());
-  md5sum_blob(&branch, &mcksum);
-  blob_appendf(&branch, "Z %b\n", &mcksum);
   if( !noSign && clearsign(&branch, &branch) ){
     Blob ans;
     char cReply;
@@ -192,20 +294,15 @@ void branch_new(void){
     cReply = blob_str(&ans)[0];
     if( cReply!='y' && cReply!='Y'){
       db_end_transaction(1);
+      blob_reset(&branch);
       fossil_exit(1);
     }
   }
 
-  brid = content_put_ex(&branch, 0, 0, 0, isPrivate);
-  if( brid==0 ){
-    fossil_fatal("trouble committing manifest: %s", g.zErrMsg);
+  rc = branch_store_checkin(&branch, rootid, isPrivate, &brid, &zErr);
+  if( rc ){
+    fossil_fatal("%s", zErr ? zErr : "trouble committing manifest");
   }
-  db_add_unsent(brid);
-  if( manifest_crosslink(brid, &branch, MC_PERMIT_HOOKS)==0 ){
-    fossil_fatal("%s", g.zErrMsg);
-  }
-  assert( blob_is_reset(&branch) );
-  content_deltify(rootid, &brid, 1, 0);
   zUuid = rid_to_uuid(brid);
   fossil_print("New branch: %s\n", zUuid);
   if( g.argc==3 ){
@@ -218,10 +315,6 @@ void branch_new(void){
       g.argv[0], zBranch
     );
   }
-
-
-  /* Commit */
-  db_end_transaction(0);
 
   /* Do an autosync push, if requested */
   if( !isPrivate ) autosync_loop(SYNC_PUSH, 0, "branch");

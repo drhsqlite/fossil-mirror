@@ -236,6 +236,10 @@ json_args_input branch-create-empty FOSSIL-3001 \
     {{"command":"branch/create","payload":{"name":""}}}
 json_args_http_error branch-create-http-missing /json/branch/create \
     {{"payload":{}}} FOSSIL-3002
+json_args_cli branch-create-bad-basis FOSSIL-3004 \
+    branch create made --basis nosuch
+json_args_http_error branch-create-http-bad-basis /json/branch/create \
+    {{"payload":{"name":"made","basis":"nosuch"}}} FOSSIL-3004
 
 json_args_cli report-get-missing FOSSIL-3002 report get
 json_args_cli report-run-missing FOSSIL-3002 report run

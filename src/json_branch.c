@@ -149,11 +149,10 @@ typedef struct BranchCreateOptions{
 } BranchCreateOptions;
 
 /*
-** Tries to create a new branch based on the options set in zOpt. If
-** an error is encountered, zOpt->rcErrMsg _might_ be set to a
-** descriptive string and one of the FossilJsonCodes values will be
-** returned. Or fossil_fatal() (or similar) might be called, exiting
-** the app.
+** Tries to create a new branch based on the options set in zOpt.
+** Existence of a live sym-NAME tag is refused here; CLI branch new
+** refuses only an open branch.  The check-in itself is built and
+** stored by branch_prepare_checkin() / branch_store_checkin().
 **
 ** On success 0 is returned and if zNewRid is not NULL then the rid of
 ** the new branch is assigned to it.
@@ -164,27 +163,16 @@ typedef struct BranchCreateOptions{
 */
 static int json_branch_new(BranchCreateOptions * zOpt,
                            int *zNewRid){
-  /* Mostly copied from branch.c:branch_new(), but refactored a small
-     bit to not produce output or interact with the user. The
-     down-side to that is that we dropped the gpg-signing. It was
-     either that or abort the creation if we couldn't sign. We can't
-     sign over HTTP mode, anyway.
-  */
   char const * zBranch = zOpt->zName;
   char const * zBasis = zOpt->zBasis;
   char const * zColor = zOpt->zColor;
-  int rootid;            /* RID of the root check-in - what we branch off of */
-  int brid;              /* RID of the branch check-in */
-  int i;                 /* Loop counter */
-  char *zUuid;           /* Artifact ID of origin */
-  Stmt q;                /* Generic query */
-  char *zDate;           /* Date that branch was created */
-  char *zComment;        /* Check-in comment for the new branch */
-  Blob branch;           /* manifest for the new branch */
-  Manifest *pParent;     /* Parsed parent manifest */
-  Blob mcksum;           /* Self-checksum on the manifest */
+  int rootid = 0;
+  int brid = 0;
+  int rc;
+  char *zComment;
+  Blob branch = empty_blob;
+  const char *zErr = 0;
 
-  /* fossil branch new name */
   if( zBranch==0 || zBranch[0]==0 ){
     zOpt->rcErrMsg = "Branch name may not be null/empty.";
     return FSL_JSON_E_INVALID_ARGS;
@@ -198,94 +186,34 @@ static int json_branch_new(BranchCreateOptions * zOpt,
     return FSL_JSON_E_RESOURCE_ALREADY_EXISTS;
   }
 
-  db_begin_transaction();
-  rootid = name_to_typed_rid(zBasis, "ci");
-  if( rootid==0 ){
-    zOpt->rcErrMsg = "Basis branch not found.";
-    return FSL_JSON_E_RESOURCE_NOT_FOUND;
-  }
-
-  pParent = manifest_get(rootid, CFTYPE_MANIFEST, 0);
-  if( pParent==0 ){
-    zOpt->rcErrMsg = "Could not read parent manifest.";
-    return FSL_JSON_E_UNKNOWN;
-  }
-
-  /* Create a manifest for the new branch */
-  blob_zero(&branch);
-  if( pParent->zBaseline ){
-    blob_appendf(&branch, "B %s\n", pParent->zBaseline);
-  }
   zComment = mprintf("Create new branch named \"%s\" "
                      "from \"%s\".", zBranch, zBasis);
-  blob_appendf(&branch, "C %F\n", zComment);
-  free(zComment);
-  zDate = date_in_standard_format("now");
-  blob_appendf(&branch, "D %s\n", zDate);
-  free(zDate);
+  rc = branch_prepare_checkin(zBranch, zBasis, zColor, zComment, 0,
+                              g.zLogin, &zOpt->isPrivate, &rootid,
+                              &branch, &zErr);
+  fossil_free(zComment);
+  if( rc==BRANCH_CREATE_AMBIGUOUS ){
+    zOpt->rcErrMsg = "Basis check-in is ambiguous.";
+    return FSL_JSON_E_AMBIGUOUS_UUID;
+  }else if( rc==BRANCH_CREATE_UNRESOLVED ){
+    zOpt->rcErrMsg = "Basis check-in not found.";
+    return FSL_JSON_E_UNRESOLVED_UUID;
+  }else if( rc==BRANCH_CREATE_BAD_MANIFEST ){
+    zOpt->rcErrMsg = "Could not read parent manifest.";
+    return FSL_JSON_E_MANIFEST_READ_FAILED;
+  }else if( rc ){
+    zOpt->rcErrMsg = zErr ? zErr : "Could not create branch.";
+    return FSL_JSON_E_INVALID_ARGS;
+  }
 
-  /* Copy all of the content from the parent into the branch */
-  for(i=0; i<pParent->nFile; ++i){
-    blob_appendf(&branch, "F %F", pParent->aFile[i].zName);
-    if( pParent->aFile[i].zUuid ){
-      blob_appendf(&branch, " %s", pParent->aFile[i].zUuid);
-      if( pParent->aFile[i].zPerm && pParent->aFile[i].zPerm[0] ){
-        blob_appendf(&branch, " %s", pParent->aFile[i].zPerm);
-      }
-    }
-    blob_append(&branch, "\n", 1);
+  rc = branch_store_checkin(&branch, rootid, zOpt->isPrivate, &brid, &zErr);
+  if( rc ){
+    zOpt->rcErrMsg = zErr ? zErr : "Could not store branch check-in.";
+    return FSL_JSON_E_UNKNOWN;
   }
-  zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rootid);
-  blob_appendf(&branch, "P %s\n", zUuid);
-  free(zUuid);
-  if( pParent->zRepoCksum ){
-    blob_appendf(&branch, "R %s\n", pParent->zRepoCksum);
-  }
-  manifest_destroy(pParent);
-
-  /* Add the symbolic branch name and the "branch" tag to identify
-  ** this as a new branch */
-  if( content_is_private(rootid) ) zOpt->isPrivate = 1;
-  if( zColor!=0 ){
-    blob_appendf(&branch, "T *bgcolor * %F\n", zColor);
-  }
-  blob_appendf(&branch, "T *branch * %F\n", zBranch);
-  blob_appendf(&branch, "T *sym-%F *\n", zBranch);
-
-  /* Cancel all other symbolic tags */
-  db_prepare(&q,
-      "SELECT tagname FROM tagxref, tag"
-      " WHERE tagxref.rid=%d AND tagxref.tagid=tag.tagid"
-      "   AND tagtype>0 AND tagname GLOB 'sym-*'"
-      " ORDER BY tagname",
-      rootid);
-  while( db_step(&q)==SQLITE_ROW ){
-    const char *zTag = db_column_text(&q, 0);
-    blob_appendf(&branch, "T -%F *\n", zTag);
-  }
-  db_finalize(&q);
-
-  blob_appendf(&branch, "U %F\n", g.zLogin);
-  md5sum_blob(&branch, &mcksum);
-  blob_appendf(&branch, "Z %b\n", &mcksum);
-
-  brid = content_put_ex(&branch, 0, 0, 0, zOpt->isPrivate);
-  if( brid==0 ){
-    fossil_panic("Problem committing manifest: %s", g.zErrMsg);
-  }
-  db_add_unsent(brid);
-  if( manifest_crosslink(brid, &branch, MC_PERMIT_HOOKS)==0 ){
-    fossil_panic("%s", g.zErrMsg);
-  }
-  assert( blob_is_reset(&branch) );
-  content_deltify(rootid, &brid, 1, 0);
   if( zNewRid ){
     *zNewRid = brid;
   }
-
-  /* Commit */
-  db_end_transaction(0);
-
   return 0;
 }
 
