@@ -173,5 +173,142 @@ foreach {value want} {
 }
 
 ###############################################################################
+# Date, tag, and type filters change which rows come back.
+
+test_eq json-values-finfo-after-none \
+    [dict get [json_payload finfo a.txt --after 2100-01-01] checkins] {}
+test json-values-finfo-after-all {
+  [llength [dict get [json_payload finfo a.txt --after 1970-01-01] checkins]]
+      == [llength [dict get [json_payload finfo a.txt] checkins]]
+}
+test_eq json-values-finfo-before-none \
+    [dict get [json_payload finfo a.txt --before 1970-01-01] checkins] {}
+
+test_eq json-values-timeline-before-none \
+    [dict get [json_payload timeline checkin --before 1970-01-01] timeline] {}
+test json-values-timeline-limit {
+  [llength [dict get [json_payload timeline checkin --limit 1] timeline]] == 1
+}
+set jsonTimelineAll [llength [dict get [json_payload timeline checkin] timeline]]
+test_eq json-values-timeline-empty-tag \
+    [llength [dict get [json_payload timeline checkin --tag ""] timeline]] \
+    $jsonTimelineAll
+test_eq json-values-timeline-empty-branch \
+    [llength [dict get [json_payload timeline checkin --branch ""] timeline]] \
+    $jsonTimelineAll
+
+write_file note.wiki "event body\n"
+fossil wiki create Note note.wiki --technote now
+fossil ticket add title "Values ticket" status Open
+write_file page.wiki "wiki body\n"
+fossil wiki create Page page.wiki
+write_file page.md "A *Markdown* page\n"
+fossil wiki create Mark page.md --mimetype markdown
+write_file page.txt "plain <text>\n"
+fossil wiki create Plain page.txt --mimetype text/plain
+fossil tag add vtmark tip
+set jsonWikiUuid [dict get [json_payload wiki get Page] uuid]
+set jsonEventUuid [fossil_sql \
+    {SELECT b.uuid FROM event e, blob b WHERE e.objid=b.rid AND e.type='e'}]
+set jsonTicketArt [fossil_sql \
+    {SELECT b.uuid FROM event e, blob b WHERE e.objid=b.rid AND e.type='t'}]
+fossil tag add vtevent $jsonEventUuid
+fossil tag add vtwiki $jsonWikiUuid
+fossil tag add vtkicket $jsonTicketArt
+
+test json-values-tag-find-all {
+  [llength [dict get [json_payload tag find vtmark --type ""] artifacts]] >= 1
+}
+test_eq json-values-tag-find-wiki \
+    [dict get [lindex [dict get [json_payload tag find vtwiki --type w] artifacts] 0] eventType] \
+    wiki
+test_eq json-values-tag-find-ticket \
+    [dict get [lindex [dict get [json_payload tag find vtkicket --type t] artifacts] 0] eventType] \
+    ticket
+test_eq json-values-tag-find-event \
+    [dict get [lindex [dict get [json_payload tag find vtevent --type e] artifacts] 0] eventType] \
+    event
+
+set jsonTagEmpty [json_payload tag add emptyval tip ""]
+test_eq json-values-tag-empty-value [dict get $jsonTagEmpty value] null
+set jsonTagProp [json_payload tag add propval tip x --propagate]
+test_eq json-values-tag-propagate [dict get $jsonTagProp propagate] true
+
+fossil_raw json branch list --all
+test_eq json-values-branch-all \
+    [dict get [json::values [json_decode $::RESULT]] payload range] all
+fossil_raw json branch list --closed
+test_eq json-values-branch-closed \
+    [dict get [json::values [json_decode $::RESULT]] payload range] closed
+test_eq json-values-branch-empty-range \
+    [dict get [json_payload branch list --range ""] range] open
+
+###############################################################################
+# Directory names, wiki identity and MIME types, and report numbers.
+
+set jsonDirRoot [json_payload dir --name /]
+set jsonDirEmpty [json_payload dir --name ""]
+test_eq json-values-dir-slash [dict get $jsonDirRoot entries] \
+    [dict get $jsonDirEmpty entries]
+test json-values-dir-sub {
+  "x.txt" in [lmap e [dict get [json_payload dir --name sub] entries] {
+    dict get $e name
+  }]
+}
+test_eq json-values-dir-slash-sub \
+    [dict get [json_payload dir --name sub/] entries] \
+    [dict get [json_payload dir --name sub] entries]
+fossil_raw json dir --checkin nosuchcheckin
+test_eq json-values-dir-unresolved \
+    [dict get [json::values [json_decode $::RESULT]] resultCode] FOSSIL-3004
+test json-values-dir-unresolved-exit {$::CODE != 0}
+
+test_eq json-values-wiki-uuid \
+    [dict get [json_payload wiki get --uuid $jsonWikiUuid] name] Page
+set jsonWikiRaw [dict get [json_payload wiki get Mark] content]
+set jsonWikiEmptyFmt [dict get [json_payload wiki get Mark --format ""] content]
+test_eq json-values-wiki-format-empty $jsonWikiEmptyFmt $jsonWikiRaw
+set jsonWikiHtml [dict get [json_payload wiki get Mark --format html] content]
+test json-values-wiki-markdown-html {[string match "*<i>Markdown</i>*" $jsonWikiHtml]
+    || [string match "*<em>Markdown</em>*" $jsonWikiHtml]}
+set jsonPlainHtml [dict get [json_payload wiki get Plain --format html] content]
+test json-values-wiki-plain-html {[string match "*plain*" $jsonPlainHtml]
+    && [string match "*&lt;text&gt;*" $jsonPlainHtml]}
+
+write_file json-values-preview.json \
+    {{"command":"wiki/preview","payload":{"body":"plain <text>","mimetype":"text/plain"}}}
+fossil_raw json wiki preview --json-input json-values-preview.json
+test json-values-wiki-preview-plain \
+    {[string match "*textPlain*" [dict get [json::values [json_decode $::RESULT]] payload]]}
+
+test json-values-wiki-glob-invert {
+  "Page" in [json_payload wiki list --glob Mark --invert]
+  && "Mark" ni [json_payload wiki list --glob Mark --invert]
+}
+
+set jsonAnon [json_payload anonymousPassword]
+set jsonSeed [dict get $jsonAnon seed]
+set jsonAnonPw [dict get $jsonAnon password]
+write_file json-values-login.json \
+    [subst {{"command":"login","payload":{"name":"anonymous","password":"$jsonAnonPw","anonymousSeed":$jsonSeed}}}]
+fossil_raw json --json-input json-values-login.json
+test json-values-login-anon-int \
+    {![dict exists [json::values [json_decode $::RESULT]] resultCode]}
+write_file json-values-login.json \
+    {{"command":"login","payload":{"password":"x"}}}
+fossil_raw json --json-input json-values-login.json
+test_eq json-values-login-noname \
+    [dict get [json::values [json_decode $::RESULT]] resultCode] FOSSIL-2102
+
+write_file json-values-report.json {{"command":"report/get","payload":50}}
+fossil_raw json --json-input json-values-report.json
+test_eq json-values-report-payload-int \
+    [dict get [json::values [json_decode $::RESULT]] payload report] 50
+test_eq json-values-report-positional \
+    [dict get [json_payload report get 50] report] 50
+test_eq json-values-report-run-positional \
+    [dict get [json_payload report run 50] report] 50
+
+###############################################################################
 
 test_cleanup

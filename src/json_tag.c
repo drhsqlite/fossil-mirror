@@ -27,6 +27,7 @@ static void json_tag_add(Json *pPay);
 static void json_tag_cancel(Json *pPay);
 static void json_tag_find(Json *pPay);
 static void json_tag_list(Json *pPay);
+static const char *json_tag_prefix(const char *zCheckin, int fRaw);
 /*
 ** Mapping of /json/tag/XXX commands/paths to callbacks.
 */
@@ -45,6 +46,19 @@ static const JsonPageDef JsonPageDefs_Tag[] = {
 */
 void json_page_tag(Json *pPay){
   json_page_dispatch_helper(JsonPageDefs_Tag, pPay);
+}
+
+/*
+** CLI "tag add" and "tag cancel" prefix "sym-" only on check-ins.
+** Wiki, ticket, and event tags keep the name the client sent, unless
+** --raw stores every name as given.
+*/
+static const char *json_tag_prefix(const char *zCheckin, int fRaw){
+  int rid;
+  if( fRaw ) return "";
+  rid = symbolic_name_to_rid(zCheckin, "*");
+  if( rid>0 && whatis_rid_type(rid)==CFTYPE_MANIFEST ) return "sym-";
+  return "";
 }
 
 
@@ -67,7 +81,6 @@ static void json_tag_add(Json *pPay){
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
   fPropagate = json_find_option_bool("propagate",NULL,NULL,0);
   zName = json_find_option_cstr("name",NULL,NULL);
-  zPrefix = fRaw ? "" : "sym-";
   if(!zName || !*zName){
     if(!fossil_has_json()){
       zName = json_command_arg(3);
@@ -97,6 +110,7 @@ static void json_tag_add(Json *pPay){
     zValue = json_command_arg(5);
   }
 
+  zPrefix = json_tag_prefix(zCheckin, fRaw);
   db_begin_transaction();
   tag_add_artifact(zPrefix, zName, zCheckin, zValue,
                    1+fPropagate,NULL/*DateOvrd*/,NULL/*UserOvrd*/);
@@ -138,7 +152,6 @@ static void json_tag_cancel(Json *pPay){
   }
 
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
-  zPrefix = fRaw ? "" : "sym-";
   zName = json_find_option_cstr("name",NULL,NULL);
   if(!zName || !*zName){
     if(!fossil_has_json()){
@@ -165,6 +178,7 @@ static void json_tag_cancel(Json *pPay){
   /* FIXME?: verify that the tag is currently active. We have no real
      error case unless we do that.
   */
+  zPrefix = json_tag_prefix(zCheckin, fRaw);
   db_begin_transaction();
   tag_add_artifact(zPrefix, zName, zCheckin, NULL, 0, 0, 0);
   db_end_transaction(0);
@@ -215,16 +229,21 @@ static void json_tag_find(Json *pPay){
   limit = json_find_option_int("limit",NULL,"n",0);
   fRaw = json_find_option_bool("raw",NULL,NULL,0);
 
-  tagid = db_int(0, "SELECT tagid FROM tag WHERE tagname='%s' || %Q",
-                 fRaw ? "" : "sym-",
-                 zName);
-
   json_open_object(pPay, 0);
   json_add_str(pPay, "name", zName);
   json_add_bool(pPay, "raw", fRaw);
   json_add_str(pPay, "type", zType2);
   json_add_int(pPay, "limit", limit);
 
+  if( fRaw ){
+    tagid = db_int(0, "SELECT tagid FROM tag WHERE tagname=%Q", zName);
+  }else{
+    tagid = db_int(0,
+      "SELECT tagid FROM tag WHERE tagname IN ("
+      "  %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q"
+      ") LIMIT 1",
+      zName, zName, zName, zName, zName);
+  }
   if( tagid<=0 ){
     json_add_null(pPay, "artifacts");
     json_close(pPay);
@@ -267,10 +286,14 @@ static void json_tag_find(Json *pPay){
       "  AND event.type GLOB '%q'"
       "  AND blob.rid IN ("
       "    SELECT rid FROM tagxref"
-      "      WHERE tagtype>0 AND tagid=%d"
+      "      WHERE tagtype>0 AND tagid IN ("
+      "        SELECT tagid FROM tag WHERE tagname IN ("
+      "          %Q, 'sym-'||%Q, 'wiki-'||%Q, 'tkt-'||%Q, 'event-'||%Q"
+      "        )"
+      "      )"
       "  )"
       " ORDER BY event.mtime DESC",
-      zType, tagid);
+      zType, zName, zName, zName, zName, zName);
     if( limit>0 ) blob_append_sql(&sql, " LIMIT %d", limit);
     if( !json_add_sql(pPay, "artifacts",
           "SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_group_array("

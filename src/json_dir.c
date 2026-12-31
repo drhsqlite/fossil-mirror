@@ -54,20 +54,32 @@ void json_page_dir(Json *pPay){
   }
   zCI = json_find_option_cstr("checkin",NULL,"ci" );
 
-  /* If a specific check-in is requested, fetch and parse it.  If the
-  ** specific check-in does not exist, clear zCI.  zCI==0 will cause all
-  ** files from all check-ins to be displayed.
+  /* If a specific check-in is requested, fetch and parse it.  An
+  ** unresolved name is an API error; do not fatal the way the HTML
+  ** page's manifest_get_by_name() would.
   */
   if( zCI && *zCI ){
-    pM = manifest_get_by_name(zCI, &rid);
-    if( pM ){
-      zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rid);
-    }else{
+    rid = symbolic_name_to_rid(zCI, "ci");
+    if( rid<0 ){
+      json_set_err(FSL_JSON_E_AMBIGUOUS_UUID,
+                   "Check-in name [%s] is ambiguous.",
+                   zCI);
+      return;
+    }
+    if( rid==0 || !is_a_version(rid) ){
       json_set_err(FSL_JSON_E_UNRESOLVED_UUID,
                    "Check-in name [%s] is unresolved.",
                    zCI);
       return;
     }
+    pM = manifest_get(rid, CFTYPE_MANIFEST, 0);
+    if( pM==0 ){
+      json_set_err(FSL_JSON_E_MANIFEST_READ_FAILED,
+                   "Cannot parse manifest for check-in [%s].",
+                   zCI);
+      return;
+    }
+    zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", rid);
   }
 
   /* Jump through some hoops to find the directory name... */
