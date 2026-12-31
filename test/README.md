@@ -203,6 +203,30 @@ tclsh corpus.tcl pack DIR corpus/corpus.pack
 
 A build with ASan and UBSan reports memory errors and undefined behavior that a normal build does not detect. `tools/testbuild.sh asan DIR` makes such a build in `DIR`, and `make test` there runs the whole suite against it. `tools/testbuild.sh cov DIR` makes a build that records coverage, and `tools/testbuild.sh report DIR` then prints the branch coverage of each source file.
 
+### MC/DC Coverage
+
+When built on a system with Clang, under `./configure --with-coverage-mcdc`, the built binary computes [modified condition/decision coverage][MCDC] (MC/DC) data. It is meant to be used with `make test`, which first removes the prior run's presumed-stale data, then rebuilds it using the test coverage. It prints a brief summary of its results on the console after the test results summary, then opens a more detailed HTML report in your OS's default web browser.
+
+This is optional because it slows the built binary, and because it
+relies on a Clang-specific mechanism. The specific requirements are:
+
+* Clang 18 or later, for `-fcoverage-mcdc`
+* supporting libraries; should ship with that
+* `llvm-profdata` and `llvm-cov` from the same LLVM generation
+
+On macOS with Homebrew, recent Command Line Tools will suffice, but `brew install llvm` will give a version that does not gripe as much about “unsupported MC/DC boolean expression.” To use that:
+
+    CC="$(brew --prefix llvm)/bin/clang" ./configure --with-coverage-mcdc
+
+This can also be done on Linux. For instance, on recent Ubuntu or Debian systems, say:
+
+```sh
+sudo apt install clang llvm libclang-rt-dev
+CC=clang ./configure --with-coverage-mcdc
+```
+
+[MCDC]: https://en.wikipedia.org/wiki/Modified_condition/decision_coverage
+
 ## Writing new tests
 
 Each `NAME.test` file is a Tcl script sourced by `tester.tcl`. `test_setup` creates and opens a repository in a temporary directory. `fossil ARGS` runs the

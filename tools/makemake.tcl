@@ -426,7 +426,18 @@ test:	$(APPNAME)
 		echo "make test needs tclsh 8.6 or later." >&2; <<<NEXT_LINE>>>
 		echo "Install Tcl, then run configure again." >&2; <<<NEXT_LINE>>>
 		exit 1;; esac
-	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS)
+	@if test "$(HAVE_COVERAGE_MCDC)" = yes; then <<<NEXT_LINE>>>
+		rm -rf "$(COVERAGE_PROFDIR)" && mkdir -p "$(COVERAGE_PROFDIR)" || exit 1; <<<NEXT_LINE>>>
+	fi
+	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS); rc=$$?; <<<NEXT_LINE>>>
+	if test "$(HAVE_COVERAGE_MCDC)" = yes; then <<<NEXT_LINE>>>
+		$(LLVM_PROFDATA) merge -sparse "$(COVERAGE_PROFDIR)"/*.profraw -o "$(COVERAGE_PROFDIR)/merged.profdata" || exit 1; <<<NEXT_LINE>>>
+		$(LLVM_COV) report ./$(APPNAME) -instr-profile="$(COVERAGE_PROFDIR)/merged.profdata" --show-mcdc-summary -ignore-filename-regex='(extsrc|/tools)/' || exit 1; <<<NEXT_LINE>>>
+		$(LLVM_COV) show ./$(APPNAME) -instr-profile="$(COVERAGE_PROFDIR)/merged.profdata" -format=html -output-dir="$(COVERAGE_PROFDIR)/html" --show-branches=count --show-mcdc --show-mcdc-summary -ignore-filename-regex='(extsrc|/tools)/' || exit 1; <<<NEXT_LINE>>>
+		echo "HTML coverage report: $(COVERAGE_PROFDIR)/html/index.html"; <<<NEXT_LINE>>>
+		sh $(SRCDIR_tools)/open "$(COVERAGE_PROFDIR)/html/index.html" || true; <<<NEXT_LINE>>>
+	fi; <<<NEXT_LINE>>>
+	exit $$rc
 
 # Build fossil in $(OBJDIR)/test-full with the optional features that some
 # test files need, and run the test suite on it.
@@ -519,7 +530,7 @@ $(SRCDIR)/../manifest:
 	# noop
 
 clean:
-	-rm -rf $(OBJDIR)/* $(APPNAME)
+	-rm -rf $(OBJDIR)/* $(APPNAME) prof
 
 }
 
