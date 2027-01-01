@@ -37,29 +37,81 @@
 #include "narrow.h"
 
 /*
-** Return true if any entry of pList matches the file named zName, or matches
-** a directory that has this file in it.  The name of a directory can be with
+** The --include and --exclude lists have two types of entries: a GLOB, which
+** has any of the characters "*", "?" or "[", or else a path.
+*/
+static int narrow_entry_is_glob(const char *zEntry){
+  return strpbrk(zEntry, "*?[")!=0;
+}
+
+/*
+** Return true if a GLOB in pList matches the file named zName, or matches a
+** directory that has this file in it.  The name of a directory can be with
 ** or without a "/" at the end.
 **
 ** This is how the scan of a check-out uses the ignore-glob setting.  See
 ** vfile_scan().
 */
-static int narrow_match(Glob *pList, const char *zName){
+static int narrow_glob_is_match(Glob *pList, const char *zName){
   char *z;
-  int i;
-  int isMatch;
+  int i, n;
+  int isMatch = 0;
   if( pList==0 ) return 0;
-  isMatch = glob_match(pList, zName)!=0;
   z = fossil_strdup(zName);
-  for(i=(int)strlen(z)-1; i>0 && !isMatch; i--){
-    if( z[i]!='/' ) continue;
-    z[i+1] = 0;
-    isMatch = glob_match(pList, z)!=0;
-    z[i] = 0;
-    if( !isMatch ) isMatch = glob_match(pList, z)!=0;
+  for(n=(int)strlen(z); n>0 && !isMatch; n--){
+    if( zName[n]!=0 && zName[n]!='/' && zName[n-1]!='/' ) continue;
+    z[n] = 0;
+    for(i=0; i<pList->nPattern && !isMatch; i++){
+      isMatch = narrow_entry_is_glob(pList->azPattern[i])
+             && sqlite3_strglob(pList->azPattern[i], z)==0;
+    }
   }
   fossil_free(z);
   return isMatch;
+}
+
+/*
+** Return the length of the path z, without the "/" that it can end with.
+*/
+static int narrow_path_length(const char *z){
+  int n = (int)strlen(z);
+  return n>1 && z[n-1]=='/' ? n-1 : n;
+}
+
+/*
+** Return the length of the longest path in pList that is the file named
+** zName, or a directory that has this file in it.  The path "." is all files
+** and has length 0.  Return -1 if there is no such path.
+*/
+static int narrow_longest_path(Glob *pList, const char *zName){
+  int i;
+  int nLongest = -1;
+  for(i=0; pList && i<pList->nPattern; i++){
+    const char *z = pList->azPattern[i];
+    int n = narrow_path_length(z);
+    if( narrow_entry_is_glob(z) ) continue;
+    if( n==1 && z[0]=='.' ){
+      n = 0;
+    }else if( strncmp(z, zName, n)!=0 || (zName[n]!='/' && zName[n]!=z[n]) ){
+      continue;
+    }
+    if( n>nLongest ) nLongest = n;
+  }
+  return nLongest;
+}
+
+/*
+** Return true if zEntry is in pList.  A "/" at the end does not matter.
+*/
+static int narrow_list_has_entry(Glob *pList, const char *zEntry){
+  int i;
+  int n = narrow_path_length(zEntry);
+  if( pList==0 ) return 0;
+  for(i=0; i<pList->nPattern; i++){
+    const char *z = pList->azPattern[i];
+    if( narrow_path_length(z)==n && strncmp(z, zEntry, n)==0 ) return 1;
+  }
+  return 0;
 }
 
 /*
@@ -78,7 +130,9 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
     entry.nPattern = 1;
     entry.azPattern = &pList->azPattern[i];
     while( !seen && db_step(&q)==SQLITE_ROW ){
-      seen = narrow_match(&entry, db_column_text(&q, 0));
+      const char *zName = db_column_text(&q, 0);
+      seen = narrow_longest_path(&entry, zName)>=0
+          || narrow_glob_is_match(&entry, zName);
     }
     db_reset(&q);
     if( !seen ){
@@ -92,16 +146,23 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
 /*
 ** Return true if the file named zName is in scope.
 **
-** A file is in scope if it matches pInclude and does not match pExclude.
-** A NULL pInclude matches every file and a NULL pExclude matches none.
-**
 ** The versioned settings are always in scope, as commands would otherwise
 ** ignore them without a warning.
 */
 int narrow_scope_has_file(Glob *pInclude, Glob *pExclude, const char *zName){
+  int nInclude, nExclude;
   if( strncmp(zName, ".fossil-settings/", 17)==0 ) return 1;
-  if( pInclude!=0 && !narrow_match(pInclude, zName) ) return 0;
-  return !narrow_match(pExclude, zName);
+
+  /* A GLOB in --exclude always wins */
+  if( narrow_glob_is_match(pExclude, zName) ) return 0;
+
+  /* Then the longest path decides.  No --include is the same as "." */
+  nInclude = pInclude ? narrow_longest_path(pInclude, zName) : 0;
+  nExclude = narrow_longest_path(pExclude, zName);
+  if( nInclude>=0 || nExclude>=0 ) return nInclude>nExclude;
+
+  /* A GLOB in --include is for files that no path matches */
+  return narrow_glob_is_match(pInclude, zName);
 }
 
 /*
@@ -185,9 +246,15 @@ static struct {
 
 /*
 ** Save the scope in the repository.  A NULL or empty zInclude or zExclude
-** means that there is no such list.
+** means that there is no such list.  The repository is not narrow if that
+** scope is all files.
 */
 void narrow_set_scope(const char *zInclude, const char *zExclude){
+  Glob *pInclude = glob_create(zInclude);
+  if( narrow_list_has_entry(pInclude, ".") && (!zExclude || !zExclude[0]) ){
+    zInclude = 0;
+  }
+  glob_free(pInclude);
   db_begin_transaction();
   db_unset("narrow-include", 0);
   db_unset("narrow-exclude", 0);
@@ -568,6 +635,27 @@ char *narrow_find_list(const char *zLong, const char *zShort){
 }
 
 /*
+** Issue a fatal error if the lists of --include and --exclude contradict
+** each other.  This does not need a repository.
+*/
+void narrow_verify_lists(const char *zInclude, const char *zExclude){
+  Glob *pInclude = glob_create(zInclude);
+  Glob *pExclude = glob_create(zExclude);
+  int i;
+  if( narrow_list_has_entry(pExclude, ".") ){
+    fossil_fatal("--exclude \".\" would omit all files");
+  }
+  for(i=0; pInclude && i<pInclude->nPattern; i++){
+    if( narrow_list_has_entry(pExclude, pInclude->azPattern[i]) ){
+      fossil_fatal("\"%s\" is in both --include and --exclude",
+                   pInclude->azPattern[i]);
+    }
+  }
+  glob_free(pInclude);
+  glob_free(pExclude);
+}
+
+/*
 ** Compute the TEMP tables of narrow_compute_omit() for a scope that comes
 ** from the command line.  Print a warning and return false if zInclude leaves
 ** no file in scope.
@@ -602,19 +690,25 @@ int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
 ** clone, which is a clone that omits the content of some files but keeps
 ** all check-ins.  The repository is not changed.
 **
-** The content of a file is kept if any of the names that it ever had
-** matches --include and does not match --exclude.  If --include is
-** omitted then all names match it.  The versioned settings in the
-** .fossil-settings directory are always kept.  It is an error if --include
-** is used and no other file is kept.  There is a warning for each entry of
-** --include and --exclude that matches no file.
+** The content of a file is kept if any of the names that it ever had is in
+** the scope that --include and --exclude give.  Without --include, that is
+** all names that do not match --exclude.  If a name matches both, then:
+**
+**    *  A GLOB in --exclude always wins.
+**    *  Otherwise the longest path wins, as it is the most specific.
+**    *  A path in --exclude wins over a GLOB in --include.
+**
+** The versioned settings in the .fossil-settings directory are always kept.
+** It is an error if --include is used and no other file is kept, or if an
+** entry is in both lists.  There is a warning for each entry that matches
+** no file.
 **
 ** The LIST argument to --exclude and --include is a comma-separated list.
 ** Both options can be repeated, which is the same as one longer list.
 ** An entry is the name of a file, or of a directory with everything under
 ** it, or a GLOB for such names, in which "*" also matches "/".  Entries work
-** as in the "ignore-glob" setting.  An entry may optionally be enclosed in
-** "..." or '...' so that it may contain commas.
+** as in the "ignore-glob" setting, and "." is all files.  An entry may
+** optionally be enclosed in "..." or '...' so that it may contain commas.
 **
 ** The names that --list and --omitted show are those of all check-ins, and
 ** not only of the latest one.
@@ -646,6 +740,7 @@ void test_narrow_cmd(void){
   verify_all_options();
   if( g.argc!=2 ) usage("?OPTIONS?");
 
+  narrow_verify_lists(zInclude, zExclude);
   if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
   if( listFlag || omittedFlag ){
     db_prepare(&q, "SELECT name FROM filename"
@@ -724,6 +819,7 @@ void test_narrow_prune_cmd(void){
   if( g.argc!=3 || (zInclude==0 && zExclude==0) ){
     usage("?--include LIST? ?--exclude LIST? REPOSITORY");
   }
+  narrow_verify_lists(zInclude, zExclude);
   db_open_repository(g.argv[2]);
   if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
   if( !forceFlag ){

@@ -123,9 +123,10 @@ void delete_private_content(void){
 ** or that match --exclude.  Later pulls and check-outs omit the same files.
 ** The argument to both options is a comma-separated list of files,
 ** directories and GLOBs, which works like the "ignore-glob" setting.  Both
-** options can be repeated.  The versioned settings are never omitted.
-** Commit and merge do not work yet in a narrow clone, and older versions of
-** Fossil refuse to use one.
+** options can be repeated.  If a file matches both, the longest path wins,
+** but a GLOB in --exclude always wins.  The versioned settings are never
+** omitted.  Commit and merge do not work yet in a narrow clone, and older
+** versions of Fossil refuse to use one.
 **
 ** By default, the current login name is used to create the default
 ** admin user for the new clone. This can be overridden using
@@ -202,6 +203,7 @@ void clone_cmd(void){
   if( g.argc < 3 ){
     usage("?OPTIONS? FILE-OR-URL ?NEW-REPOSITORY?");
   }
+  narrow_verify_lists(zInclude, zExclude);
   db_open_config(0, 0);
   if( g.argc==4 ){
     zRepo = g.argv[3];

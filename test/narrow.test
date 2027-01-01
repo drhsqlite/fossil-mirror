@@ -138,7 +138,7 @@ foreach {name opts} {
   1 {--include none}
   2 {--include sr}
   3 {--include none/*}
-  4 {--include src --exclude src}
+  4 {--include src --exclude src/*}
 } {
   fossil test-narrow {*}$opts -expectError
   test narrow-empty-$name {[string match "*no file is in scope*" $RESULT]}
@@ -1207,7 +1207,8 @@ foreach f {root.c a.png doc/b.png src/config.h src/foo/a.c src/foo/c.png
   write_file $f "$f\n"
 }
 set globs {*.png src/* src/*/* src src/ src/foo */* */build */build/ build
-           */build/* src/f* sr? src?2 {[sx]*} *.c/ {src/foo,*.o} doc/b.png}
+           */build/* src/f* sr? src?2 {[sx]*} *.c/ {src/foo,*.o} doc/b.png
+           doc/b.png/}
 foreach glob $globs {
   fossil extras --ignore $glob
   set kept($glob) [split [normalize_result] \n]
@@ -1223,6 +1224,98 @@ foreach glob $globs {
   test narrow-like-ignore-glob-include-$glob {
     [narrow_list --include $glob --omitted] eq $kept($glob)
   }
+}
+
+# If both lists match, a GLOB in --exclude wins, then the longest path, then
+# a GLOB in --include.  The path "." is all files.
+#
+set all {a.png doc/b.png root.c src-2 src/config.h src/foo/a.c src/foo/c.png
+         x/build/a.o y/build y/z/build/b.o}
+foreach {name opts result} {
+  path-in     {--include src --exclude src/foo}
+              {src/config.h}
+  path-again  {--include src,src/foo/a.c --exclude src/foo}
+              {src/config.h src/foo/a.c}
+  path-order  {--include src/foo/a.c,src --exclude src/foo/}
+              {src/config.h src/foo/a.c}
+  path-only   {--include src/foo --exclude src}
+              {src/foo/a.c src/foo/c.png}
+  glob-out    {--include src,src/foo/c.png --exclude *.png}
+              {src/config.h src/foo/a.c}
+  glob-short  {--include src/foo/a.c --include doc --exclude s*}
+              {doc/b.png}
+  glob-in     {--include *.png --exclude src}
+              {a.png doc/b.png}
+  glob-again  {--include *.png,src/foo/a.c --exclude src/foo}
+              {a.png doc/b.png src/foo/a.c}
+  globs       {--include *.png --exclude */foo}
+              {a.png doc/b.png}
+  root-out    {--include ./ --exclude src,x,y}
+              {a.png doc/b.png root.c src-2}
+  root-again  {--include .,src/foo --exclude src,x,y}
+              {a.png doc/b.png root.c src-2 src/foo/a.c src/foo/c.png}
+  exclude     {--exclude src,x,y}
+              {a.png doc/b.png root.c src-2}
+} {
+  test narrow-rule-$name {[narrow_list -l {*}$opts] eq $result}
+}
+test narrow-rule-root {[narrow_list -l --include .] eq [lrange $all 0 end]}
+
+# Lists that contradict each other are an error.  A clone finds out before it
+# contacts the server.
+#
+foreach {name opts msg} {
+  same    {--include src,doc -X x,doc}    {*"doc" is in both*}
+  slash   {--include src/ -X src}         {*"src/" is in both*}
+  slash-2 {--include src -X src/}         {*"src" is in both*}
+  glob    {--include *.c,doc -X *.c}      {*"\*.c" is in both*}
+  root    {-X .}                          {*would omit all files*}
+  root-2  {--include src -X ./}           {*would omit all files*}
+} {
+  fossil test-narrow {*}$opts -expectError
+  test narrow-contradiction-$name {[string match $msg $RESULT]}
+  fossil clone http://127.0.0.1:1/ ../none.fossil {*}$opts -expectError
+  test narrow-contradiction-clone-$name {[string match $msg $RESULT]}
+  fossil test-narrow-prune -f {*}$opts ../glob.fossil -expectError
+  test narrow-contradiction-prune-$name {[string match $msg $RESULT]}
+}
+
+# All files is a normal clone, and not a narrow one
+#
+fossil sql "DELETE FROM unsent"
+foreach {name opts narrow} {
+  1 {--include .} 0
+  2 {--include src,./} 0
+  3 {--include . -X src} 1
+} {
+  file copy ../glob.fossil ../all-$name.fossil
+  fossil test-narrow-prune -f {*}$opts ../all-$name.fossil
+  test narrow-all-$name {
+    ([narrow_rows ../all-$name.fossil]>0)==$narrow &&
+    ([aux_schema ../all-$name.fossil] ne $normalSchema)==$narrow &&
+    ([sql_in ../all-$name.fossil "SELECT count(*) FROM phantom"]>0)==$narrow
+  }
+}
+
+# The saved scope has the path that is included again
+#
+file copy ../glob.fossil ../again.fossil
+fossil test-narrow-prune -f --include .,src/foo -X src ../again.fossil
+test narrow-again-saved {
+  [sql_in ../again.fossil "SELECT group_concat(name) FROM phantom
+     JOIN mlink ON fid=rid JOIN filename USING(fnid)"] eq {src/config.h}
+}
+
+# A GLOB does not match a file just because this is its name
+#
+write_file {src/v[1].c} "a GLOB\n"
+fossil add src
+fossil commit -m c2
+test narrow-glob-as-name {
+  [narrow_list -l --include {src/v[1].c,doc} -expectError] eq {doc/b.png}
+}
+test narrow-glob-escaped {
+  [narrow_list -l --include {src/v[[]1].c}] eq {{src/v[1].c}}
 }
 cd $wd
 
