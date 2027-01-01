@@ -1,5 +1,5 @@
-C Merge\slatest\sreview\sof\sthe\ssmall-fixes\sbranch.\sSeveral\sint-wrapping\sfixes\sfossil_constant_time_strcmp()\sin\smore\splaces.\sDo\snot\sfollow\sUnix\ssockets\sthrough\sa\ssymlink\sand\srelated\ssocket\scleanups\sdescribed\sin\s[49092ec3e5d1].
-D 2027-01-01T04:43:50.834
+C Update\sthe\sbuilt-in\sSQLite\sto\sthe\slatest\s3.56.0\salpha\sversion\sfrom\strunk.
+D 2027-01-01T10:44:59.388
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -275,9 +275,9 @@ F extsrc/pikchr.c 080044411bbd03956d8e488e56fe2ea135c06e96b3bc7fe148740f2e7cbe70
 F extsrc/pikchr.js e4808790ff38ede2acad784cfab62acd25caf41d23ace454c0190b637934f031
 F extsrc/pikchr.wasm 023299eec760d3c7addba21b415dfb07ca2172afcb46be4b13e95f4e0fcbbfcf
 F extsrc/qrf.h b04e50048695aa4a5a41577fb4a56c1feed0bef816354995713116780a4bdacb
-F extsrc/shell.c 25417a9a5b9a90a080673ec4e6b616519f694863bf8085eea8e3622904da5fdf
-F extsrc/sqlite3.c 2c3e710d4447c7cf887e4aa535948a75cedb73260854c30d3dd8249c6a531674
-F extsrc/sqlite3.h 35912930efabe0811ad70eb1a122b0186172c55e9c7bfbd96f9b55bd983bf7b7
+F extsrc/shell.c 1c913dffe69b8e2401642122d3d80eaf87f5a78dcc6de52b72dc3b18ef729929
+F extsrc/sqlite3.c 8432a7f6236abee555995c3d504c506aa9a898e3ed1f3accf928e4ca8c38108b
+F extsrc/sqlite3.h 6995d5bb07da432b1b453632bf32ff938754e73715052af19fbe42d2525b6d48
 F fossil.1 6d60e2730db24b0edb145d45374065c3b0f65c78449e4551a972eca7ba416191
 F setup/fossil.iss b3a33fb693933cd55cb36761ef3f6634a3daab6b8697a9cd316e64de11dec7f3
 F setup/fossil.nsi 806b01761d5d42543d1c90b95b927c0ea8b251bf
@@ -1044,8 +1044,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 0b9b7667763c17fbc8299322fee6dd639ce54a783bcbe709d510c40b45db6df9 0bf159952b352e8620186a8f8b78391b856e8c98ed91cc481ccd436439620e03
-R ece51d8f262a9674047ed7068a890608
-U stephan
-Z 69fa4b3521a5fcdac905cb54b79f975e
+P 827ff2fd4c2fad8d4199b08b1a3a1b5fb75028a09a15ae9d98f2526ba15098b7
+R 099c43a1d66c214ebfd71c0c21c199a6
+U drh
+Z 81c4df6db6ee613fc7bb0a8d6dda154c
 # Remove this line to create a well-formed Fossil manifest.

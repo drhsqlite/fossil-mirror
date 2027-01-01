@@ -146,12 +146,12 @@ extern "C" {
 ** [sqlite3_libversion_number()], [sqlite3_sourceid()],
 ** [sqlite_version()] and [sqlite_source_id()].
 */
-#define SQLITE_VERSION        "3.55.0"
-#define SQLITE_VERSION_NUMBER 3055000
-#define SQLITE_SOURCE_ID      "2026-12-05 19:17:24 34cef470aa6a973dd82dad02af85a35060bd69d3ce94daaa8b212849393ac9b1"
+#define SQLITE_VERSION        "3.56.0"
+#define SQLITE_VERSION_NUMBER 3056000
+#define SQLITE_SOURCE_ID      "2027-01-01 04:36:31 3fa90598ae4b80ae0c8c2867240f82b0da30cd7a891e2f006d58ff5c14eb7040"
 #define SQLITE_SCM_BRANCH     "trunk"
 #define SQLITE_SCM_TAGS       ""
-#define SQLITE_SCM_DATETIME   "2026-12-05T19:17:24.770Z"
+#define SQLITE_SCM_DATETIME   "2027-01-01T04:36:31.419Z"
 
 /*
 ** CAPI3REF: Run-Time Library Version Numbers
@@ -2682,15 +2682,16 @@ struct sqlite3_mem_methods {
 **
 ** [[SQLITE_DBCONFIG_FP_DIGITS]]
 ** <dt>SQLITE_DBCONFIG_FP_DIGITS</dt>
-** <dd>The configuration settings is a no-op as of 2026-11-20 (first
-** release 3.55.0). Originally, the SQLITE_DBCONFIG_FP_DIGITS
+** <dd>The configuration settings is a no-op as of version 3.55.0
+** ([dateof:3.55.0]).  Originally, the SQLITE_DBCONFIG_FP_DIGITS
 ** setting was is a small integer that determines the number of significant
-** digits that SQLite will attempt to preserve when converting floating point
-** numbers (IEEE 754 "doubles") into text.  However, later discovered
-** that changing this value from its default can cause stale indexes.  For
-** that reason, the setting was removed.  There is still a test-control that
-** can be used to change the value for testing purposes, but as with all
-** test-controls, it should not be used by ordinary application.
+** digits that SQLite wwould attempt to preserve when converting floating point
+** numbers (IEEE 754 "doubles") into text.  Third-party LLM-assisted bug
+** hunters later discovered that changing this value from its default can
+** create stale indexes.  For that reason, the setting has been removed. There
+** is still a test-control that can be used to change the value for testing
+** purposes, but as with all test-controls, it should not be used by ordinary
+** application.
 **
 ** [[SQLITE_DBCONFIG_VDBE_TRACE]]
 ** <dt>SQLITE_DBCONFIG_VDBE_TRACE</dt>
@@ -3467,6 +3468,9 @@ SQLITE_API void sqlite3_randomness(int N, void *P);
 ** ^If the action code is [SQLITE_DELETE] and the callback returns
 ** [SQLITE_IGNORE] then the [DELETE] operation proceeds but the
 ** [truncate optimization] is disabled and all rows are deleted individually.
+** ^If the action code is [SQLITE_SELECT] and the callback returns
+** [SQLITE_IGNORE], then SQLite behaves as if the callback had returned
+** [SQLITE_DENY].
 **
 ** An authorizer is used when [sqlite3_prepare | preparing]
 ** SQL statements from an untrusted source, to ensure that the SQL statements
@@ -4432,8 +4436,14 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** or in an ORDER BY or GROUP BY clause.</dd>)^
 **
 ** [[SQLITE_LIMIT_EXPR_DEPTH]] ^(<dt>SQLITE_LIMIT_EXPR_DEPTH</dt>
-** <dd>The maximum depth of the parse tree on any expression and
-** the maximum nesting depth for subqueries and VIEWs</dd>)^
+** <dd>The approximate maximum depth of the parse tree on any expression,
+** the maximum nesting depth for subqueries and VIEWs, and the maximum
+** number of subqueries that a statement may copy when it refers to
+** result-column aliases.  The depth is computed from the SQL syntax,
+** so the stack space needed to process an expression of a given depth
+** can vary by a factor of three or more depending on the operators used.
+** Applications that run SQLite on threads with small stacks should
+** reduce this limit accordingly.</dd>)^
 **
 ** [[SQLITE_LIMIT_PARSER_DEPTH]] ^(<dt>SQLITE_LIMIT_PARSER_DEPTH</dt>
 ** <dd>The maximum depth of the LALR(1) parser stack used to analyze
@@ -4488,7 +4498,29 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** nested joins of CTEs.  The limit is an absolute upper bound, and
 ** SQLite may refuse to compile a statement if the number of CTEs simply
 ** approaches this limit.  Set this limit to 0 to disable the restriction.
+** The default value for this limit is set by the [SQLITE_DEFAULT_CTES]
+** compile-time option, and the limit can be raised up to the value of
+** the SQLITE_MAX_CTES compile-time option.
 ** </dd>)^
+**
+** [[SQLITE_LIMIT_RECURSION]] ^(<dt>SQLITE_LIMIT_RECURSION</dt>
+** <dd>The maximum recursion depth.  The recursion depth is the number
+** of nested calls to [sqlite3_prepare()] (in any of its variants) and
+** to [sqlite3_step()] that are active at the same time on a single
+** database connection.  Recursion happens when an
+** [application-defined SQL function], [virtual table] method, or other
+** callback runs SQL of its own.)^  ^The check is made when an SQL
+** statement is prepared and when it starts running, so a prepare or
+** a statement that would exceed this limit fails with SQLITE_ERROR.
+** Loading the database schema uses one level of recursion beneath the
+** statement that caused the load, so a limit of 1 might cause
+** spurious errors.  ^An attempt to set this limit below the current
+** recursion depth sets it to the current recursion depth instead.
+** ^Lowering this limit below the highwater mark reported by
+** [SQLITE_DBSTATUS_RECURSION] also lowers the highwater mark to
+** the new limit.
+** The current and highwater recursion depths are available using
+** [sqlite3_db_status()] with [SQLITE_DBSTATUS_RECURSION].</dd>
 ** </dl>
 */
 #define SQLITE_LIMIT_LENGTH                    0
@@ -4507,6 +4539,7 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 #define SQLITE_LIMIT_SCHEMA                   13
 #define SQLITE_LIMIT_TRIGGER_STEPS            14
 #define SQLITE_LIMIT_CTES                     15
+#define SQLITE_LIMIT_RECURSION                16
 
 /*
 ** CAPI3REF: Prepare Flags
@@ -4540,7 +4573,10 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** [[SQLITE_PREPARE_NO_VTAB]] <dt>SQLITE_PREPARE_NO_VTAB</dt>
 ** <dd>The SQLITE_PREPARE_NO_VTAB flag causes the SQL compiler
 ** to return an error (error code SQLITE_ERROR) if the statement uses
-** any virtual tables.
+** any virtual tables.  Also, while a statement prepared with this flag
+** is running, any other statement that the running statement causes to
+** run, such as from within an application-defined function, fails with
+** SQLITE_ERROR if it tries to use a virtual table.
 **
 ** [[SQLITE_PREPARE_DONT_LOG]] <dt>SQLITE_PREPARE_DONT_LOG</dt>
 ** <dd>The SQLITE_PREPARE_DONT_LOG flag prevents SQL compiler
@@ -4652,6 +4688,11 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** always used to do, [sqlite3_step()] will automatically recompile the SQL
 ** statement and try to run it again. As many as [SQLITE_MAX_SCHEMA_RETRY]
 ** retries will occur before sqlite3_step() gives up and returns an error.
+** ^A statement is only recompiled and restarted if it has not yet
+** returned any rows during the current run.  ^If the schema is reset
+** after the statement has returned one or more rows, the statement
+** is not restarted, since that would return the same rows a second time.
+** Instead, a later call to [sqlite3_step()] might return [SQLITE_SCHEMA].
 ** </li>
 **
 ** <li>
@@ -5333,7 +5374,7 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** [sqlite3_prepare16_v2()] or the older legacy
 ** interfaces [sqlite3_prepare()] and [sqlite3_prepare16()].  The use of the
 ** new "vX" interface is recommended for new applications but the legacy
-** interface will continue to be supported.
+** interface will continue to be supported for backwards compatibility.
 **
 ** ^In the legacy interface, the return value will be either [SQLITE_BUSY],
 ** [SQLITE_DONE], [SQLITE_ROW], [SQLITE_ERROR], or [SQLITE_MISUSE].
@@ -5366,12 +5407,36 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** [prepared statement].  ^In the "v2" interface,
 ** the more specific error code is returned directly by sqlite3_step().
 **
+** [SQLITE_SCHEMA] is usually returned, if at all, by the first call to
+** sqlite3_step() of a run, and with the "v2" interfaces only after the
+** statement has been automatically recompiled [SQLITE_MAX_SCHEMA_RETRY]
+** times.  ^However, if the schema is reset while a statement is paused
+** between rows, then a later call to sqlite3_step() for that statement
+** might return [SQLITE_SCHEMA] instead of [SQLITE_ROW] or [SQLITE_DONE].
+** This can happen when the same [database connection] runs
+** [PRAGMA writable_schema=RESET] or a DDL statement that fails partway
+** through, either directly or from within an application-defined SQL
+** function or virtual table method, while the statement is paused.
+** ^The statement is not automatically restarted in that case, because
+** the rows it has already returned would be returned again.  The
+** application should call [sqlite3_reset()] and start over, if desired.
+**
 ** [SQLITE_MISUSE] means that this routine was called inappropriately.
 ** Perhaps it was called on a [prepared statement] that has
-** already been [sqlite3_finalize | finalized] or on one that had
-** previously returned [SQLITE_ERROR] or [SQLITE_DONE].  Or it could
-** be the case that the same database connection is being used by two or
-** more threads at the same moment in time.
+** already been [sqlite3_finalize | finalized]. Or perhaps
+** the same database connection is being used by two or
+** more threads at the same moment in time.  Or this routine might
+** have been called recursively on the same prepared statement through
+** an [application-defined SQL function], [virtual table] method, or
+** other intermediary.  Whatever the form of the misuse, SQLite is
+** not guaranteed to detect the misuse and return SQLITE_MISUSE.
+** SQLite might crash or cause a memory error
+** instead.  The SQLITE_MISUSE return is a courtesy designed to catch
+** mistakes early in the development cycle. If SQLITE_MISUSE is ever
+** returned, that means there is a bug in the application.  No
+** application should ever depend on an SQLITE_MISUSE return.  Any
+** actions that provoke an SQLITE_MISUSE return should be considered
+** "undefined behavior".
 **
 ** For all versions of SQLite up to and including 3.6.23.1, a call to
 ** [sqlite3_reset()] was required after sqlite3_step() returned anything
@@ -5385,6 +5450,14 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** break because any application that ever receives an SQLITE_MISUSE error
 ** is broken by definition.  The [SQLITE_OMIT_AUTORESET] compile-time option
 ** can be used to restore the legacy behavior.
+**
+** <b>Limitations:</b> The sqlite3_step(X) interface is reentrant for a
+** different X, but is not reentrant for the same X.  A call to
+** sqlite3_step() may invoke an [application-defined SQL function] which
+** in turn invokes sqlite3_step() recursively on a different prepared
+** statement, up to [SQLITE_LIMIT_RECURSION] levels.  However, it is a
+** misuse and undefined behavior to recursively invoke this routine on
+** a prepared statement which is already running.
 **
 ** <b>Goofy Interface Alert:</b> In the legacy interface, the sqlite3_step()
 ** API always returns a generic error code, [SQLITE_ERROR], following any
@@ -5703,6 +5776,9 @@ SQLITE_API int sqlite3_column_type(sqlite3_stmt*, int iCol);
 ** a prepared statement after it has been finalized.  Any use of a prepared
 ** statement after it has been finalized can result in undefined and
 ** undesirable behavior such as segfaults and heap corruption.
+** It is a misuse and undefined behavior to invoke
+** sqlite3_finalize(X) from within [sqlite3_step(X)] via a callback such as an
+** [application-defined SQL function] or [virtual table] method.
 */
 SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
 
@@ -5742,6 +5818,10 @@ SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
 **
 ** ^The [sqlite3_reset(S)] interface does not change the values
 ** of any [sqlite3_bind_blob|bindings] on the [prepared statement] S.
+**
+** <b>Limitations:</b> It is a misuse and undefined behavior to invoke
+** sqlite3_reset(X) from within [sqlite3_step(X)] via a callback such as an
+** [application-defined SQL function] or [virtual table] method.
 */
 SQLITE_API int sqlite3_reset(sqlite3_stmt *pStmt);
 
@@ -6773,9 +6853,11 @@ SQLITE_API void sqlite3_result_subtype(sqlite3_context*,unsigned int);
 ** application data pointer and with two strings in the encoding specified
 ** by the eTextRep argument.  The two integer parameters to the collating
 ** function callback are the length of the two strings, in bytes. The collating
-** function must return an integer that is negative, zero, or positive
-** if the first string is less than, equal to, or greater than the second,
-** respectively.  A collating function must always return the same answer
+** function must return an integer that is negative but greater than
+** INT_MIN, zero, or positive if the first string is less than, equal to,
+** or greater than the second, respectively.  If the collating function
+** returns INT_MIN (-2147483648) then the behavior is undefined.
+** A collating function must always return the same answer
 ** given the same inputs.  If two or more collating functions are registered
 ** to the same collation name (using different eTextRep values) then all
 ** must give an equivalent answer when invoked with equivalent strings.
@@ -8834,7 +8916,8 @@ SQLITE_API int sqlite3_test_control(int op, ...);
 #define SQLITE_TESTCTRL_ATOF                    34
 #define SQLITE_TESTCTRL_EXPIRE_STMTS            35
 #define SQLITE_TESTCTRL_FP_DIGITS               36
-#define SQLITE_TESTCTRL_LAST                    36  /* Largest TESTCTRL */
+#define SQLITE_TESTCTRL_MXHASH                  37
+#define SQLITE_TESTCTRL_LAST                    37  /* Largest TESTCTRL */
 
 /*
 ** CAPI3REF: SQL Keyword Checking
@@ -9337,6 +9420,18 @@ SQLITE_API int sqlite3_db_status64(sqlite3*,int,sqlite3_int64*,sqlite3_int64*,in
 ** (SQLITE_DBSTATUS_TEMPBUF_SPILL) and SQLITE_DBSTATUS_CACHE_WRITE.
 ** Resetting one will reduce the other.)^
 ** </dd>
+**
+** [[SQLITE_DBSTATUS_RECURSION]] ^(<dt>SQLITE_DBSTATUS_RECURSION</dt>
+** <dd>This parameter returns the current recursion depth, as defined
+** for [SQLITE_LIMIT_RECURSION], and the highwater mark of the
+** recursion depth.)^  ^Resetting the highwater mark sets it to the
+** current recursion depth.  ^The highwater mark is never greater than
+** the current [SQLITE_LIMIT_RECURSION] setting.  Use this parameter
+** to see how close an
+** application comes to the [SQLITE_LIMIT_RECURSION] limit.
+** ^If SQLite is compiled with SQLITE_MAX_RECURSION=0 then both the
+** current value and the highwater mark are always 0.
+** </dd>
 ** </dl>
 */
 #define SQLITE_DBSTATUS_LOOKASIDE_USED       0
@@ -9353,7 +9448,8 @@ SQLITE_API int sqlite3_db_status64(sqlite3*,int,sqlite3_int64*,sqlite3_int64*,in
 #define SQLITE_DBSTATUS_CACHE_USED_SHARED   11
 #define SQLITE_DBSTATUS_CACHE_SPILL         12
 #define SQLITE_DBSTATUS_TEMPBUF_SPILL       13
-#define SQLITE_DBSTATUS_MAX                 13   /* Largest defined DBSTATUS */
+#define SQLITE_DBSTATUS_RECURSION           14
+#define SQLITE_DBSTATUS_MAX                 14   /* Largest defined DBSTATUS */
 
 
 /*
