@@ -118,15 +118,10 @@ void delete_private_content(void){
 ** repository that was previously cloned and already exists on the
 ** local machine.
 **
-** The --include and --exclude options make a narrow clone.  It has all
-** check-ins, but omits the content of all files that do not match --include
-** or that match --exclude.  Later pulls and check-outs omit the same files.
-** The argument to both options is a comma-separated list of files,
-** directories and GLOBs, which works like the "ignore-glob" setting.  Both
-** options can be repeated.  If a file matches both, the longest path wins,
-** but a GLOB in --exclude always wins.  The versioned settings are never
-** omitted.  Commit and merge do not work yet in a narrow clone, and older
-** versions of Fossil refuse to use one.
+** The --include and --exclude options make a narrow clone, which has all
+** check-ins but omits the content of some files.  See the [[test-narrow]]
+** command for how to choose the files.  Commit and merge do not work yet in
+** a narrow clone, and older versions of Fossil refuse to use one.
 **
 ** By default, the current login name is used to create the default
 ** admin user for the new clone. This can be overridden using
@@ -137,6 +132,8 @@ void delete_private_content(void){
 **    -B|--httpauth USER:PASS    Add HTTP Basic Authorization to requests
 **    -X|--exclude LIST          Omit the content of these files
 **    --include LIST             Omit the content of all other files
+**    --include-parent-files     Also keep the files, such as makefiles, that
+**                               are directly in the directories above --include
 **    --nested                   Allow opening a repository inside an opened
 **                               check-out
 **    --nocompress               Omit extra delta compression
@@ -168,9 +165,8 @@ void clone_cmd(void){
   const char *zRepo = 0;      /* Name of the new local repository file */
   const char *zWorkDir = 0;   /* Open in this directory, if not zero */
   char *zTmp;                 /* The clone is made in this file */
-  char *zInclude;             /* Files to keep in a narrow clone */
-  char *zExclude;             /* Files to omit from a narrow clone */
-  int isValidScope = 1;       /* False if zInclude matches no file */
+  NarrowScope scope;          /* The files to keep in a narrow clone */
+  int isValidScope = 1;       /* False if --include matches no file */
 
 
   /* Also clone private branches */
@@ -191,8 +187,7 @@ void clone_cmd(void){
   zHttpAuth = find_option("httpauth","B",1);
   zDefaultUser = find_option("admin-user","A",1);
   zWorkDir = find_option("workdir", 0, 1);
-  zExclude = narrow_find_list("exclude", "X");
-  zInclude = narrow_find_list("include", 0);
+  narrow_find_options(&scope);
   clone_ssh_find_options();
   url_proxy_options();
   g.zHttpCmd = find_option("transport-command",0,1);
@@ -203,7 +198,6 @@ void clone_cmd(void){
   if( g.argc < 3 ){
     usage("?OPTIONS? FILE-OR-URL ?NEW-REPOSITORY?");
   }
-  narrow_verify_lists(zInclude, zExclude);
   db_open_config(0, 0);
   if( g.argc==4 ){
     zRepo = g.argv[3];
@@ -339,10 +333,10 @@ void clone_cmd(void){
     file_delete(zTmp);
     fossil_fatal("clone failed an artifact hash check");
   }
-  if( zInclude || zExclude ){
-    isValidScope = narrow_scope_is_valid(zInclude, zExclude);
+  if( scope.pInclude || scope.pExclude ){
+    isValidScope = narrow_scope_is_valid(&scope);
     if( isValidScope ){
-      narrow_set_scope(zInclude, zExclude);
+      narrow_set_scope(&scope);
       fossil_print("Omitting files... "); fflush(stdout);
       fossil_print("%,d artifacts deleted\n", narrow_prune());
     }

@@ -21,10 +21,11 @@
 ** holds all check-ins and every other control artifact, so its history is
 ** complete.  The files whose content is held are said to be "in scope".
 **
-** The scope is in two rows of the CONFIG table of the repository, named
-** "narrow-include" and "narrow-exclude".  Each is a list in the format of the
-** --include and --exclude options. A repository that has neither row is not
-** narrow.
+** The scope is in the CONFIG table of the repository.  The rows
+** "narrow-include" and "narrow-exclude" are lists in the format of the
+** --include and --exclude options.  The row "narrow-include-parent-files" is
+** for the option of that name.  A repository that has neither of the lists is
+** not narrow.
 **
 ** Omitted content is an ordinary phantom.  Nothing marks it as omitted on
 ** purpose, as this follows from the scope.
@@ -35,6 +36,19 @@
 */
 #include "config.h"
 #include "narrow.h"
+
+#if INTERFACE
+/*
+** The scope of a narrow clone, as given by the options of "fossil clone"
+*/
+struct NarrowScope {
+  char *zInclude;      /* --include as text, to save it.  NULL for all files */
+  char *zExclude;      /* --exclude as text, to save it.  NULL for no files */
+  Glob *pInclude;      /* zInclude split into entries, to match files */
+  Glob *pExclude;      /* zExclude split into entries, to match files */
+  int parentFiles;     /* True for --include-parent-files */
+};
+#endif /* INTERFACE */
 
 /*
 ** The --include and --exclude lists have two types of entries: a GLOB, which
@@ -101,6 +115,31 @@ static int narrow_longest_path(Glob *pList, const char *zName){
 }
 
 /*
+** Return true if the directories above zEntry are known from its name.  This
+** is the case for a path, and for a GLOB with wildcards only at the end, such
+** as src/f*, but not if they are at the start or before a "/".
+*/
+static int narrow_entry_has_parent(const char *zEntry){
+  size_t n = strcspn(zEntry, "*?[");
+  return n>0 && strchr(&zEntry[n], '/')==0;
+}
+
+/*
+** Return true if the file named zName is directly in one of the directories
+** on the way from an entry of pList up to the root.
+*/
+static int narrow_file_is_parent(Glob *pList, const char *zName){
+  const char *zSlash = strrchr(zName, '/');
+  int nDir = zSlash ? (int)(zSlash - zName) + 1 : 0;
+  int i;
+  for(i=0; pList && i<pList->nPattern; i++){
+    const char *z = pList->azPattern[i];
+    if( narrow_entry_has_parent(z) && strncmp(z, zName, nDir)==0 ) return 1;
+  }
+  return 0;
+}
+
+/*
 ** Return true if zEntry is in pList.  A "/" at the end does not matter.
 */
 static int narrow_list_has_entry(Glob *pList, const char *zEntry){
@@ -144,32 +183,33 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
 }
 
 /*
-** Return true if the file named zName is in scope.
+** Return true if the file named zName is in the scope p.
 **
 ** The versioned settings are always in scope, as commands would otherwise
 ** ignore them without a warning.
 */
-int narrow_scope_has_file(Glob *pInclude, Glob *pExclude, const char *zName){
+int narrow_scope_has_file(const NarrowScope *p, const char *zName){
   int nInclude, nExclude;
   if( strncmp(zName, ".fossil-settings/", 17)==0 ) return 1;
 
   /* A GLOB in --exclude always wins */
-  if( narrow_glob_is_match(pExclude, zName) ) return 0;
+  if( narrow_glob_is_match(p->pExclude, zName) ) return 0;
 
   /* Then the longest path decides.  No --include is the same as "." */
-  nInclude = pInclude ? narrow_longest_path(pInclude, zName) : 0;
-  nExclude = narrow_longest_path(pExclude, zName);
+  nInclude = p->pInclude ? narrow_longest_path(p->pInclude, zName) : 0;
+  nExclude = narrow_longest_path(p->pExclude, zName);
   if( nInclude>=0 || nExclude>=0 ) return nInclude>nExclude;
 
-  /* A GLOB in --include is for files that no path matches */
-  return narrow_glob_is_match(pInclude, zName);
+  /* The rest is for files that no path matches */
+  if( narrow_glob_is_match(p->pInclude, zName) ) return 1;
+  return p->parentFiles && narrow_file_is_parent(p->pInclude, zName);
 }
 
 /*
 ** Construct the TEMP table narrow_name(fnid), with the names of all files
-** that are in the scope given by pInclude and pExclude.
+** that are in the scope p.
 */
-static void narrow_compute_name(Glob *pInclude, Glob *pExclude){
+static void narrow_compute_name(const NarrowScope *p){
   Stmt q, ins;
   db_multi_exec(
     "DROP TABLE IF EXISTS temp.narrow_name;"
@@ -178,7 +218,7 @@ static void narrow_compute_name(Glob *pInclude, Glob *pExclude){
   db_prepare(&ins, "INSERT INTO narrow_name(fnid) VALUES(:fnid)");
   db_prepare(&q, "SELECT fnid, name FROM filename");
   while( db_step(&q)==SQLITE_ROW ){
-    if( narrow_scope_has_file(pInclude, pExclude, db_column_text(&q, 1)) ){
+    if( narrow_scope_has_file(p, db_column_text(&q, 1)) ){
       db_bind_int(&ins, ":fnid", db_column_int(&q, 0));
       db_step(&ins);
       db_reset(&ins);
@@ -189,7 +229,7 @@ static void narrow_compute_name(Glob *pInclude, Glob *pExclude){
 }
 
 /*
-** Construct these TEMP tables for the scope given by pInclude and pExclude:
+** Construct these TEMP tables for the scope p:
 **
 **    narrow_name(fnid)    Names of all files that are in scope
 **    narrow_omit(rid)     Artifacts that a narrow clone does not need
@@ -200,8 +240,8 @@ static void narrow_compute_name(Glob *pInclude, Glob *pExclude){
 ** artifact that is private or that has not been pushed, as this might be
 ** the only copy.
 */
-void narrow_compute_omit(Glob *pInclude, Glob *pExclude){
-  narrow_compute_name(pInclude, pExclude);
+void narrow_compute_omit(const NarrowScope *p){
+  narrow_compute_name(p);
   db_multi_exec(
     "DROP TABLE IF EXISTS temp.narrow_omit;"
     "CREATE TEMP TABLE narrow_omit(rid INTEGER PRIMARY KEY);"
@@ -240,31 +280,27 @@ static void narrow_lock(void){
 */
 static struct {
   int isLoaded;
-  Glob *pInclude;
-  Glob *pExclude;
-} checkoutScope;
+  NarrowScope scope;
+} checkout;
 
 /*
-** Save the scope in the repository.  A NULL or empty zInclude or zExclude
-** means that there is no such list.  The repository is not narrow if that
-** scope is all files.
+** Save the scope p in the repository.  The repository is not narrow if that
+** is all files.
 */
-void narrow_set_scope(const char *zInclude, const char *zExclude){
-  Glob *pInclude = glob_create(zInclude);
-  if( narrow_list_has_entry(pInclude, ".") && (!zExclude || !zExclude[0]) ){
-    zInclude = 0;
-  }
-  glob_free(pInclude);
+void narrow_set_scope(const NarrowScope *p){
   db_begin_transaction();
   db_unset("narrow-include", 0);
   db_unset("narrow-exclude", 0);
-  if( zInclude && zInclude[0] ) db_set("narrow-include", zInclude, 0);
-  if( zExclude && zExclude[0] ) db_set("narrow-exclude", zExclude, 0);
-  if( repository_is_narrow() ) narrow_lock();
+  db_unset("narrow-include-parent-files", 0);
+  if( p->pExclude || (p->pInclude && !narrow_list_has_entry(p->pInclude,".")) ){
+    if( p->pInclude ) db_set("narrow-include", p->zInclude, 0);
+    if( p->pExclude ) db_set("narrow-exclude", p->zExclude, 0);
+    if( p->parentFiles ) db_set("narrow-include-parent-files", "1", 0);
+    narrow_lock();
+  }
   db_end_transaction(0);
-  glob_free(checkoutScope.pInclude);
-  glob_free(checkoutScope.pExclude);
-  memset(&checkoutScope, 0, sizeof(checkoutScope));
+  narrow_free_scope(&checkout.scope);
+  checkout.isLoaded = 0;
 }
 
 /*
@@ -276,12 +312,11 @@ void narrow_set_scope(const char *zInclude, const char *zExclude){
 ** scope of a check-out is the scope of its repository.
 */
 int narrow_checkout_has_file(const char *zName){
-  if( !checkoutScope.isLoaded ){
-    narrow_get_scope(&checkoutScope.pInclude, &checkoutScope.pExclude);
-    checkoutScope.isLoaded = 1;
+  if( !checkout.isLoaded ){
+    narrow_get_scope(&checkout.scope);
+    checkout.isLoaded = 1;
   }
-  return narrow_scope_has_file(checkoutScope.pInclude, checkoutScope.pExclude,
-                               zName);
+  return narrow_scope_has_file(&checkout.scope, zName);
 }
 
 /*
@@ -289,11 +324,10 @@ int narrow_checkout_has_file(const char *zName){
 ** that are in the scope of the repository.
 */
 void narrow_compute_scope_name(void){
-  Glob *pInclude, *pExclude;
-  narrow_get_scope(&pInclude, &pExclude);
-  narrow_compute_name(pInclude, pExclude);
-  glob_free(pInclude);
-  glob_free(pExclude);
+  NarrowScope scope;
+  narrow_get_scope(&scope);
+  narrow_compute_name(&scope);
+  narrow_free_scope(&scope);
 }
 
 /*
@@ -463,8 +497,9 @@ void narrow_print_scope(void){
   z = db_text(0,
     "SELECT group_concat(substr(name,8) || ' ' || value, '; ')"
     "  FROM (SELECT name, value FROM config"
-    "         WHERE name IN ('narrow-include','narrow-exclude')"
-    "         ORDER BY name DESC)"
+    "         WHERE name IN ('narrow-include','narrow-include-parent-files',"
+    "                        'narrow-exclude')"
+    "         ORDER BY name='narrow-exclude', name)"
   );
   fossil_print("narrow:       %s\n", z);
   fossil_free(z);
@@ -496,22 +531,32 @@ void narrow_not_supported(const char *zCmd){
 }
 
 /*
-** Load the scope of the repository into *ppInclude and *ppExclude, which
-** the caller must free using glob_free().  Return false if the repository
-** is not narrow.
+** Load the scope of the repository into *p, which the caller must free using
+** narrow_free_scope().  Return false if the repository is not narrow.
 **
 ** This does not use db_get(), as that falls back to the global_config table.
 */
-int narrow_get_scope(Glob **ppInclude, Glob **ppExclude){
-  char *zInclude;
-  char *zExclude;
-  zInclude = db_text(0,"SELECT value FROM config WHERE name='narrow-include'");
-  zExclude = db_text(0,"SELECT value FROM config WHERE name='narrow-exclude'");
-  *ppInclude = glob_create(zInclude);
-  *ppExclude = glob_create(zExclude);
-  fossil_free(zInclude);
-  fossil_free(zExclude);
-  return *ppInclude!=0 || *ppExclude!=0;
+int narrow_get_scope(NarrowScope *p){
+  p->zInclude = db_text(0,
+    "SELECT value FROM config WHERE name='narrow-include'");
+  p->zExclude = db_text(0,
+    "SELECT value FROM config WHERE name='narrow-exclude'");
+  p->pInclude = glob_create(p->zInclude);
+  p->pExclude = glob_create(p->zExclude);
+  p->parentFiles = db_exists(
+    "SELECT 1 FROM config WHERE name='narrow-include-parent-files'");
+  return p->pInclude!=0 || p->pExclude!=0;
+}
+
+/*
+** Free the lists of the scope p.
+*/
+void narrow_free_scope(NarrowScope *p){
+  fossil_free(p->zInclude);
+  fossil_free(p->zExclude);
+  glob_free(p->pInclude);
+  glob_free(p->pExclude);
+  memset(p, 0, sizeof(*p));
 }
 
 /*
@@ -542,12 +587,11 @@ static void narrow_keep_delta_sources(int bNamed){
 ** requested.
 */
 const char *narrow_phantom_filter(void){
-  Glob *pInclude, *pExclude;
+  NarrowScope scope;
   const char *zAnd = "";
-  if( narrow_get_scope(&pInclude, &pExclude) ){
-    narrow_compute_omit(pInclude, pExclude);
-    glob_free(pInclude);
-    glob_free(pExclude);
+  if( narrow_get_scope(&scope) ){
+    narrow_compute_omit(&scope);
+    narrow_free_scope(&scope);
     /* A server sends a new version of a file as a delta of the prior one,
     ** often before the check-in that names it.  Do not request the prior
     ** version until it is known that the new one is in scope, unless there
@@ -577,17 +621,16 @@ int phantoms_are_wanted(void){
 ** This does not make the repository file smaller.  Use VACUUM for that.
 */
 int narrow_prune(void){
-  Glob *pInclude, *pExclude;
+  NarrowScope scope;
   Bag toUndelta;
   Stmt q;
   int rid;
   int nPrune;
 
-  if( !narrow_get_scope(&pInclude, &pExclude) ) return 0;
+  if( !narrow_get_scope(&scope) ) return 0;
   db_begin_transaction();
-  narrow_compute_omit(pInclude, pExclude);
-  glob_free(pInclude);
-  glob_free(pExclude);
+  narrow_compute_omit(&scope);
+  narrow_free_scope(&scope);
 
   /* Expand the artifacts to keep that are a delta of one to delete */
   bag_init(&toUndelta);
@@ -625,7 +668,7 @@ int narrow_prune(void){
 ** Return the arguments of all occurrences of the command-line option zLong
 ** or zShort as one comma-separated list, or NULL if there are none.
 */
-char *narrow_find_list(const char *zLong, const char *zShort){
+static char *narrow_find_list(const char *zLong, const char *zShort){
   const char *zArg;
   char *zList = 0;
   while( (zArg = find_option(zLong, zShort, 1))!=0 ){
@@ -635,50 +678,56 @@ char *narrow_find_list(const char *zLong, const char *zShort){
 }
 
 /*
-** Issue a fatal error if the lists of --include and --exclude contradict
-** each other.  This does not need a repository.
+** Load the scope of the command-line options into *p, which the caller must
+** free using narrow_free_scope().  It is a fatal error if the options
+** contradict each other.  This does not need a repository.
 */
-void narrow_verify_lists(const char *zInclude, const char *zExclude){
-  Glob *pInclude = glob_create(zInclude);
-  Glob *pExclude = glob_create(zExclude);
+void narrow_find_options(NarrowScope *p){
   int i;
-  if( narrow_list_has_entry(pExclude, ".") ){
+  int hasParent = 0;
+  p->zExclude = narrow_find_list("exclude", "X");
+  p->zInclude = narrow_find_list("include", 0);
+  p->pInclude = glob_create(p->zInclude);
+  p->pExclude = glob_create(p->zExclude);
+  p->parentFiles = find_option("include-parent-files", 0, 0)!=0;
+
+  if( narrow_list_has_entry(p->pExclude, ".") ){
     fossil_fatal("--exclude \".\" would omit all files");
   }
-  for(i=0; pInclude && i<pInclude->nPattern; i++){
-    if( narrow_list_has_entry(pExclude, pInclude->azPattern[i]) ){
-      fossil_fatal("\"%s\" is in both --include and --exclude",
-                   pInclude->azPattern[i]);
+  for(i=0; p->pInclude && i<p->pInclude->nPattern; i++){
+    const char *z = p->pInclude->azPattern[i];
+    if( narrow_list_has_entry(p->pExclude, z) ){
+      fossil_fatal("\"%s\" is in both --include and --exclude", z);
     }
+    if( narrow_entry_has_parent(z) ) hasParent = 1;
   }
-  glob_free(pInclude);
-  glob_free(pExclude);
+  if( p->parentFiles && !hasParent ){
+    fossil_fatal("--include-parent-files needs a path in --include,"
+                 " or a GLOB with wildcards only at the end");
+  }
 }
 
 /*
-** Compute the TEMP tables of narrow_compute_omit() for a scope that comes
-** from the command line.  Print a warning and return false if zInclude leaves
-** no file in scope.
+** Print a warning and return false if the --include list of the scope p
+** leaves no file in scope.  Otherwise compute the TEMP tables of
+** narrow_compute_omit() for p.
 */
-int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
-  int isValid = 1;
-  Glob *pInclude = glob_create(zInclude);
-  Glob *pExclude = glob_create(zExclude);
-  narrow_compute_omit(pInclude, pExclude);
-  if( pInclude!=0
+int narrow_scope_is_valid(const NarrowScope *p){
+  NarrowScope listed = *p;
+  listed.parentFiles = 0;
+  narrow_compute_name(&listed);
+  if( p->pInclude!=0
    && db_exists("SELECT 1 FROM filename")
    && !db_exists("SELECT 1 FROM narrow_name JOIN filename USING(fnid)"
                  " WHERE name NOT GLOB '.fossil-settings/*'")
   ){
-    fossil_warning("no file is in scope with --include \"%s\"", zInclude);
-    isValid = 0;
-  }else{
-    narrow_warn_unused(pInclude, "--include");
-    narrow_warn_unused(pExclude, "--exclude");
+    fossil_warning("no file is in scope with --include \"%s\"", p->zInclude);
+    return 0;
   }
-  glob_free(pInclude);
-  glob_free(pExclude);
-  return isValid;
+  narrow_warn_unused(p->pInclude, "--include");
+  narrow_warn_unused(p->pExclude, "--exclude");
+  narrow_compute_omit(p);
+  return 1;
 }
 
 /*
@@ -698,6 +747,13 @@ int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
 **    *  Otherwise the longest path wins, as it is the most specific.
 **    *  A path in --exclude wins over a GLOB in --include.
 **
+** The files in a directory often need some files of the directories above
+** it, such as makefiles.  Use --include-parent-files to keep those too.  With
+** "--include src/foo" or "--include src/f*", this adds the files directly in
+** src and in the root that do not match --exclude, but not the other
+** directories there.  A GLOB adds none if it has wildcards before its last
+** "/", or at its start.
+**
 ** The versioned settings in the .fossil-settings directory are always kept.
 ** It is an error if --include is used and no other file is kept, or if an
 ** entry is in both lists.  There is a warning for each entry that matches
@@ -716,13 +772,14 @@ int narrow_scope_is_valid(const char *zInclude, const char *zExclude){
 ** Options:
 **    -X|--exclude LIST       Files, directories and GLOBs to omit
 **    --include LIST          Files, directories and GLOBs to keep
+**    --include-parent-files  Also keep the files, such as makefiles, that are
+**                            directly in the directories above --include
 **    -l|--list               Also list the names of files that are kept
 **    --omitted               Like --list, but for files that are omitted
 **    -R|--repository REPO    Use repository REPO
 */
 void test_narrow_cmd(void){
-  char *zInclude;
-  char *zExclude;
+  NarrowScope scope;
   int listFlag;
   int omittedFlag;
   int nName, nNameOmit;       /* Number of filenames */
@@ -730,8 +787,7 @@ void test_narrow_cmd(void){
   i64 szBlob, szOmit;         /* Bytes of storage used by those artifacts */
   Stmt q;
 
-  zExclude = narrow_find_list("exclude", "X");
-  zInclude = narrow_find_list("include", 0);
+  narrow_find_options(&scope);
   listFlag = find_option("list","l",0)!=0;
   omittedFlag = find_option("omitted",0,0)!=0;
   db_find_and_open_repository(0, 0);
@@ -740,8 +796,7 @@ void test_narrow_cmd(void){
   verify_all_options();
   if( g.argc!=2 ) usage("?OPTIONS?");
 
-  narrow_verify_lists(zInclude, zExclude);
-  if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
+  if( !narrow_scope_is_valid(&scope) ) fossil_exit(1);
   if( listFlag || omittedFlag ){
     db_prepare(&q, "SELECT name FROM filename"
                    " WHERE (fnid IN narrow_name)<>%d ORDER BY name",
@@ -778,8 +833,7 @@ void test_narrow_cmd(void){
   fossil_print("kept artifacts that are a delta of an omitted one: %d\n",
     db_int(0, "SELECT count(*) FROM delta"
               " WHERE srcid IN narrow_omit AND rid NOT IN narrow_omit"));
-  fossil_free(zInclude);
-  fossil_free(zExclude);
+  narrow_free_scope(&scope);
 }
 
 /*
@@ -802,26 +856,25 @@ void test_narrow_cmd(void){
 **    -f|--force              Do not prompt for confirmation
 **    -X|--exclude LIST       Files, directories and GLOBs to omit
 **    --include LIST          Files, directories and GLOBs to keep
+**    --include-parent-files  Also keep the files, such as makefiles, that are
+**                            directly in the directories above --include
 */
 void test_narrow_prune_cmd(void){
-  char *zInclude;
-  char *zExclude;
+  NarrowScope scope;
   int forceFlag;
   int nPrune;
   i64 szBefore;
 
-  zExclude = narrow_find_list("exclude", "X");
-  zInclude = narrow_find_list("include", 0);
+  narrow_find_options(&scope);
   forceFlag = find_option("force","f",0)!=0;
 
   /* We should be done with options.. */
   verify_all_options();
-  if( g.argc!=3 || (zInclude==0 && zExclude==0) ){
+  if( g.argc!=3 || (scope.pInclude==0 && scope.pExclude==0) ){
     usage("?--include LIST? ?--exclude LIST? REPOSITORY");
   }
-  narrow_verify_lists(zInclude, zExclude);
   db_open_repository(g.argv[2]);
-  if( !narrow_scope_is_valid(zInclude, zExclude) ) fossil_exit(1);
+  if( !narrow_scope_is_valid(&scope) ) fossil_exit(1);
   if( !forceFlag ){
     Blob ans;
     char cReply;
@@ -835,7 +888,7 @@ void test_narrow_prune_cmd(void){
   }
   szBefore = file_size(g.argv[2], ExtFILE);
   db_begin_transaction();
-  narrow_set_scope(zInclude, zExclude);
+  narrow_set_scope(&scope);
   nPrune = narrow_prune();
   db_end_transaction(0);
   db_unprotect(PROTECT_ALL);
@@ -845,6 +898,5 @@ void test_narrow_prune_cmd(void){
   fossil_print("%,d artifacts deleted\n", nPrune);
   fossil_print("repository size: %,lld bytes, was %,lld\n",
                file_size(g.argv[2], ExtFILE), szBefore);
-  fossil_free(zInclude);
-  fossil_free(zExclude);
+  narrow_free_scope(&scope);
 }

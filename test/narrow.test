@@ -842,6 +842,15 @@ test narrow-clone-error {
   [sql_in clone-err.fossil "SELECT count(*) FROM phantom"]==0
 }
 cd $wd
+fossil clone $url clone-p.fossil --include src/in.txt --include-parent-files
+file copy co-full.fossil expect-p.fossil
+fossil test-narrow-prune -f --include src,root.txt expect-p.fossil
+test narrow-clone-parent {
+  [narrow_rows clone-p.fossil]==2 &&
+  [content_held clone-p.fossil] eq [content_held expect-p.fossil]
+}
+fossil pull -R clone-p.fossil
+test narrow-clone-parent-pull {[narrow_received]==0}
 test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
 
 # From a file.  This also omits what the original did not push.  A narrow
@@ -1256,8 +1265,38 @@ foreach {name opts result} {
               {a.png doc/b.png root.c src-2 src/foo/a.c src/foo/c.png}
   exclude     {--exclude src,x,y}
               {a.png doc/b.png root.c src-2}
+  parent      {--include src/foo --include-parent-files}
+              {a.png root.c src-2 src/config.h src/foo/a.c src/foo/c.png}
+  parent-top  {--include doc/ --include-parent-files}
+              {a.png doc/b.png root.c src-2}
+  parent-deep {--include y/z/build --include-parent-files}
+              {a.png root.c src-2 y/build y/z/build/b.o}
+  parent-two  {--include y/z,src/foo --include-parent-files}
+              {a.png root.c src-2 src/config.h src/foo/a.c src/foo/c.png
+               y/build y/z/build/b.o}
+  parent-name {--include src-2 --include-parent-files}
+              {a.png root.c src-2}
+  parent-file {--include src/foo/a.c --include-parent-files}
+              {a.png root.c src-2 src/config.h src/foo/a.c src/foo/c.png}
+  parent-glob {--include y/z* --include-parent-files}
+              {a.png root.c src-2 y/build y/z/build/b.o}
+  parent-deep-glob {--include doc,src/foo/*.c --include-parent-files}
+              {a.png doc/b.png root.c src-2 src/config.h src/foo/a.c
+               src/foo/c.png}
+  parent-start {--include doc,*/foo --include-parent-files}
+              {a.png doc/b.png root.c src-2 src/foo/a.c src/foo/c.png}
+  parent-mid  {--include doc,y/*/build --include-parent-files}
+              {a.png doc/b.png root.c src-2 y/z/build/b.o}
+  parent-top-glob {--include do* --include-parent-files}
+              {a.png doc/b.png root.c src-2}
+  parent-out  {--include src/foo -X *.png,root.c --include-parent-files}
+              {src-2 src/config.h src/foo/a.c}
+  parent-in   {--include src/foo -X src --include-parent-files}
+              {a.png root.c src-2 src/foo/a.c src/foo/c.png}
+  parent-root {--include . -X src,x,y,root.c --include-parent-files}
+              {a.png doc/b.png src-2}
 } {
-  test narrow-rule-$name {[narrow_list -l {*}$opts] eq $result}
+  test narrow-rule-$name {[narrow_list -l {*}$opts] eq [lrange $result 0 end]}
 }
 test narrow-rule-root {[narrow_list -l --include .] eq [lrange $all 0 end]}
 
@@ -1271,6 +1310,10 @@ foreach {name opts msg} {
   glob    {--include *.c,doc -X *.c}      {*"\*.c" is in both*}
   root    {-X .}                          {*would omit all files*}
   root-2  {--include src -X ./}           {*would omit all files*}
+  parent  {--include-parent-files}        {*needs a path in --include*}
+  parent-2 {-X src --include-parent-files} {*needs a path in --include*}
+  parent-3 {--include */foo,src/*/a.c,*.c --include-parent-files}
+          {*needs a path in --include*}
 } {
   fossil test-narrow {*}$opts -expectError
   test narrow-contradiction-$name {[string match $msg $RESULT]}
@@ -1287,6 +1330,7 @@ foreach {name opts narrow} {
   1 {--include .} 0
   2 {--include src,./} 0
   3 {--include . -X src} 1
+  4 {--include . --include-parent-files} 0
 } {
   file copy ../glob.fossil ../all-$name.fossil
   fossil test-narrow-prune -f {*}$opts ../all-$name.fossil
@@ -1305,6 +1349,36 @@ test narrow-again-saved {
   [sql_in ../again.fossil "SELECT group_concat(name) FROM phantom
      JOIN mlink ON fid=rid JOIN filename USING(fnid)"] eq {src/config.h}
 }
+
+# The repository remembers --include-parent-files
+#
+file copy ../glob.fossil ../parent.fossil
+fossil test-narrow-prune -f --include src/foo --include-parent-files \
+  -X *.png ../parent.fossil
+test narrow-parent-saved {
+  [sql_in ../parent.fossil "SELECT group_concat(name) FROM (
+     SELECT name FROM phantom JOIN mlink ON fid=rid JOIN filename USING(fnid)
+     ORDER BY name)"] eq
+  {a.png,doc/b.png,src/foo/c.png,x/build/a.o,y/build,y/z/build/b.o}
+}
+cd $wd
+file mkdir parent
+cd parent
+fossil open --nested ../parent.fossil
+test narrow-parent-open {
+  [files_here] eq {root.c src-2 src/config.h src/foo/a.c}
+}
+fossil status
+test narrow-parent-status {
+  [string match "*narrow:       include src/foo; include-parent-files 1;\
+                 exclude \*.png\n*" $RESULT]
+}
+cd $wd/glob
+
+# A wrong --include is an error, even if there are files in the root
+#
+fossil test-narrow --include none --include-parent-files -expectError
+test narrow-parent-none {[string match "*no file is in scope*" $RESULT]}
 
 # A GLOB does not match a file just because this is its name
 #
@@ -1340,6 +1414,9 @@ write_file doc/a "a2 doc changed\n"
 write_file doc/b "b doc\n"
 fossil add doc/b
 fossil commit -m p2
+write_file src/b "[string repeat "large " 200]\n"
+fossil add src/b
+fossil commit -m p3
 cd $wd
 file copy push.fossil push-full.fossil
 file copy push.fossil push-n.fossil
@@ -1369,10 +1446,10 @@ set lacks "*WARNING: the server asked for 2 files that this narrow clone omits*"
 push_to old-n push-n -expectError
 test narrow-push-lacks {[string match $lacks $RESULT]}
 test narrow-push-lacks-once {[regexp -all WARNING $RESULT]==1}
-test narrow-push-lacks-server {[state_of old-n] eq {3 2}}
+test narrow-push-lacks-server {[state_of old-n] eq {4 2}}
 
 # The server asks for the same files again at each round trip, as it receives
-# the rest in small parts
+# the rest in small parts.  The file src/b is larger than such a part.
 #
 file copy push-n.fossil push-slow.fossil
 fossil sql -R push-slow.fossil "REPLACE INTO config(name,value,mtime)
@@ -1381,7 +1458,7 @@ push_to old-slow push-slow -expectError
 test narrow-push-lacks-slow {
   [string match $lacks $RESULT] &&
   [regexp {.*Round-trips: (\d+)} $RESULT -> trips] && $trips>=3 &&
-  [state_of old-slow] eq {3 2}
+  [state_of old-slow] eq {4 2}
 }
 
 # Again, now that the server has the check-in
@@ -1392,7 +1469,7 @@ test narrow-push-lacks-again {[string match $lacks $RESULT]}
 # A push from a full clone completes the server
 #
 push_to old-n push-full
-test narrow-push-completed {[state_of old-n] eq {3 0}}
+test narrow-push-completed {[state_of old-n] eq {4 0}}
 push_to old-n push-n
 test narrow-push-completed-quiet {![string match "*WARNING*" $RESULT]}
 
@@ -1401,7 +1478,7 @@ test narrow-push-completed-quiet {![string match "*WARNING*" $RESULT]}
 #
 push_to old-full push-full
 test narrow-push-full {
-  ![string match "*WARNING*" $RESULT] && [state_of old-full] eq {3 0}
+  ![string match "*WARNING*" $RESULT] && [state_of old-full] eq {4 0}
 }
 push_to push push-n
 test narrow-push-complete {![string match "*WARNING*" $RESULT]}
