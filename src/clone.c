@@ -300,6 +300,7 @@ void clone_cmd(void){
     clone_ssh_db_set_options();
     url_get_password_if_needed();
     g.xlinkClusterOnly = 1;
+    g.zCloneCone = narrow_cone_cards(&scope);
     nErr = client_sync(syncFlags,CONFIGSET_ALL,0,0,0);
     g.xlinkClusterOnly = 0;
     verify_cancel();

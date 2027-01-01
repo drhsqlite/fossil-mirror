@@ -560,6 +560,100 @@ void narrow_free_scope(NarrowScope *p){
 }
 
 /*
+** Add an entry of --include or --exclude to the TEMP table narrow_cone.  A
+** GLOB is replaced by the directory that has all files that it can match.
+** The root has the path "".  An entry that cannot be the name of a file is
+** ignored.
+*/
+static void narrow_cone_add(const char *zEntry, int isIncluded){
+  char *zPath;
+  int n = narrow_path_length(zEntry);
+  if( narrow_entry_is_glob(zEntry) ){
+    n = (int)strcspn(zEntry, "*?[");
+    while( n>0 && zEntry[n-1]!='/' ) n--;
+    if( n>0 ) n--;
+  }else if( n==1 && zEntry[0]=='.' ){
+    n = 0;
+  }
+  zPath = mprintf("%.*s", n, zEntry);
+  if( n==0 || file_is_simple_pathname(zPath, 0) ){
+    db_multi_exec("REPLACE INTO narrow_cone VALUES(%Q,%d)", zPath, isIncluded);
+  }
+  fossil_free(zPath);
+}
+
+/*
+** The most "pragma cone" cards in a request.  Servers need not accept more.
+*/
+#define NARROW_MAX_CONE 255
+
+/*
+** Return the "pragma cone" cards that tell a server about the scope p, in
+** memory from fossil_malloc().  The result is an empty string if the server
+** must send all files.
+**
+** The cone has only paths, and the longest one decides, as in p.  It can have
+** more files than p, but never fewer:
+**
+**    *  A GLOB in --include becomes a directory, which has more files.
+**    *  A GLOB in --exclude is left out.
+**    *  If this gives the same path in both lists, it is included.
+**
+** The client omits the rest itself, so a server can ignore these cards.
+*/
+char *narrow_cone_cards(const NarrowScope *p){
+  Blob cards;
+  Stmt q;
+  const char *zPragma;
+  int i;
+  int nCard = 0;
+  int hasRoot;
+
+  db_multi_exec(
+    "DROP TABLE IF EXISTS temp.narrow_cone;"
+    "CREATE TEMP TABLE narrow_cone(path TEXT PRIMARY KEY, isIncluded INT);"
+  );
+  for(i=0; p->pExclude && i<p->pExclude->nPattern; i++){
+    const char *z = p->pExclude->azPattern[i];
+    if( !narrow_entry_is_glob(z) ) narrow_cone_add(z, 0);
+  }
+  if( p->pInclude==0 ) narrow_cone_add(".", 1);
+  for(i=0; p->pInclude && i<p->pInclude->nPattern; i++){
+    narrow_cone_add(p->pInclude->azPattern[i], 1);
+  }
+  db_multi_exec("DELETE FROM narrow_cone WHERE path GLOB '.fossil-settings/*'");
+  narrow_cone_add(".fossil-settings", 1);
+
+  /* If the root is included, then so are the files in parent directories */
+  hasRoot = db_exists("SELECT 1 FROM narrow_cone WHERE path=''");
+  zPragma = p->parentFiles && !hasRoot ? "cone-parents" : "cone";
+
+  /* Send only the paths that differ from the directory above that decides
+  ** for them.  Servers can refuse the others. */
+  blob_init(&cards, 0, 0);
+  db_prepare(&q,
+    "SELECT path, isIncluded FROM narrow_cone AS x"
+    " WHERE isIncluded<>coalesce("
+    "   (SELECT isIncluded FROM narrow_cone AS above"
+    "     WHERE above.path<>x.path"
+    "       AND (above.path='' OR"
+    "            substr(x.path,1,length(above.path)+1)=above.path||'/')"
+    "     ORDER BY length(above.path) DESC LIMIT 1), 0)"
+    " ORDER BY path"
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zPath = db_column_text(&q, 0);
+    blob_appendf(&cards, "pragma %s %F\n",
+                 db_column_int(&q, 1) ? zPragma : "cone-not",
+                 zPath[0] ? zPath : ".");
+    nCard++;
+  }
+  db_finalize(&q);
+  if( (hasRoot && nCard==1) || nCard>NARROW_MAX_CONE ) blob_truncate(&cards, 0);
+  return blob_str(&cards);
+}
+
+/*
 ** Remove from the narrow_omit table all artifacts that are needed to expand
 ** a delta of an artifact that is not in that table.  If bNamed is true, do
 ** this only for deltas of artifacts that are a file of some check-in.
@@ -776,12 +870,15 @@ int narrow_scope_is_valid(const NarrowScope *p){
 **                            directly in the directories above --include
 **    -l|--list               Also list the names of files that are kept
 **    --omitted               Like --list, but for files that are omitted
+**    --pragma                Only show the "pragma" cards that a sync sends to
+**                            tell the server about the scope
 **    -R|--repository REPO    Use repository REPO
 */
 void test_narrow_cmd(void){
   NarrowScope scope;
   int listFlag;
   int omittedFlag;
+  int pragmaFlag;
   int nName, nNameOmit;       /* Number of filenames */
   int nBlob, nBlobOmit;       /* Number of artifacts with content */
   i64 szBlob, szOmit;         /* Bytes of storage used by those artifacts */
@@ -790,12 +887,17 @@ void test_narrow_cmd(void){
   narrow_find_options(&scope);
   listFlag = find_option("list","l",0)!=0;
   omittedFlag = find_option("omitted",0,0)!=0;
+  pragmaFlag = find_option("pragma",0,0)!=0;
   db_find_and_open_repository(0, 0);
 
   /* We should be done with options.. */
   verify_all_options();
   if( g.argc!=2 ) usage("?OPTIONS?");
 
+  if( pragmaFlag ){
+    fossil_print("%s", narrow_cone_cards(&scope));
+    return;
+  }
   if( !narrow_scope_is_valid(&scope) ) fossil_exit(1);
   if( listFlag || omittedFlag ){
     db_prepare(&q, "SELECT name FROM filename"

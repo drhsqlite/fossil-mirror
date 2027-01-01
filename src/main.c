@@ -216,6 +216,7 @@ struct Global {
   int httpUseSSL;         /* True to use an SSL codec for HTTP traffic */
   void *httpSSLConn;      /* The SSL connection */
   int xlinkClusterOnly;   /* Set when cloning.  Only process clusters */
+  char *zCloneCone;       /* Set when cloning.  See narrow_cone_cards() */
   int fTimeFormat;        /* 1 for UTC.  2 for localtime.  0 not yet selected */
   int *aCommitFile;       /* Array of files to be committed */
   int markPrivate;        /* All new artifacts are private if true */

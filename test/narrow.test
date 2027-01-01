@@ -1621,5 +1621,100 @@ test narrow-sync-integrity {
 }
 
 ###############################################################################
+# The cards that tell a server about the scope.  They have only paths, so they
+# can describe more files than the scope, but never fewer.
+
+proc cone_of {args} {
+  fossil test-narrow --pragma {*}$args -R $::wd/glob.fossil
+  string map {"pragma " ""} [split [normalize_result] \n]
+}
+set many {}
+for {set i 0} {$i<254} {incr i} {lappend many d$i}
+set many [join $many ,]
+foreach {name opts cards} {
+  none    {} {}
+  all     {--include .} {}
+  path    {--include src/foo/,doc/b.png}
+          {{cone .fossil-settings} {cone doc/b.png} {cone src/foo}}
+  nested  {--include src,src/foo/a.c,doc,doc/x --exclude src/foo,src/foo/x}
+          {{cone .fossil-settings} {cone doc} {cone src} {cone-not src/foo}
+           {cone src/foo/a.c}}
+  outside {--include src --exclude doc,src/foo}
+          {{cone .fossil-settings} {cone src} {cone-not src/foo}}
+  exclude {-X src,doc -X src/foo}
+          {{cone .} {cone-not doc} {cone-not src}}
+  root    {--include .,src/foo -X src}
+          {{cone .} {cone-not src} {cone src/foo}}
+  glob    {--include src/f*,y/*/build}
+          {{cone .fossil-settings} {cone src} {cone y}}
+  glob-all {--include src,*.png} {}
+  glob-out {--include src -X *.png,src/foo/*.c}
+          {{cone .fossil-settings} {cone src}}
+  glob-only-out {-X *.png} {}
+  glob-same {--include src/foo/*.c,doc -X src/foo}
+          {{cone .fossil-settings} {cone doc} {cone src/foo}}
+  parent  {--include src/foo --include-parent-files -X src/foo/a.c}
+          {{cone-parents .fossil-settings} {cone-parents src/foo}
+           {cone-not src/foo/a.c}}
+  parent-root {--include .,src -X y --include-parent-files}
+          {{cone .} {cone-not y}}
+  settings {-X .fossil-settings,.fossil-settings/x,doc}
+          {{cone .} {cone-not doc}}
+  space   {--include "'a b'"}
+          {{cone .fossil-settings} {cone a\sb}}
+  invalid {--include src,/doc,../x -X src/../y}
+          {{cone .fossil-settings} {cone src}}
+} {
+  test narrow-cone-$name {[cone_of {*}$opts] eq [lrange $cards 0 end]}
+}
+test narrow-cone-max {[llength [cone_of --include $many]]==255}
+test narrow-cone-too-many {[cone_of --include $many,x] eq {}}
+
+# The requests that a clone, a pull and a push send.  A server acts on a clone
+# card as soon as it reads it, so the cone comes first.  With --httptrace there
+# is always some output on stderr.
+#
+file mkdir trace
+cd trace
+proc requests {args} {
+  file delete {*}[glob -nocomplain http-*.txt]
+  fossil {*}$args --httptrace -expectError
+  set out {}
+  foreach f [lsort -dictionary [glob -nocomplain http-request-*.txt]] {
+    set cards {}
+    foreach line [split [read_file $f] \n] {
+      if {[regexp {^(pragma cone.*|clone|pull|push)\M} $line -> card]} {
+        lappend cards $card
+      }
+    }
+    lappend out $cards
+  }
+  return $out
+}
+set server [test_start_server $wd/sync.fossil stopArg]
+set url http://127.0.0.1:[lindex $server 1]/
+set cone {{pragma cone .fossil-settings} {pragma cone src}}
+set out [requests clone $url trace-n.fossil --include src]
+test narrow-cone-clone {
+  [narrow_rows trace-n.fossil]>0 && [llength $out]>=2 &&
+  [lindex $out 0] eq "$cone clone" &&
+  [lsearch -not $out "$cone*"]<0
+}
+set out [requests pull -R trace-n.fossil]
+test narrow-cone-pull {[llength $out]>=1 && [lsearch -not $out "$cone pull"]<0}
+set out [requests sync -R trace-n.fossil]
+test narrow-cone-sync {[lindex $out 0] eq "$cone pull push"}
+set out [requests push -R trace-n.fossil]
+test narrow-cone-push {[lindex $out 0] eq "push"}
+set out [requests clone $url trace-f.fossil]
+test narrow-cone-normal-clone {
+  [lindex $out 0] eq "clone" && ![string match "*cone*" $out]
+}
+set out [requests pull -R trace-f.fossil]
+test narrow-cone-normal-pull {[lindex $out 0] eq "pull"}
+cd $wd
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+
+###############################################################################
 
 test_cleanup

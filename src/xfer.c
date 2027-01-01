@@ -2231,6 +2231,7 @@ int client_sync(
   unsigned int mHttpFlags;/* Flags for the http_exchange() subsystem */
   const int bOutIsTty = fossil_isatty(fossil_fileno(stdout));
   const int isNarrow = repository_is_narrow();
+  const char *zCone = "";   /* Cards with the scope of a narrow clone */
 
   bag_init(&notHeld);
   if( pnRcvd ) *pnRcvd = 0;
@@ -2293,6 +2294,18 @@ int client_sync(
   if( syncFlags & SYNC_PRIVATE ){
     blob_append(&send, "pragma send-private\n", -1);
   }
+
+  /* Tell the server which files a narrow clone needs.  A server acts on a
+  ** clone card as soon as it sees it, so this comes before. */
+  if( syncFlags & SYNC_CLONE ){
+    zCone = g.zCloneCone;
+  }else if( (syncFlags & SYNC_PULL) && isNarrow ){
+    NarrowScope scope;
+    narrow_get_scope(&scope);
+    zCone = narrow_cone_cards(&scope);
+    narrow_free_scope(&scope);
+  }
+  blob_append(&send, zCone, -1);
 
   /* Figure out which check-in to lock */
   if( syncFlags & SYNC_CKIN_LOCK ){
@@ -2594,6 +2607,7 @@ int client_sync(
     if( syncFlags & SYNC_PRIVATE ){
       blob_append(&send, "pragma send-private\n", -1);
     }
+    blob_append(&send, zCone, -1);
 
     /* Begin constructing the next message (which might never be
     ** sent) by beginning with the pull or push cards
