@@ -1,5 +1,5 @@
-C Consistently\shave\s-n\sas\sshort\soption\sfor\s--dry-run.
-D 2027-01-01T00:54:28.175
+C rebuild\scrosslinking\sbugs:\s(A)\sfix\stechnote\sordering.\s(B)\san\sattachment\scrosslinked\sbefore\sthe\swiki\spage\sit's\sattached\sto\swas\snot\sshowing\sup.
+D 2027-01-01T03:39:29.704
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -507,7 +507,7 @@ F src/login.js 3a7accefb8586f3f4587d5bb34eeb393caee7fff9500951d653f3a401cf65b3a
 F src/lookslike.c efdf21fe8794cd51bf337acf64b347bdd4b2933ca78fd49bd2f08577ce891e7f
 F src/main.c 06030431d213c789a6f3421016874ed236fde8d05ccf2890297604ec8b64424b
 F src/main.mk cc9956e9477d8400bcacbca1a1882ca3bee8470a80f53767577e1e4e090b2694
-F src/manifest.c 3a1537e44d422812544ec8629395dca970426e3be431e7c69ff0400da35d0725
+F src/manifest.c cb9a41c715061d90c294b5ea8b315ca12807f5ce2805f5c6c80b26869880265b
 F src/markdown.c 6d8f9e437cb2322efce172408af2746f7f8633d2c7e977b02a3c7465f84ceec2
 F src/markdown.md 8beaf2d3006eafc7ba1569f40be6db022951b440fe42d658d0b609fe33b57165
 F src/markdown_html.c beab4a08dd0848741ef2995196df9b499b79bbabb3e28884b7513b529486590f
@@ -1044,8 +1044,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P f559cf92f68a534852c3a8c2a6f3e2df8f72bd0f85d3995315835ef093e93046
-R a9dd51d43c73e6f7a344154f3a9ff1c7
-U danield
-Z 57133c39dc84f00e64e369256f3deb0f
+P 1e97bd0efcb8a026ef412c17eff7ac24e42b598d563f2763359f9c0641ffe1d1
+R f0db8edb07f91cd0a9b0dc372ff516c6
+U stephan
+Z 457da7389983764f9bc274323fcd7bb3
 # Remove this line to create a well-formed Fossil manifest.
