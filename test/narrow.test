@@ -546,10 +546,6 @@ file mkdir lock
 cd lock
 fossil open --nested --nosync ../lock.fossil
 write_file src/one.c "one, changed in a narrow clone\n"
-fossil commit -m bad --no-warnings -expectError
-test narrow-commit {
-  [string match "*\"commit\" is not supported in a narrow clone*" $RESULT]
-}
 foreach cmd {merge cherrypick {merge --backout}} {
   fossil {*}$cmd --force prev -expectError
   test narrow-[string trimleft [lindex $cmd end] -] {
@@ -1013,8 +1009,8 @@ test narrow-mv-inside {
 cd $wd
 
 ###############################################################################
-# "fossil commit" in a narrow check-out.  For now only as a --dry-run, which
-# prints the manifest.  It must be the same as from a full check-out.
+# "fossil commit" in a narrow check-out.  The manifest, which --dry-run prints,
+# must be the same as from a full check-out.
 
 fossil new ci.fossil
 fossil sql -R ci.fossil "INSERT INTO user(login,cap) VALUES('bob','s')"
@@ -1030,6 +1026,8 @@ foreach f {src/a src/b src/c src/x doc/a doc/exe doc/old zz} {
 if {!$is_windows} {
   file attributes src/x -permissions 0755
   file attributes doc/exe -permissions 0755
+  fossil settings allow-symlinks on
+  file link -symbolic doc/link a
 }
 commit_all i1 --tag i1
 fossil mv --hard doc/old doc/renamed
@@ -1109,20 +1107,16 @@ test narrow-commit-dry-run {
   [checkins ci-n.fossil]==3 &&
   [sql_in ci-n.fossil "SELECT count(*) FROM unsent"]==0
 }
+
+# A commit stops if the check-out is not consistent with its parent, and
+# stores nothing
+#
 cd ci-narrow
 write_file src/a "edited\n"
-fossil commit -m real --no-prompt -expectError
-test narrow-commit-refused {
-  [string match "*not supported in a narrow clone*" $RESULT] &&
-  [checkins ../ci-n.fossil]==3
-}
-
-# A commit stops if the check-out is not consistent with its parent
-#
 proc commit_stops {msg} {
-  fossil commit --dry-run --no-prompt -m x -expectError
+  fossil commit --no-prompt -m x -expectError
   expr {[string match "*$msg*commit stopped*1 problem*" $::RESULT] &&
-        ![string match "*New_Version*" $::RESULT]}
+        [checkins ../ci-n.fossil]==3}
 }
 fossil sql "UPDATE vfile SET vid=-vid WHERE pathname='src/b'"
 test narrow-guard-lost {[commit_stops "src/b: missing from the check-out"]}
@@ -1149,6 +1143,61 @@ fossil add --reset
 fossil sql "UPDATE config SET value='src' WHERE name='narrow-include'"
 fossil commit --dry-run --no-prompt -m x
 test narrow-guard-ok {$::CODE==0 && [string match "*New_Version*" $RESULT]}
+fossil revert
+fossil clean --force
+cd $wd
+
+# A series of real commits, each on top of the one before.  If a check-in has
+# the same hash in both repositories, then it is the same.
+#
+fossil settings repo-cksum off -R ci.fossil
+set day 10
+foreach {n script args} {
+  edit    edit {}
+  add     {write_file src/new "new\n"; fossil add src/new} {}
+  rename  {fossil mv --hard src/b src/moved; write_file src/moved "m\n"} {}
+  delete  {fossil rm --hard src/c} {}
+  chmod   {if {!$::is_windows} {file attributes src/x -permissions 0644}
+           write_file src/new "new 2\n"} {}
+  link    {if {!$::is_windows} {file link -symbolic src/link a}
+           write_file src/new "new 3\n"; fossil addremove} {}
+  unlink  {file delete src/link; write_file src/new "new 4\n"
+           fossil addremove} {}
+  partial {write_file src/a "a 3\n"; write_file src/x "x 3\n"} {src/a}
+  rest    {} {}
+  delta   {write_file src/a "a 4\n"} {--delta}
+  delta-2 {write_file src/a "a 5\n"} {--delta}
+  full    {write_file src/a "a 6\n"} {--baseline}
+  empty   {} {--allow-empty}
+  branch  {write_file src/a "a 7\n"} {--branch b1 --tag t1}
+  close   {write_file src/a "a 8\n"} {--close}
+  fork    {fossil update t1; write_file src/a "a 9\n"} {--allow-fork}
+  private {write_file src/a "a 10\n"} {--private}
+} {
+  incr day
+  set out {}
+  foreach dir {ci-narrow ci-full} {
+    cd $wd/$dir
+    eval $script
+    fossil commit --no-prompt -m $n --user-override bob \
+      --date-override 2027-01-${day}T00:00:00 {*}$args
+    lappend out "[normalize_result]\nexit code $CODE"
+  }
+  test narrow-commit-real-$n {
+    [lindex $out 0] eq [lindex $out 1] &&
+    [string match "*New_Version: *exit code 0" [lindex $out 0]]
+  }
+}
+cd $wd
+test narrow-commit-real-all {
+  [checkins ci-n.fossil]==20 && [checkins ci.fossil]==20
+}
+fossil test-integrity -R ci-n.fossil
+test narrow-commit-real-integrity {$CODE==0}
+cd ci-narrow
+test narrow-commit-real-files {
+  [files_here] eq {src/a src/moved src/new src/x} && [changes_here] eq ""
+}
 cd $wd
 
 # A new file cannot be in a directory that has the name of an omitted file, or
@@ -1490,6 +1539,86 @@ foreach r {push push-n} {
 }
 push_to push push-n
 test narrow-push-unknown {![string match "*WARNING*" $RESULT]}
+
+###############################################################################
+# Work in a narrow clone with autosync, next to a full clone.  The server has
+# all content.
+
+fossil new sync.fossil
+file mkdir sync
+cd sync
+fossil open --nested ../sync.fossil
+file mkdir src doc
+foreach f {src/a src/b doc/a doc/b} {write_file $f "$f\n"}
+fossil add src doc
+fossil commit -m s1
+cd $wd
+fossil user capabilities nobody s -R sync.fossil
+set server [test_start_server sync.fossil stopArg]
+set url http://127.0.0.1:[lindex $server 1]/
+cd clones
+fossil clone $url sync-n.fossil --include src --workdir sync-n --nested
+fossil clone $url sync-f.fossil --workdir sync-f --nested
+foreach dir {sync-n sync-f} {
+  cd $wd/clones/$dir
+  fossil settings autosync on
+  fossil settings mtime-changes off
+}
+
+cd $wd/clones/sync-n
+write_file src/a "narrow\n"
+fossil commit -m s2
+test narrow-sync-commit {
+  [checkins $wd/sync.fossil]==3 && ![string match "*WARNING*" $RESULT]
+}
+cd $wd/clones/sync-f
+fossil update
+test narrow-sync-update {
+  [files_here] eq {doc/a doc/b src/a src/b} && [read_file src/a] eq "narrow\n"
+}
+
+# The full clone is first
+#
+write_file src/b "full\n"
+write_file doc/a "full\n"
+fossil commit -m s3
+cd $wd/clones/sync-n
+write_file src/a "narrow 2\n"
+fossil commit -m s4 -expectError
+test narrow-sync-race {
+  [string match "*fork*" $RESULT] && [checkins $wd/sync.fossil]==4
+}
+fossil update
+fossil commit -m s4
+test narrow-sync-after-race {
+  [checkins $wd/sync.fossil]==5 && [read_file src/b] eq "full\n" &&
+  [files_here] eq {src/a src/b} && [changes_here] eq ""
+}
+
+# The narrow clone is first
+#
+write_file src/new "new\n"
+fossil add src/new
+fossil commit -m s5
+cd $wd/clones/sync-f
+write_file doc/b "full 2\n"
+fossil commit -m s6 -expectError
+test narrow-sync-race-full {
+  [string match "*fork*" $RESULT] && [checkins $wd/sync.fossil]==6
+}
+fossil update
+fossil commit -m s6
+test narrow-sync-result {
+  [checkins $wd/sync.fossil]==7 &&
+  [files_here] eq {doc/a doc/b src/a src/b src/new} &&
+  [read_file doc/a] eq "full\n" && [read_file src/a] eq "narrow 2\n"
+}
+cd $wd
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+fossil test-integrity -R sync.fossil
+test narrow-sync-integrity {
+  $CODE==0 && [sql_in sync.fossil "SELECT count(*) FROM phantom"]==0
+}
 
 ###############################################################################
 

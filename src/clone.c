@@ -120,8 +120,8 @@ void delete_private_content(void){
 **
 ** The --include and --exclude options make a narrow clone, which has all
 ** check-ins but omits the content of some files.  See the [[test-narrow]]
-** command for how to choose the files.  Commit and merge do not work yet in
-** a narrow clone, and older versions of Fossil refuse to use one.
+** command for how to choose the files.  Merge does not work yet in a narrow
+** clone, and older versions of Fossil refuse to use one.
 **
 ** By default, the current login name is used to create the default
 ** admin user for the new clone. This can be overridden using

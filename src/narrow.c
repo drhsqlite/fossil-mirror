@@ -847,8 +847,8 @@ void test_narrow_cmd(void){
 **
 ** This is for testing only.  USE IT ONLY ON A COPY OF A REPOSITORY.  The
 ** content is permanently deleted, and most other commands do not know yet
-** about narrow clones.  Commit and merge refuse to run, and older versions
-** of Fossil refuse to use REPOSITORY.
+** about narrow clones.  Merge refuses to run, and older versions of Fossil
+** refuse to use REPOSITORY.
 **
 ** The user is prompted to confirm unless the --force option is used.
 **
