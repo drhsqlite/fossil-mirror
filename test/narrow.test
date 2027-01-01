@@ -208,6 +208,8 @@ write_file doc/new.txt "version 2\n$body"
 fossil commit -m c5
 write_file doc/new.txt "version 3\n$body"
 fossil commit -m c6
+set h1 [hash_of "version 1\n$body"]
+set h2 [hash_of "version 2\n$body"]
 set v1 [rid_of "version 1\n$body"]
 set v2 [rid_of "version 2\n$body"]
 set v3 [rid_of "version 3\n$body"]
@@ -827,9 +829,17 @@ test narrow-clone-open {
 }
 cd ..
 
-# With a wrong --include, the result is a complete clone and an error
+# With a wrong --include, the server sends no files, and nothing is left.  But
+# if it has sent all files, then keep them.  This is the case for a GLOB that
+# starts with a wildcard, as the server is not told about it.
 #
 fossil clone $url clone-err.fossil --include none --workdir clone-err \
+  --nested -expectError
+test narrow-clone-error-served {
+  [string match "*no file is in scope*clone aborted*" $RESULT] &&
+  [glob -nocomplain clone-err*] eq ""
+}
+fossil clone $url clone-err.fossil --include *.none --workdir clone-err \
   --nested -expectError
 test narrow-clone-error {
   [string match "*no file is in scope*complete clone*" $RESULT] &&
@@ -1713,6 +1723,148 @@ test narrow-cone-normal-clone {
 set out [requests pull -R trace-f.fossil]
 test narrow-cone-normal-pull {[lindex $out 0] eq "pull"}
 cd $wd
+test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+
+###############################################################################
+# The server side of a clone.  src/old.c is a delta of an omitted file here,
+# see $h1 and $h2 above.
+
+write_file "doc/a b.txt" "space\n"
+fossil add "doc/a b.txt"
+fossil commit -m space
+fossil backup served.fossil
+fossil sql -R served.fossil "DELETE FROM unsent"
+
+# Send the cards in a request to a server for served.fossil.  Return 1 if the
+# server says that it applied the cone, followed by the hashes that it sent.
+#
+proc reply_to {cards args} {
+  global reply
+  set body "[join $cards \n]\n"
+  write_file serve-in.tmp "POST /xfer HTTP/1.0\r
+Content-Type: application/x-fossil-debug\r
+Content-Length: [string length $body]\r
+\r
+$body"
+  file delete serve-out.tmp
+  fossil http --in serve-in.tmp --out serve-out.tmp --ipaddr 127.0.0.1 \
+    --nojail {*}$args served.fossil
+  set reply [read_file serve-out.tmp]
+  set out [regexp -line {^pragma cone-served$} $reply]
+  foreach {all hash} [regexp -all -inline -line {^cfile ([0-9a-f]+) } $reply] {
+    lappend out $hash
+  }
+  return [concat [lindex $out 0] [lsort [lrange $out 1 end]]]
+}
+set version "pragma client-version 22900 20270101 120000"
+proc clone_reply {cards} {
+  set request [list $::version]
+  foreach c $cards {lappend request "pragma $c"}
+  reply_to [lappend request "clone 3 1"] --localauth
+}
+
+# The server sends the same as what a narrow clone holds after it has pruned
+# a complete clone.
+#
+foreach {name cards opts} {
+  path    {{cone src}} {--include src}
+  file    {{cone src/old.c}} {--include src/old.c}
+  not     {{cone src} {cone-not src/one.c}} {--include src -X src/one.c}
+  nested  {{cone .} {cone-not src} {cone src/old.c}}
+          {--include .,src/old.c -X src}
+  parent  {{cone-parents src/old.c}}
+          {--include src/old.c --include-parent-files}
+  space   {{cone src} {cone doc/a\sb.txt}} {--include "src,'doc/a b.txt'"}
+  root    {{cone .}} {--include .}
+} {
+  file copy -force served.fossil serve-n.fossil
+  fossil test-narrow-prune -f {*}$opts serve-n.fossil
+  test narrow-serve-$name {
+    [clone_reply $cards] eq "1 [content_held serve-n.fossil]"
+  }
+}
+
+# The source of a delta is not sent, so send the full content
+#
+set out [clone_reply {{cone src}}]
+test narrow-serve-delta {
+  [lsearch $out $h1]>0 && [lsearch $out $h2]<0 &&
+  [regexp -line "^cfile $h1 \\d+ \\d+\$" $reply]
+}
+
+# Private files are never omitted, but only sent if the client asks for them
+#
+set private [hash_of "private\n"]
+test narrow-serve-not-private {[lsearch $out $private]<0}
+set out [clone_reply {{cone src} send-private}]
+test narrow-serve-private {[lindex $out 0]==1 && [lsearch $out $private]>0}
+
+# Without a cone, or with one that is not valid, the server sends all files
+#
+set all [content_held served.fossil]
+set many {}
+for {set i 0} {$i<256} {incr i} {lappend many "cone d$i"}
+foreach {name cards} [list \
+  none     {} \
+  mixed    {{cone src} {cone-parents doc}} \
+  only-not {{cone-not doc}} \
+  both     {{cone src} {cone-not src}} \
+  glob     {{cone src} {cone d*}} \
+  quote    {{cone src} {cone d"oc}} \
+  dotdot   {{cone src/../doc}} \
+  slash    {{cone src/}} \
+  no-path  {{cone src} cone} \
+  extra    {{cone src doc}} \
+  many     $many \
+  long     [list {cone src} "cone [string repeat x 5000]"] \
+  other    {{cone-served src} {cones src}} \
+] {
+  test narrow-serve-all-$name {[clone_reply $cards] eq "0 $all"}
+}
+test narrow-serve-delta-all {
+  [regexp -line "^cfile $h1 $h2 \\d+ \\d+\$" $reply]
+}
+
+# Only for a clone that the user may do, and not for older protocols
+#
+fossil user capabilities nobody o -R served.fossil
+set out [reply_to [list $version "pragma cone src" "clone 3 1"]]
+test narrow-serve-nobody {
+  $out eq 0 && [string first {error not\sauthorized\sto\sclone} $reply]>0
+}
+set out [reply_to [list $version "pragma cone src" "clone 2 1"] --localauth]
+test narrow-serve-old {
+  $out eq 0 && [string match "*file $h2 *" $reply]
+}
+
+# A real clone, with only a few artifacts in each reply
+#
+file copy served.fossil served-1.fossil
+fossil sql -R served-1.fossil \
+  "REPLACE INTO config(name,value,mtime) VALUES('max-download',300,now())"
+fossil user capabilities nobody g -R served-1.fossil
+set server [test_start_server served-1.fossil stopArg]
+set url http://127.0.0.1:[lindex $server 1]/
+file delete serve-n.fossil
+fossil clone $url serve-n.fossil --include src
+set percents [regexp -all -inline {\d+\.\d% complete} $RESULT]
+test narrow-serve-percent {
+  [llength $percents]>0 &&
+  [lindex [lsort -dictionary $percents] end] eq "100.0% complete"
+}
+set trips 0
+regexp {Round-trips: (\d+) +Artifacts sent: 0 +received: \d+\s*\n} $RESULT \
+  all trips
+test narrow-serve-trips {$trips>3}
+file copy -force served.fossil expect-n.fossil
+fossil test-narrow-prune -f --include src expect-n.fossil
+test narrow-serve-small {
+  [content_held serve-n.fossil] eq [content_held expect-n.fossil]
+}
+fossil test-integrity -R serve-n.fossil
+test narrow-serve-integrity {[string match "* 0 errors*" $RESULT]}
+fossil pull -R serve-n.fossil
+test narrow-serve-pull {[narrow_received]==0}
 test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
 
 ###############################################################################

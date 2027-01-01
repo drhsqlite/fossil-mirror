@@ -206,10 +206,13 @@ static int fKeepRid1;       /* Flag to preserve RID=1 on de- and reconstruct */
 
 /*
 ** Draw the percent-complete message.
-** The input is actually the permill complete.
+** The input is actually the permill complete.  It can be more than 1000, as
+** the rebuild also counts the phantoms that it adds, such as the files that
+** a narrow clone omits.
 */
 static void percent_complete(int permill){
   static int lastOutput = -1;
+  if( permill>1000 ) permill = 1000;
   if( permill>lastOutput ){
     fossil_print("  %d.%d%% complete...\r", permill/10, permill%10);
     fflush(stdout);

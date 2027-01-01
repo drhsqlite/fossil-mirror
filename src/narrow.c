@@ -583,9 +583,11 @@ static void narrow_cone_add(const char *zEntry, int isIncluded){
 }
 
 /*
-** The most "pragma cone" cards in a request.  Servers need not accept more.
+** The most "pragma cone" cards in a request, and the most bytes in the path
+** of such a card.  Servers need not accept more.
 */
-#define NARROW_MAX_CONE 255
+#define NARROW_MAX_CONE       255
+#define NARROW_MAX_CONE_PATH  4096
 
 /*
 ** Return the "pragma cone" cards that tell a server about the scope p, in
@@ -651,6 +653,87 @@ char *narrow_cone_cards(const NarrowScope *p){
   db_finalize(&q);
   if( (hasRoot && nCard==1) || nCard>NARROW_MAX_CONE ) blob_truncate(&cards, 0);
   return blob_str(&cards);
+}
+
+/*
+** Load the "pragma cone" cards in pCards into the scope *p, which the caller
+** must free using narrow_free_scope().  This is for a server, so do not trust
+** the cards.  Return false if they are not valid, or if there are none.
+*/
+static int narrow_parse_cone(Blob *pCards, NarrowScope *p){
+  Blob line;
+  Blob aToken[4];
+  Blob include = empty_blob;
+  Blob exclude = empty_blob;
+  int nCard = 0;
+  int nParents = 0;         /* Number of cone-parents cards */
+  int nNot = 0;             /* Number of cone-not cards */
+  int isValid = 1;
+  int i;
+
+  blob_zero(&line);
+  blobarray_zero(aToken, count(aToken));
+  while( isValid && blob_line(pCards, &line) ){
+    int isNot;
+    char *zPath;
+    if( blob_tokenize(&line, aToken, count(aToken))!=3
+     || blob_size(&aToken[2])>NARROW_MAX_CONE_PATH
+     || ++nCard>NARROW_MAX_CONE
+    ){
+      isValid = 0;
+      break;
+    }
+    isNot = blob_eq(&aToken[1], "cone-not");
+    nNot += isNot;
+    nParents += blob_eq(&aToken[1], "cone-parents");
+    zPath = mprintf("%b", &aToken[2]);
+    defossilize(zPath);
+    /* All paths are literal, so a GLOB is not valid.  The path is between
+    ** quotes in the list, so it cannot have a quote. */
+    isValid = strpbrk(zPath, "*?[\"")==0
+           && (strcmp(zPath, ".")==0 || file_is_simple_pathname(zPath, 0));
+    blob_appendf(isNot ? &exclude : &include, "\"%s\",", zPath);
+    fossil_free(zPath);
+  }
+  p->zInclude = blob_str(&include);
+  p->zExclude = blob_str(&exclude);
+  p->pInclude = glob_create(p->zInclude);
+  p->pExclude = glob_create(p->zExclude);
+  p->parentFiles = nParents>0;
+  if( p->pInclude==0 ) return 0;
+  if( nParents>0 && nParents+nNot<nCard ) return 0;
+  for(i=0; i<p->pInclude->nPattern; i++){
+    if( narrow_list_has_entry(p->pExclude, p->pInclude->azPattern[i]) ){
+      return 0;
+    }
+  }
+  return isValid;
+}
+
+/*
+** Compute the TEMP table narrow_omit, with the artifacts that a server does
+** not send to a client that sent the "pragma cone" cards in pCards.  Return
+** false if the server must send everything.
+*/
+int narrow_compute_cone(Blob *pCards){
+  NarrowScope scope;
+  int isValid = narrow_parse_cone(pCards, &scope);
+  if( isValid ) narrow_compute_omit(&scope);
+  narrow_free_scope(&scope);
+  return isValid;
+}
+
+/*
+** Return true if the artifact rid is in the TEMP table narrow_omit.
+*/
+int narrow_rid_is_omitted(int rid){
+  static Stmt q;
+  int isOmitted;
+  db_static_prepare(&q, "SELECT 1 FROM narrow_omit WHERE rid=:rid");
+  db_bind_int(&q, ":rid", rid);
+  isOmitted = db_step(&q)==SQLITE_ROW;
+  db_reset(&q);
+  return isOmitted;
 }
 
 /*

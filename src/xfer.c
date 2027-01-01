@@ -52,6 +52,7 @@ struct Xfer {
   int resync;         /* Send igot cards for all holdings */
   u8 syncPrivate;     /* True to enable syncing private content */
   u8 nextIsPrivate;   /* If true, next "file" received is a private */
+  u8 hasCone;         /* Do not send the artifacts in TEMP table narrow_omit */
   u32 remoteVersion;  /* Version of fossil running on the other side */
   u32 remoteDate;     /* Date for specific client software edition */
   u32 remoteTime;     /* Time of date corresponding on remoteDate */
@@ -699,6 +700,9 @@ static void send_file(Xfer *pXfer, int rid, Blob *pUuid, int nativeDelta){
 ** Send the file identified by rid as a compressed artifact.  Basically,
 ** send the content exactly as it appears in the BLOB table using
 ** a "cfile" card.
+**
+** Send the full content instead of a delta if the other side does not
+** get the source of the delta.
 */
 static void send_compressed_file(Xfer *pXfer, int rid){
   const char *zContent;
@@ -708,12 +712,13 @@ static void send_compressed_file(Xfer *pXfer, int rid){
   int szC;
   int rc;
   int isPrivate;
-  int srcIsPrivate;
+  int sendFull;
   static Stmt q1;
   Blob fullContent;
 
   isPrivate = content_is_private(rid);
   if( isPrivate && pXfer->syncPrivate==0 ) return;
+  if( pXfer->hasCone && narrow_rid_is_omitted(rid) ) return;
   db_static_prepare(&q1,
     "SELECT uuid, size, content, delta.srcid IN private,"
          "  (SELECT uuid FROM blob WHERE rid=delta.srcid)"
@@ -729,7 +734,7 @@ static void send_compressed_file(Xfer *pXfer, int rid){
     szU = db_column_int(&q1, 1);
     szC = db_column_bytes(&q1, 2);
     zContent = db_column_raw(&q1, 2);
-    srcIsPrivate = db_column_int(&q1, 3);
+    sendFull = !isPrivate && db_column_int(&q1, 3);
     zDelta = db_column_text(&q1, 4);
     if( isPrivate ) blob_append(pXfer->pOut, "private\n", -1);
     if( pXfer->remoteVersion<20000 && db_column_bytes(&q1,0)!=HNAME_LEN_SHA1 ){
@@ -737,8 +742,14 @@ static void send_compressed_file(Xfer *pXfer, int rid){
       db_reset(&q1);
       return;
     }
+    if( pXfer->hasCone && zDelta
+     && narrow_rid_is_omitted(delta_source_rid(rid))
+     && content_is_available(rid)
+    ){
+      sendFull = 1;
+    }
     blob_appendf(pXfer->pOut, "cfile %s ", zUuid);
-    if( !isPrivate && srcIsPrivate ){
+    if( sendFull ){
       content_get(rid, &fullContent);
       szU = blob_size(&fullContent);
       blob_compress(&fullContent, &fullContent);
@@ -757,7 +768,7 @@ static void send_compressed_file(Xfer *pXfer, int rid){
     if( blob_buffer(pXfer->pOut)[blob_size(pXfer->pOut)-1]!='\n' ){
       blob_append(pXfer->pOut, "\n", 1);
     }
-    if( !isPrivate && srcIsPrivate ){
+    if( sendFull ){
       blob_reset(&fullContent);
     }
   }
@@ -1378,6 +1389,7 @@ void page_xfer(void){
   int uvCatalogSent = 0;
   int bSendLinks = 0;
   int nLogin = 0;
+  Blob cone = empty_blob;  /* All "pragma cone" cards */
 
   if( fossil_strcmp(PD("REQUEST_METHOD","POST"),"POST") ){
      fossil_redirect_home();
@@ -1636,6 +1648,14 @@ void page_xfer(void){
         nErr++;
         break;
       }
+      if( xfer.nToken==3
+       && blob_is_int(&xfer.aToken[1], &iVers)
+       && iVers>=3
+       && narrow_compute_cone(&cone)
+      ){
+        xfer.hasCone = 1;
+        @ pragma cone-served
+      }
       if( db_get_boolean("uv-sync",0) && !uvCatalogSent ){
         @ pragma uv-pull-only
         send_unversioned_catalog(&xfer);
@@ -1656,7 +1676,13 @@ void page_xfer(void){
         }
         max = db_int(0, "SELECT max(rid) FROM blob");
         while( xfer.mxSend>(int)blob_size(xfer.pOut) && seqno<=max){
-          if( time(NULL) >= xfer.maxTime ) break;
+          /* A client stops if a reply has no artifact.  So with a cone, go on
+          ** until there is one. */
+          if( time(NULL) >= xfer.maxTime
+           && (!xfer.hasCone || xfer.nFileSent+xfer.nDeltaSent>0)
+          ){
+            break;
+          }
           if( iVers>=3 ){
             send_compressed_file(&xfer, seqno);
           }else{
@@ -1823,6 +1849,20 @@ void page_xfer(void){
       */
       if( blob_eq(&xfer.aToken[1], "send-catalog") ){
         xfer.resync = 0x7fffffff;
+      }else
+
+      /*   pragma cone PATH
+      **   pragma cone-parents PATH
+      **   pragma cone-not PATH
+      **
+      ** The client is a narrow clone and only needs the files that these
+      ** cards describe.  They come before the card that they are for.
+      */
+      if( blob_eq(&xfer.aToken[1], "cone")
+       || blob_eq(&xfer.aToken[1], "cone-parents")
+       || blob_eq(&xfer.aToken[1], "cone-not")
+      ){
+        blob_append(&cone, blob_buffer(&xfer.line), blob_size(&xfer.line));
       }else
 
       /*   pragma client-version VERSION ?DATE? ?TIME?

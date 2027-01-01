@@ -339,7 +339,15 @@ void clone_cmd(void){
     if( isValidScope ){
       narrow_set_scope(&scope);
       fossil_print("Omitting files... "); fflush(stdout);
-      fossil_print("%,d artifacts deleted\n", narrow_prune());
+      narrow_prune();
+      fossil_print("%,d artifacts omitted\n",
+                   db_int(0, "SELECT count(*) FROM narrow_omit"));
+    }else if( db_exists("SELECT 1 FROM phantom JOIN mlink ON fid=rid") ){
+      /* The server knows about narrow clones and did not send all files */
+      db_end_transaction(1);
+      db_close(1);
+      file_delete(zTmp);
+      fossil_fatal("clone aborted, as it would have no files");
     }
   }
   if( !noCompress ){
