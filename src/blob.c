@@ -556,7 +556,7 @@ int blob_compare(const Blob *pA, const Blob *pB){
   szA = blob_size(pA);
   szB = blob_size(pB);
   sz = szA<szB ? szA : szB;
-  rc = memcmp(blob_buffer(pA), blob_buffer(pB), sz);
+  rc = sz>0 ? memcmp(blob_buffer(pA), blob_buffer(pB), sz) : 0;
   if( rc==0 ){
     rc = szA - szB;
   }
@@ -1505,7 +1505,8 @@ int blob_uncompress(Blob *pIn, Blob *pOut){
     return 0;
   }
   inBuf = (unsigned char*)blob_buffer(pIn);
-  nOut = (inBuf[0]<<24) + (inBuf[1]<<16) + (inBuf[2]<<8) + inBuf[3];
+  nOut = ((unsigned int)inBuf[0]<<24) + ((unsigned int)inBuf[1]<<16)
+       + ((unsigned int)inBuf[2]<<8) + (unsigned int)inBuf[3];
   blob_zero(&temp);
   blob_resize(&temp, (u64)nOut+1);
   nOut2 = (long int)nOut;

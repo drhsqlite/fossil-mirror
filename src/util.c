@@ -426,6 +426,25 @@ int fossil_strcmp(const char *zA, const char *zB){
     return strcmp(zA,zB);
   }
 }
+
+/*
+** Return 0 if both strings are non-NULL and equal, non-zero
+** otherwise.  This function does not order strings.
+*/
+int fossil_constant_time_strcmp(const char *zA, const char *zB){
+  size_t nA, nB, i;
+  volatile unsigned char diff = 0;
+  if( zA==0 || zB==0 ) return 1;
+  nA = strlen(zA);
+  nB = strlen(zB);
+  if( nA!=nB ) return 1;
+  for(i=0; i<nA; i++){
+    diff = (unsigned char)(diff |
+           ((unsigned char)zA[i] ^ (unsigned char)zB[i]));
+  }
+  return diff!=0;
+}
+
 int fossil_strncmp(const char *zA, const char *zB, int nByte){
   if( zA==0 ){
     if( zB==0 ) return 0;

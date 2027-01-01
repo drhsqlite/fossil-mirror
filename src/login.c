@@ -1032,7 +1032,7 @@ static int login_resetpw_suffix_is_valid(const char *zName){
   now = time(0);
   if( timestamp+3600 <= now ) goto not_valid_suffix;
   zHash = login_resetpw_suffix(uid,timestamp);
-  if( fossil_strcmp(zHash, zName)!=0 ){
+  if( fossil_constant_time_strcmp(zHash, zName)!=0 ){
     fossil_free(zHash);
     goto not_valid_suffix;
   }
@@ -1478,7 +1478,7 @@ void login_check_credentials(void){
         if( zSecret==0 ) break;
         blob_appendf(&b, "%s/%s/%s", zArg, zUserAgent, zSecret);
         sha1sum_blob(&b, &b);
-        if( fossil_strcmp(zHash, blob_str(&b))==0 ){
+        if( fossil_constant_time_strcmp(zHash, blob_str(&b))==0 ){
           uid = db_int(0,
               "SELECT uid FROM user WHERE login='anonymous'"
               " AND octet_length(cap)>0"
