@@ -1,5 +1,5 @@
-C Fix\s/doc/$CURRENT\ssubstitution\sfor\sversion\snames\sshorter\sthan\s3\scharacters,\sand\sURL-encode\sthe\ssubstituted\sname.\sReported\sin\s[forum:1a566a3afdfd98a7|forum\spost\s1a566a3afdfd98a7].
-D 2027-01-02T02:39:16.037
+C Update\sto\sthe\slatest\sSQLite\salpha\sthat\sfixes\sAST\soverflow\sguards\swhen\scompiled\nwith\s-DSQLITE_MAX_EXPR_DEPTH=0,\swhich\sFossil\suses.\s\sThis\sshould\sfix\sthe\nproblem\swith\s"<tt>fossil\stimeline\s-v</tt>"\scaused\sby\sthe\sprevious\sSQLite\nupdate.
+D 2027-01-02T13:47:10.567
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -276,8 +276,8 @@ F extsrc/pikchr.js e4808790ff38ede2acad784cfab62acd25caf41d23ace454c0190b637934f
 F extsrc/pikchr.wasm 023299eec760d3c7addba21b415dfb07ca2172afcb46be4b13e95f4e0fcbbfcf
 F extsrc/qrf.h b04e50048695aa4a5a41577fb4a56c1feed0bef816354995713116780a4bdacb
 F extsrc/shell.c 1c913dffe69b8e2401642122d3d80eaf87f5a78dcc6de52b72dc3b18ef729929
-F extsrc/sqlite3.c 8432a7f6236abee555995c3d504c506aa9a898e3ed1f3accf928e4ca8c38108b
-F extsrc/sqlite3.h 6995d5bb07da432b1b453632bf32ff938754e73715052af19fbe42d2525b6d48
+F extsrc/sqlite3.c 87e19120b6a4a97aeafc0e5ef7e0e9636525bd5f69ccec5bcfedfcf18912ca5f
+F extsrc/sqlite3.h b131813471d449861996a32fdfb7e1e6fb1edb2942441fc9cf478f55a0297c9a
 F fossil.1 6d60e2730db24b0edb145d45374065c3b0f65c78449e4551a972eca7ba416191
 F setup/fossil.iss b3a33fb693933cd55cb36761ef3f6634a3daab6b8697a9cd316e64de11dec7f3
 F setup/fossil.nsi 806b01761d5d42543d1c90b95b927c0ea8b251bf
@@ -1044,8 +1044,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 739c273454d2a0d92c6cc2b2bed83815dd7a204b03db286228f6c6378876b524
-R d5aad266657bccd612f193e45f231ae7
-U stephan
-Z 4f08d20d78ebcf78776cf031cd992c3f
+P be7212d802a5afc8e37d056318b13c18b01ce133890e21b63c876dd813226862
+R 162abccc1db4fcf500715c1bbbe0d2ed
+U drh
+Z 80141058fc343b61ea36bdae688f8a01
 # Remove this line to create a well-formed Fossil manifest.

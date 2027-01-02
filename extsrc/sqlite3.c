@@ -18,7 +18,7 @@
 ** separate file. This file contains only code for the core SQLite library.
 **
 ** The content in this amalgamation comes from Fossil check-in
-** 3fa90598ae4b80ae0c8c2867240f82b0da30 with changes in files:
+** 4d53b2a84309b45a7b349c69da0feb40e95a with changes in files:
 **
 **    
 */
@@ -470,10 +470,10 @@ extern "C" {
 */
 #define SQLITE_VERSION        "3.56.0"
 #define SQLITE_VERSION_NUMBER 3056000
-#define SQLITE_SOURCE_ID      "2027-01-01 04:36:31 3fa90598ae4b80ae0c8c2867240f82b0da30cd7a891e2f006d58ff5c14eb7040"
+#define SQLITE_SOURCE_ID      "2027-01-02 13:43:48 4d53b2a84309b45a7b349c69da0feb40e95a51c7c630fde3245ac1ace9b9a014"
 #define SQLITE_SCM_BRANCH     "trunk"
 #define SQLITE_SCM_TAGS       ""
-#define SQLITE_SCM_DATETIME   "2027-01-01T04:36:31.419Z"
+#define SQLITE_SCM_DATETIME   "2027-01-02T13:43:48.821Z"
 
 /*
 ** CAPI3REF: Run-Time Library Version Numbers
@@ -17773,7 +17773,9 @@ SQLITE_PRIVATE int sqlite3BtreeCursorHasMoved(BtCursor*);
 SQLITE_PRIVATE int sqlite3BtreeCursorRestore(BtCursor*, int*);
 SQLITE_PRIVATE int sqlite3BtreeDelete(BtCursor*, u8 flags);
 
-/* Allowed flags for sqlite3BtreeDelete() and sqlite3BtreeInsert() */
+/* Allowed flags for sqlite3BtreeDelete() and sqlite3BtreeInsert()
+** tag-20270102a */
+#define BTREE_MOVED        0x01  /* Internal use only by BtreeInsert() */
 #define BTREE_SAVEPOSITION 0x02  /* Leave cursor pointing at NEXT or PREV */
 #define BTREE_AUXDELETE    0x04  /* not the primary delete operation */
 #define BTREE_APPEND       0x08  /* Insert is likely an append */
@@ -19379,6 +19381,7 @@ struct sqlite3 {
 #define DBFLAG_SchemaKnownOk  0x0010  /* Schema is known to be valid */
 #define DBFLAG_InternalFunc   0x0020  /* Allow use of internal functions */
 #define DBFLAG_EncodingFixed  0x0040  /* No longer possible to change enc. */
+#define DBFLAG_Closing        0x0080  /* sqlite3_close() is in progress */
 
 /*
 ** Bits of the sqlite3.dbOptFlags field that are used by the
@@ -23304,6 +23307,7 @@ SQLITE_PRIVATE int sqlite3VtabCallCreate(sqlite3*, int, const char *, char **);
 SQLITE_PRIVATE int sqlite3VtabCallConnect(Parse*, Table*);
 SQLITE_PRIVATE int sqlite3VtabCallDestroy(sqlite3*, int, const char *);
 SQLITE_PRIVATE int sqlite3VtabBegin(sqlite3 *, VTable *);
+SQLITE_PRIVATE int sqlite3VtabInTrans(sqlite3 *, VTable *);
 
 SQLITE_PRIVATE FuncDef *sqlite3VtabOverloadFunction(sqlite3 *,FuncDef*, int nArg, Expr*);
 SQLITE_PRIVATE void sqlite3VtabUsesAllSchemas(Parse*);
@@ -84151,7 +84155,7 @@ static int btreeOverwriteCell(BtCursor *pCur, const BtreePayload *pX){
 SQLITE_PRIVATE int sqlite3BtreeInsert(
   BtCursor *pCur,                /* Insert data into the table of this cursor */
   const BtreePayload *pX,        /* Content of the row to be inserted */
-  int flags,                     /* True if this is likely an append */
+  int flags,                     /* See tag-20270102a for flag definitions */
   int seekResult                 /* Result of prior IndexMoveto() call */
 ){
   int rc;
@@ -84199,6 +84203,7 @@ SQLITE_PRIVATE int sqlite3BtreeInsert(
     rc = moveToRoot(pCur);
     if( rc && rc!=SQLITE_EMPTY ) return rc;
     loc = 0;  /* Indicate the the cursor is not in a known position */
+    flags |= BTREE_MOVED;
   }
 
   assert( cursorOwnsBtShared(pCur) );
@@ -84271,8 +84276,15 @@ SQLITE_PRIVATE int sqlite3BtreeInsert(
     ** overwritten, or if a new cell is being inserted, if the cursor is
     ** not pointing to an immediately adjacent cell, then move the cursor
     ** so that it does.
+    **
+    ** BTREE_SAVEPOSITION does not help if the cursor has moved off of the
+    ** entry since the caller positioned it.  That can happen if SQL run
+    ** by an application-defined function changed this b-tree.
     */
-    if( loc==0 && (flags & BTREE_SAVEPOSITION)==0 ){
+    if( loc==0
+     && ((flags & (BTREE_SAVEPOSITION|BTREE_MOVED))!=BTREE_SAVEPOSITION
+         || pCur->eState!=CURSOR_VALID)
+    ){
       if( pX->nMem ){
         UnpackedRecord r;
         r.pKeyInfo = pCur->pKeyInfo;
@@ -102991,7 +103003,12 @@ case OP_Transaction: {
 
       rc = sqlite3VtabSavepoint(db, SAVEPOINT_BEGIN, p->iStatement-1);
       if( rc==SQLITE_OK ){
-        rc = sqlite3BtreeBeginStmt(pBt, p->iStatement);
+        if( sqlite3BtreeTxnState(pBt)!=SQLITE_TXN_WRITE ){
+          /* An xSavepoint method rolled back the transaction */
+          rc = SQLITE_ABORT_ROLLBACK;
+        }else{
+          rc = sqlite3BtreeBeginStmt(pBt, p->iStatement);
+        }
       }
 
       /* Store the current value of the database handles deferred constraint
@@ -107743,6 +107760,12 @@ case OP_VUpdate: {
     goto abort_due_to_error;
   }
   pModule = pVtab->pModule;
+  if( pModule->xBegin && !sqlite3VtabInTrans(db, pOp->p4.pVtab) ){
+    /* The transaction was rolled back, perhaps by a nested statement,
+    ** after OP_VBegin ran.  Do not write outside of a transaction. */
+    rc = SQLITE_ABORT_ROLLBACK;
+    goto abort_due_to_error;
+  }
   nArg = pOp->p2;
   assert( pOp->p4type==P4_VTAB );
   if( ALWAYS(pModule->xUpdate) ){
@@ -113309,6 +113332,7 @@ static void incrAggFunctionDepth(Expr *pExpr, int N){
 static void resolveSetOneExprSubtypeArg(Expr*, int);
 static void resolveSetExprSubtypeArg(ExprList*, int);
 
+#if SQLITE_MAX_EXPR_DEPTH>0
 /*
 ** Walker callback used by resolveAlias() to count SELECT statements.
 */
@@ -113317,6 +113341,7 @@ static int resolveCountSelect(Walker *pWalker, Select *NotUsed){
   pWalker->u.n++;
   return WRC_Continue;
 }
+#endif
 
 /*
 ** Turn the pExpr expression into an alias for the iCol-th column of the
@@ -113355,6 +113380,7 @@ static void resolveAlias(
   assert( !ExprHasProperty(pExpr, EP_Reduced|EP_TokenOnly) );
   if( pExpr->pAggInfo ) return;
   db = pParse->db;
+#if SQLITE_MAX_EXPR_DEPTH>0
   if( ExprHasProperty(pOrig, EP_Subquery) ){
     /* Each alias expansion copies the subqueries of pOrig, and nested
     ** aliases can make the number of copies grow exponentially.  Limit
@@ -113370,6 +113396,7 @@ static void resolveAlias(
       return;
     }
   }
+#endif
   bSubtArg = ExprHasProperty(pExpr, EP_SubtArg);
   pDup = sqlite3ExprDup(db, pOrig, 0);
   if( db->mallocFailed ){
@@ -115956,7 +115983,7 @@ SQLITE_PRIVATE Expr *sqlite3ExprAddCollateToken(
     assert( pExpr!=0 );
     if( pNew ){
       pNew->pLeft = pExpr;
-      pNew->flags |= EP_Collate|EP_Skip;
+      pNew->flags |= EP_Collate|EP_Skip|(pExpr->flags & EP_Propagate);
 #if SQLITE_MAX_EXPR_DEPTH>0
       pNew->nHeight = pExpr->nHeight+1;
       sqlite3ExprCheckHeight(pParse, pNew->nHeight);
@@ -153532,7 +153559,13 @@ static int sqlite3Prepare(
   }
 
 #ifndef SQLITE_OMIT_VIRTUALTABLE
-  if( db->pDisconnect ) sqlite3VtabUnlockList(db);
+  if( db->pDisconnect ){
+    /* The xDisconnect methods might run SQL.  Detach sParse while they
+    ** run, so that an OOM in that SQL is not charged against sParse. */
+    db->pParse = sParse.pOuterParse;
+    sqlite3VtabUnlockList(db);
+    db->pParse = &sParse;
+  }
 #endif
 
   if( nBytes>=0 && (nBytes==0 || zSql[nBytes-1]!=0) ){
@@ -157994,6 +158027,7 @@ static Expr *substExpr(
           ifNullRow.iTable = pSubst->iNewTable;
           ifNullRow.iColumn = -99;
           ifNullRow.flags = EP_IfNullRow;
+          ifNullRow.flags |= pCopy->flags & (EP_Subquery|EP_HasFunc);
           pCopy = &ifNullRow;
         }
         testcase( ExprHasProperty(pCopy, EP_Subquery) );
@@ -158081,6 +158115,20 @@ static Expr *substExpr(
       substExprList(pSubst, pWin->pOrderBy);
     }
 #endif
+    if( pSubst->pParse->nErr==0 ){
+      /* A substituted column might contain a subquery or a function.
+      ** Record that in this node, as the parser would have. */
+      if( pExpr->pLeft ){
+        pExpr->flags |= pExpr->pLeft->flags & (EP_Subquery|EP_HasFunc);
+      }
+      if( pExpr->pRight ){
+        pExpr->flags |= pExpr->pRight->flags & (EP_Subquery|EP_HasFunc);
+      }
+      if( !ExprUseXSelect(pExpr) && pExpr->x.pList ){
+        pExpr->flags |=
+           sqlite3ExprListFlags(pExpr->x.pList) & (EP_Subquery|EP_HasFunc);
+      }
+    }
   }
   return pExpr;
 }
@@ -168294,6 +168342,13 @@ static int vtabCallConstructor(
   assert( IsVirtual(pTab) );
   azArg = (const char *const*)pTab->u.vtab.azArg;
 
+  /* Do not connect new virtual tables while the connection is closing,
+  ** as they might never be disconnected. */
+  if( db->mDbFlags & DBFLAG_Closing ){
+    *pzErr = sqlite3MPrintf(db, "database connection is closing");
+    return SQLITE_ERROR;
+  }
+
   /* Check that the virtual-table is not already being initialized */
   for(pCtx=db->pVtabCtx; pCtx; pCtx=pCtx->pPrior){
     if( pCtx->pTab==pTab ){
@@ -168786,6 +168841,20 @@ SQLITE_PRIVATE int sqlite3VtabCommit(sqlite3 *db){
 }
 
 /*
+** Return true if the virtual table pVTab is in the sqlite3.aVTrans
+** array, meaning that its xBegin method has been invoked and the
+** transaction has not yet been committed or rolled back.
+*/
+SQLITE_PRIVATE int sqlite3VtabInTrans(sqlite3 *db, VTable *pVTab){
+  int i;
+  if( db->aVTrans==0 ) return 0;
+  for(i=0; i<db->nVTrans; i++){
+    if( db->aVTrans[i]==pVTab ) return 1;
+  }
+  return 0;
+}
+
+/*
 ** If the virtual table pVtab supports the transaction interface
 ** (xBegin/xRollback/xCommit and optionally xSync) and a transaction is
 ** not currently open, invoke the xBegin method now.
@@ -168894,6 +168963,12 @@ SQLITE_PRIVATE int sqlite3VtabSavepoint(sqlite3 *db, int op, int iSavepoint){
           rc = xMethod(pVTab->pVtab, iSavepoint);
           pVTab->pVtab->nRef--;
           db->flags |= savedFlags;
+        }
+        if( op!=SAVEPOINT_BEGIN ){
+          /* Forget the savepoints that are now gone, so that they are not
+          ** released or rolled back a second time. */
+          int iOpen = iSavepoint + (op==SAVEPOINT_ROLLBACK);
+          if( pVTab->iSavepoint>iOpen ) pVTab->iSavepoint = iOpen;
         }
         sqlite3VtabUnlock(pVTab);
       }
@@ -195563,7 +195638,11 @@ static int sqlite3Close(sqlite3 *db, int forceZombie){
     db->trace.xV2(SQLITE_TRACE_CLOSE, db->pTraceArg, db, 0);
   }
 
-  /* Force xDisconnect calls on all virtual tables */
+  /* Force xDisconnect calls on all virtual tables.  SQL run by the
+  ** xDisconnect methods might reconnect some virtual tables, so do it
+  ** a second time, this time with reconnection disabled. */
+  disconnectAllVtab(db);
+  db->mDbFlags |= DBFLAG_Closing;
   disconnectAllVtab(db);
 
   /* If a transaction is open, the disconnectAllVtab() call above
@@ -195579,6 +195658,7 @@ static int sqlite3Close(sqlite3 *db, int forceZombie){
   ** SQLITE_BUSY if the connection can not be closed immediately.
   */
   if( !forceZombie && connectionIsBusy(db) ){
+    db->mDbFlags &= ~DBFLAG_Closing;
     sqlite3ErrorWithMsg(db, SQLITE_BUSY, "unable to close due to unfinalized "
        "statements or unfinished backups");
     sqlite3_mutex_leave(db->mutex);
@@ -273294,7 +273374,7 @@ static void fts5SourceIdFunc(
 ){
   assert( nArg==0 );
   UNUSED_PARAM2(nArg, apUnused);
-  sqlite3_result_text(pCtx, "fts5: 2026-12-29 12:17:53 6ab18bf5fec370061d9d06fccec940e6b3ece05e2b80b7e27e1eb338b29f7d36", -1, SQLITE_TRANSIENT);
+  sqlite3_result_text(pCtx, "fts5: 2027-01-02 04:44:53 74b0a0080eb394985075cfcabddf5ae5397575ee21a56ca2bd49d112a5eebf68", -1, SQLITE_TRANSIENT);
 }
 
 /*
