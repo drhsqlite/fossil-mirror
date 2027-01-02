@@ -1123,21 +1123,27 @@ test narrow-commit-dry-run {
 #
 cd ci-narrow
 write_file src/a "edited\n"
-proc commit_stops {msg} {
-  fossil commit --no-prompt -m x -expectError
+proc commit_stops {msg args} {
+  fossil commit --no-prompt -m x {*}$args -expectError
   expr {[string match "*$msg*commit stopped*1 problem*" $::RESULT] &&
         [checkins ../ci-n.fossil]==3}
 }
-fossil sql "UPDATE vfile SET vid=-vid WHERE pathname='src/b'"
-test narrow-guard-lost {[commit_stops "src/b: missing from the check-out"]}
-fossil sql "UPDATE vfile SET vid=-vid WHERE pathname='src/b'"
+fossil sql "UPDATE vfile SET mrid=-mrid WHERE pathname='src/b'"
+test narrow-guard-lost {
+  [commit_stops "src/b: missing from the check-out" src/a]
+}
+fossil sql "UPDATE vfile SET mrid=-mrid WHERE pathname='src/b'"
 write_file zz-new "new\n"
 fossil sql "INSERT INTO vfile(vid,deleted,rid,mrid,chnged,pathname)
   SELECT value, 0, 0, 0, 1, 'zz-new' FROM vvar WHERE name='checkout'"
 test narrow-guard-new {[commit_stops "zz-new: not in the scope"]}
 fossil sql "DELETE FROM vfile WHERE pathname='zz-new'"
 fossil sql "UPDATE config SET value='src,zz' WHERE name='narrow-include'"
-test narrow-guard-scope {[commit_stops "zz: missing from the check-out"]}
+fossil commit --no-prompt -m x -expectError
+test narrow-guard-scope {
+  [string match "*1 more file than this check-out*" $RESULT] &&
+  [checkins ../ci-n.fossil]==3
+}
 fossil sql "UPDATE config SET value='src,ZZ' WHERE name='narrow-include'"
 write_file ZZ "new\n"
 fossil add ZZ --case-sensitive 0
@@ -2200,6 +2206,372 @@ fossil test-narrow-prune -f --include src/lib --include-parent-files show.fossil
 fossil narrow -R show.fossil
 test narrow-show-parents {
   [string match "include:      src/lib\n* and parent files\nin scope: *" $RESULT]
+}
+
+###############################################################################
+# "fossil narrow --include ..." makes the scope larger.
+
+fossil new wide.fossil
+file mkdir wide wide-n
+cd wide
+fossil open --nested ../wide.fossil
+file mkdir src doc/img lib
+foreach f {root.txt src/a doc/a doc/b doc/img/c.png lib/a lib/b} {
+  write_file $f "$f\n$body"
+}
+write_file doc/run "run\n"
+if {!$is_windows} {file attributes doc/run -permissions 0755}
+fossil add .
+fossil commit -m w1 --tag w1
+write_file doc/a "doc/a 2\n$body"
+write_file src/a "src/a 2\n$body"
+fossil commit -m w2 --tag w2
+cd $wd
+fossil sql -R wide.fossil "DELETE FROM unsent"
+file copy wide.fossil wide-0.fossil
+fossil test-narrow-prune -f --include src wide-0.fossil
+
+# Start again with a clone that has only src, and a check-out of it.
+#
+proc wide_start {{version trunk}} {
+  cd $::wd
+  file copy -force wide-0.fossil wide-n.fossil
+  file delete -force wide-n
+  file mkdir wide-n
+  fossil pull [file normalize wide.fossil] -R wide-n.fossil
+  cd wide-n
+  fossil open --nested --nosync ../wide-n.fossil $version
+  fossil settings autosync on
+  fossil settings mtime-changes off
+}
+proc wide_scope {} {
+  return [sql_in $::wd/wide-n.fossil "SELECT group_concat(name || '=' || value)
+    FROM (SELECT * FROM config WHERE name GLOB 'narrow-*' ORDER BY name)"]
+}
+proc wide_is_expected {args} {
+  file copy -force $::wd/wide.fossil $::wd/wide-x.fossil
+  fossil test-narrow-prune -f {*}$args $::wd/wide-x.fossil
+  expr {[content_held $::wd/wide-n.fossil] eq
+        [content_held $::wd/wide-x.fossil]}
+}
+
+# What is refused changes nothing
+#
+wide_start
+set before [content_held $wd/wide-n.fossil]
+foreach {name msg args} {
+  shrink     "*no longer in scope: src/a*omits 1 filename*"
+             {--include doc}
+  shrink-x   "*no longer in scope: src/a*omits 1 filename*"
+             {--exclude lib,*/a}
+  full       "*cannot become a full one*"                    {--include .}
+  both       "*is in both*"                {--include src,doc --exclude doc}
+  nothing    "*no file is in scope*"                         {--include nosuch}
+  usage      "*Usage: *"                         {test src --include src,doc}
+  usage-2    "*Usage: *"                         {add --include src,doc}
+} {
+  fossil narrow {*}$args -expectError
+  test narrow-wide-no-$name {
+    $CODE!=0 && [string match $msg $RESULT] &&
+    [wide_scope] eq "narrow-include=src" &&
+    [content_held $wd/wide-n.fossil] eq $before
+  }
+}
+fossil narrow --exclude nosuch -R $wd/wide.fossil -expectError
+test narrow-wide-no-clone {
+  $CODE!=0 && [string match "*not a narrow clone*" $RESULT] &&
+  [sql_in $wd/wide.fossil "SELECT count(*) FROM config
+     WHERE name GLOB 'narrow-*'"]==0
+}
+fossil narrow --include src,doc --dry-run
+test_eq narrow-wide-dry-run $RESULT [join {
+  {include:      src,doc}
+  {in scope:     5 of 8 filenames}
+  {omitted:      3 artifacts}
+  {to get:       5 artifacts}
+  {Dry-run mode: no changes were made.}
+} \n]
+test narrow-wide-dry-run-state {
+  [wide_scope] eq "narrow-include=src" &&
+  [content_held $wd/wide-n.fossil] eq $before
+}
+
+# The content arrives, and the check-out gets the files.  It stays at the same
+# version, and keeps its local change.  An unmanaged file with the same name
+# as one of the files has a backup.
+#
+proc wide_edit {} {
+  write_file src/a "local\n$::body"
+  file mkdir doc
+  write_file doc/a "mine\n"
+}
+wide_start w1
+wide_edit
+fossil narrow --include src,doc --exclude *.png -expectError
+test narrow-wide {
+  [string match "*to get: *4 artifacts*Pull from *" $RESULT] &&
+  [string match "*ADD doc/a - overwrites an unmanaged*" $RESULT] &&
+  [string match "*ADD doc/b\nADD doc/run\n*" $RESULT] &&
+  ![string match "*does not have*" $RESULT] &&
+  [wide_scope] eq "narrow-exclude=*.png,narrow-include=src,doc"
+}
+test narrow-wide-content {
+  [wide_is_expected --include src,doc --exclude *.png]
+}
+test narrow-wide-files {
+  [files_here] eq "doc/a doc/a-original doc/b doc/run src/a" &&
+  [read_file doc/a] eq "doc/a\n$body" &&
+  [read_file doc/a-original] eq "mine\n" &&
+  [read_file src/a] eq "local\n$body" &&
+  ($is_windows || [file executable doc/run])
+}
+fossil changes
+test narrow-wide-changes {$RESULT eq "EDITED     src/a"}
+fossil status
+test narrow-wide-status {![string match "*missing:*" $RESULT]}
+
+# There is no undo for this
+#
+fossil narrow --include src,doc,lib --exclude *.png
+test narrow-wide-undo-message {
+  [string match "*ADD lib/b*" $RESULT] && ![string match "*undo*" $RESULT]
+}
+fossil undo -expectError
+test narrow-wide-undo {
+  [string match "*nothing to undo*" $RESULT] && [file exists lib/b]
+}
+
+# A commit has all files of the project.
+#
+fossil revert src/a
+fossil update --nosync w2
+write_file src/a "src/a 3\n$body"
+fossil commit --no-prompt -m w3
+cd $wd
+fossil pull [file normalize wide-n.fossil] -R wide.fossil --once
+set filesOf "SELECT group_concat(filename,' ') FROM
+  (SELECT filename FROM files_of_checkin('trunk') ORDER BY filename)"
+test_eq narrow-wide-commit [sql_in wide.fossil $filesOf] \
+  {doc/a doc/b doc/img/c.png doc/run lib/a lib/b root.txt src/a}
+test narrow-wide-commit-count {[checkins wide.fossil]==4}
+
+# If a file cannot be written, then everything is as before.  The content that
+# has arrived is not requested again.
+#
+if {!$is_windows} {
+  wide_start
+  wide_edit
+  file mkdir lib
+  file attributes lib -permissions 0555
+  fossil narrow --include src,doc,lib -expectError
+  file attributes lib -permissions 0755
+  test narrow-wide-readonly {
+    $CODE!=0 && [string match "*Rolling back prior filesystem*" $RESULT] &&
+    [wide_scope] eq "narrow-include=src" &&
+    [files_here] eq "doc/a-original src/a" &&
+    [read_file src/a] eq "local\n$body"
+  }
+  fossil changes
+  test narrow-wide-readonly-changes {$RESULT eq "EDITED     src/a"}
+  fossil narrow --include src,doc,lib
+  test narrow-wide-readonly-again {
+    [string match "*to get: *0 artifacts*" $RESULT] &&
+    ![string match "*Pull*" $RESULT] && [file exists lib/b] &&
+    [wide_is_expected --include src,doc,lib]
+  }
+}
+
+# If the pull fails, or if there is no remote, then nothing changes.
+#
+foreach {name url msg} {
+  pull    http://127.0.0.1:1/   "*pull failed, the scope has not changed*"
+  remote  off                   "*no remote to get the files from*"
+} {
+  wide_start
+  fossil sql "UPDATE config SET value='$url' WHERE name='last-sync-url'"
+  if {$url eq "off"} {fossil remote off}
+  fossil narrow --include src,doc -expectError
+  test narrow-wide-fail-$name {
+    $CODE!=0 && [string match $msg $RESULT] &&
+    [wide_scope] eq "narrow-include=src" && [files_here] eq "src/a"
+  }
+}
+
+# The autosync setting does not matter.
+#
+wide_start
+fossil settings autosync off
+fossil narrow --include src,lib
+test narrow-wide-autosync-off {[files_here] eq "lib/a lib/b src/a"}
+
+# With the files of parent directories
+#
+wide_start
+fossil narrow --include src,doc/img --include-parent-files
+test narrow-wide-parents {
+  [files_here] eq "doc/a doc/b doc/img/c.png doc/run root.txt src/a" &&
+  [wide_is_expected --include src,doc/img --include-parent-files]
+}
+
+# The server does not have some of the content.  That is an error only for the
+# files of the current version.
+#
+set oldDoc [hash_of "doc/a\n$body"]
+set newDoc [hash_of "doc/a 2\n$body"]
+cd $wd/wide
+foreach rid [sql_in $wd/wide.fossil "SELECT rid FROM delta"] {
+  fossil test-content-undelta $rid
+}
+file copy $wd/wide.fossil $wd/wide-all.fossil
+foreach {name hash} [list old $oldDoc new $newDoc] {
+  file copy -force $wd/wide-all.fossil $wd/wide.fossil
+  fossil sql -R $wd/wide.fossil "
+    INSERT INTO phantom SELECT rid FROM blob WHERE uuid='$hash';
+    UPDATE blob SET size=-1, content=NULL WHERE uuid='$hash'"
+  wide_start w2
+  fossil narrow --include src,doc -expectError
+  set lackResult($name) [list $RESULT [wide_scope] [files_here]]
+}
+test narrow-wide-lacks-old {
+  [string match "*does not have 1 of the artifacts*" [lindex $lackResult(old) 0]] &&
+  [lrange $lackResult(old) 1 end] eq
+    {narrow-include=src,doc {doc/a doc/b doc/img/c.png doc/run src/a}}
+}
+test narrow-wide-lacks-new {
+  [string match "*content missing for doc/a*unable to update*" \
+    [lindex $lackResult(new) 0]] &&
+  [lrange $lackResult(new) 1 end] eq {narrow-include=src src/a}
+}
+file rename -force $wd/wide-all.fossil $wd/wide.fossil
+
+###############################################################################
+# Another check-out of the same repository does not have the new files before
+# its next update.  With -R, the current check-out is such a check-out.
+
+proc wide_other {args} {
+  cd $::wd
+  fossil narrow {*}$args -R wide-n.fossil
+  cd wide-n
+}
+wide_start
+write_file src/a "local\n$body"
+wide_other --include src,doc --exclude *.png
+test narrow-other {
+  [files_here] eq "src/a" &&
+  [wide_is_expected --include src,doc --exclude *.png]
+}
+fossil status
+test narrow-other-status {
+  [string match "*missing: *3 files, run *EDITED*src/a" $RESULT]
+}
+fossil changes
+test narrow-other-changes {$RESULT eq "EDITED     src/a"}
+
+# These would take the files that are not there for new or deleted ones.
+#
+wide_edit
+write_file src/new "new\n"
+set nCheckin [checkins $wd/wide-n.fossil]
+foreach cmd {
+  {commit --no-prompt -m x} {add doc/a} {add src/new} addremove
+  {mv src/a doc/b} revert {revert doc/b}
+} {
+  fossil {*}$cmd -expectError
+  test narrow-other-[join $cmd -] {
+    $CODE!=0 && [string match "*3 more files than*fossil update*" $RESULT] &&
+    [checkins $wd/wide-n.fossil]==$nCheckin
+  }
+}
+fossil changes
+test narrow-other-changes-2 {$RESULT eq "EDITED     src/a"}
+
+# An update of some files does not load the other ones, and a dry run changes
+# nothing.
+#
+fossil update --nosync trunk src/a
+fossil changes
+test narrow-other-update-file {
+  $RESULT eq "EDITED     src/a" && [files_here] eq "doc/a src/a src/new"
+}
+fossil update --nosync trunk --dry-run -expectError
+test narrow-other-update-dry-run {
+  [string match "*ADD doc/b*" $RESULT] && [files_here] eq "doc/a src/a src/new"
+}
+
+# An update to the same check-in adds the files.  This one can be undone.
+#
+fossil update --nosync trunk -expectError
+test narrow-other-update {
+  [string match "*ADD doc/a - overwrites an unmanaged*" $RESULT] &&
+  ![string match "*src/a*" $RESULT] &&
+  [files_here] eq "doc/a doc/a-original doc/b doc/run src/a src/new"
+}
+fossil changes
+test narrow-other-update-changes {$RESULT eq "EDITED     src/a"}
+fossil undo
+test narrow-other-undo {[files_here] eq "doc/a-original src/a src/new"}
+fossil commit --no-prompt -m x -expectError
+test narrow-other-undo-commit {[string match "*3 more files than*" $RESULT]}
+fossil redo
+fossil changes
+test narrow-other-redo {
+  $RESULT eq "EDITED     src/a" && [read_file doc/a] eq "doc/a 2\n$body"
+}
+fossil update --nosync trunk
+test narrow-other-update-again {[string match "*Already up-to-date*" $RESULT]}
+
+# Go to another version at the same time.  Files that were deleted or renamed
+# before do not come back.
+#
+wide_start w1
+wide_other --include src,lib
+fossil update --nosync w2
+test narrow-other-update-version {
+  [files_here] eq "lib/a lib/b src/a" && [read_file src/a] eq "src/a 2\n$body"
+}
+fossil rm --hard lib/a
+fossil mv --hard lib/b lib/moved
+fossil narrow --include src,lib,root.txt
+test narrow-other-removed {
+  [string match "*\nADD root.txt\n*1 file modified*" $RESULT] &&
+  [files_here] eq "lib/moved root.txt src/a"
+}
+fossil changes
+test narrow-other-removed-changes {
+  [regexp {^DELETED +lib/a\nRENAMED +lib/b +-> +lib/moved$} $RESULT]
+}
+
+# More files than fit in a request, from a server that knows the scope and
+# from a repository file.  There is no check-out here.
+#
+cd $wd
+file mkdir many
+cd many
+fossil open --nested ../wide.fossil
+file mkdir new
+for {set i 0} {$i<700} {incr i} {write_file new/f$i "file $i\n"}
+fossil add new
+fossil commit -m many
+cd $wd
+fossil sql -R wide.fossil "DELETE FROM unsent"
+fossil user capabilities nobody g -R wide.fossil
+foreach how {file server} {
+  file copy -force wide-0.fossil wide-n.fossil
+  set url [file normalize wide.fossil]
+  if {$how eq "server"} {
+    set server [test_start_server wide.fossil stopArg]
+    set url http://127.0.0.1:[lindex $server 1]/
+  }
+  fossil pull $url -R wide-n.fossil
+  fossil narrow --include src,new --exclude new/f1* -R wide-n.fossil
+  test narrow-wide-many-$how {
+    [string match "*to get: *589 artifacts*" $RESULT] &&
+    ![string match "*missing*" $RESULT] && ![string match "*update*" $RESULT] &&
+    [wide_is_expected --include src,new --exclude new/f1*]
+  }
+  if {$how eq "server"} {
+    test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
+  }
 }
 
 ###############################################################################

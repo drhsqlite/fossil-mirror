@@ -444,6 +444,94 @@ void narrow_load_omitted(int vid){
 }
 
 /*
+** Construct the TEMP table narrow_missing, with the files of check-in vid that
+** are in scope but not in the check-out, and return how many there are.  This
+** happens if the scope has become larger since the check-out was made.
+*/
+static int narrow_find_missing(int vid){
+  Stmt q;
+  int nMissing = 0;
+  db_multi_exec(
+    "DROP TABLE IF EXISTS temp.narrow_missing;"
+    "CREATE TEMP TABLE narrow_missing(pathname TEXT, uuid TEXT, perm TEXT);"
+  );
+  db_prepare(&q,
+    "SELECT filename, uuid, perm FROM files_of_checkin WHERE checkinID=%d"
+    "   AND filename NOT IN"
+    "       (SELECT pathname FROM vfile WHERE vid=%d AND rid>0"
+    "        UNION SELECT origname FROM vfile"
+    "               WHERE vid=%d AND origname IS NOT NULL)",
+    vid, vid, vid
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zName = db_column_text(&q, 0);
+    const char *zUuid = db_column_text(&q, 1);
+    if( uuid_is_shunned(zUuid) || !narrow_checkout_has_file(zName) ) continue;
+    db_multi_exec("INSERT INTO narrow_missing VALUES(%Q,%Q,%Q)",
+                  zName, zUuid, db_column_text(&q, 2));
+    nMissing++;
+  }
+  db_finalize(&q);
+  return nMissing;
+}
+
+/*
+** Issue a fatal error if the check-out does not have all of the files that
+** are in scope.  This is the case after "fossil narrow" in another check-out
+** of the same repository.  A command that adds, renames or commits files would
+** take the missing ones for new or deleted files.
+*/
+void narrow_checkout_must_be_complete(void){
+  int n;
+  if( !repository_is_narrow() ) return;
+  n = narrow_find_missing(db_lget_int("checkout", 0));
+  if( n>0 ){
+    fossil_fatal("the scope of this narrow clone has %,d more file%s than this"
+                 " check-out - run \"fossil update\" first",
+                 n, n==1 ? "" : "s");
+  }
+}
+
+/*
+** For the "status" command, tell if the current check-out does not have all
+** of the files that are in scope.
+*/
+void narrow_print_missing(void){
+  int n;
+  if( !repository_is_narrow() ) return;
+  n = narrow_find_missing(db_lget_int("checkout", 0));
+  if( n>0 ){
+    fossil_print("missing:      %,d file%s, run \"fossil update\"\n",
+                 n, n==1 ? "" : "s");
+  }
+}
+
+/*
+** Add to the VFILE table the files of check-in vid that narrow_find_missing()
+** finds.  Return the number of files with missing content, which are not
+** added.
+*/
+int narrow_load_missing(int vid){
+  Stmt q;
+  int nNoContent = 0;
+  if( !repository_is_narrow() || narrow_find_missing(vid)==0 ) return 0;
+  db_multi_exec(
+    "INSERT INTO vfile(vid,isexe,islink,rid,mrid,pathname)"
+    " SELECT %d, perm IS 'x', perm IS 'l', rid, rid, pathname"
+    "   FROM narrow_missing JOIN blob USING(uuid) WHERE size>=0",
+    vid
+  );
+  db_prepare(&q, "SELECT pathname FROM narrow_missing"
+                 " WHERE uuid NOT IN (SELECT uuid FROM blob WHERE size>=0)");
+  while( db_step(&q)==SQLITE_ROW ){
+    fossil_warning("content missing for %s", db_column_text(&q, 0));
+    nNoContent++;
+  }
+  db_finalize(&q);
+  return nNoContent;
+}
+
+/*
 ** Return true if a check-out cannot have both a file named zA and a file
 ** named zB, because the names are the same or because one of them is a
 ** directory in the other.  Letter case only matters if filenames are
@@ -610,20 +698,32 @@ void narrow_not_supported(const char *zCmd){
 }
 
 /*
+** While narrow_pull() runs, this is the scope to use for the repository.  It
+** is not saved yet.
+*/
+static const NarrowScope *pPullScope = 0;
+
+/*
 ** Load the scope of the repository into *p, which the caller must free using
 ** narrow_free_scope().  Return false if the repository is not narrow.
 **
 ** This does not use db_get(), as that falls back to the global_config table.
 */
 int narrow_get_scope(NarrowScope *p){
-  p->zInclude = db_text(0,
-    "SELECT value FROM config WHERE name='narrow-include'");
-  p->zExclude = db_text(0,
-    "SELECT value FROM config WHERE name='narrow-exclude'");
+  if( pPullScope ){
+    p->zInclude = fossil_strdup(pPullScope->zInclude);
+    p->zExclude = fossil_strdup(pPullScope->zExclude);
+    p->parentFiles = pPullScope->parentFiles;
+  }else{
+    p->zInclude = db_text(0,
+      "SELECT value FROM config WHERE name='narrow-include'");
+    p->zExclude = db_text(0,
+      "SELECT value FROM config WHERE name='narrow-exclude'");
+    p->parentFiles = db_exists(
+      "SELECT 1 FROM config WHERE name='narrow-include-parent-files'");
+  }
   p->pInclude = glob_create(p->zInclude);
   p->pExclude = glob_create(p->zExclude);
-  p->parentFiles = db_exists(
-    "SELECT 1 FROM config WHERE name='narrow-include-parent-files'");
   return p->pInclude!=0 || p->pExclude!=0;
 }
 
@@ -1036,6 +1136,116 @@ static void narrow_show(const NarrowScope *p){
 }
 
 /*
+** Issue a fatal error if a file is in the scope pOld but not in pNew.
+*/
+static void narrow_must_not_shrink(
+  const NarrowScope *pOld,
+  const NarrowScope *pNew
+){
+  Stmt q;
+  int nLost = 0;
+  db_prepare(&q, "SELECT name FROM filename ORDER BY name");
+  while( db_step(&q)==SQLITE_ROW ){
+    const char *zName = db_column_text(&q, 0);
+    if( !narrow_scope_has_file(pOld, zName) ) continue;
+    if( narrow_scope_has_file(pNew, zName) ) continue;
+    if( ++nLost<=10 ) fossil_warning("no longer in scope: %s", zName);
+  }
+  db_finalize(&q);
+  if( nLost ){
+    fossil_fatal("the new scope omits %,d filename%s that this clone has",
+                 nLost, nLost==1 ? "" : "s");
+  }
+}
+
+/*
+** Return the number of artifacts to request from a server, once the
+** repository has the scope for which narrow_compute_omit() was called.
+*/
+static int narrow_count_wanted(void){
+  return db_int(0, "SELECT count(*) FROM phantom"
+                   " WHERE rid NOT IN narrow_omit"
+                   "   AND rid NOT IN (SELECT rid FROM private)");
+}
+
+/*
+** Pull from the default remote, which gets the content of all files in the
+** scope p.  The repository keeps its own scope.  Stop with a fatal error if
+** the pull fails.
+*/
+static void narrow_pull(const NarrowScope *p){
+  int nErr;
+  url_parse(0, URL_PROMPT_PW|URL_USE_CONFIG);
+  if( g.url.protocol==0 ){
+    fossil_fatal("no remote to get the files from - see \"fossil remote\"");
+  }
+  if( g.zHttpAuth==0 ) g.zHttpAuth = get_httpauth();
+  user_select();
+  url_enable_proxy("via proxy: ");
+  fossil_print("Pull from %s\n", g.url.canonical);
+  pPullScope = p;
+  nErr = client_sync(SYNC_PULL, 0, 0, 0, 0);
+  pPullScope = 0;
+  if( nErr ) fossil_fatal("pull failed, the scope has not changed");
+}
+
+/*
+** Run "fossil update" for the current version vid, which adds the files that
+** narrow_find_missing() finds.  "fossil undo" cannot undo this, as it would
+** not restore the scope.
+*/
+static void narrow_update_checkout(int vid){
+  static char *azArg[4];
+  azArg[0] = g.argv[0];
+  azArg[1] = "update";
+  azArg[2] = rid_to_uuid(vid);
+  azArg[3] = "--nosync";
+  g.argv = azArg;
+  g.argc = count(azArg);
+  undo_only_on_error();
+  update_cmd();
+}
+
+/*
+** Replace the scope of the repository by the larger scope pNew.  Get the
+** content of the files that this adds, and add them to the check-out.  If
+** something fails, then the scope and the check-out stay as they are.
+*/
+static void narrow_widen(const NarrowScope *pNew, int dryRunFlag){
+  NarrowScope old;
+  int vid = g.localOpen ? db_lget_int("checkout", 0) : 0;
+  int nWanted;
+
+  if( !narrow_get_scope(&old) ) fossil_fatal("not a narrow clone");
+  if( pNew->pExclude==0 && narrow_list_has_entry(pNew->pInclude, ".") ){
+    fossil_fatal("a narrow clone cannot become a full one, make a new clone");
+  }
+  if( !narrow_scope_is_valid(pNew) ) fossil_exit(1);
+  narrow_must_not_shrink(&old, pNew);
+  narrow_free_scope(&old);
+  narrow_show(pNew);
+  nWanted = narrow_count_wanted();
+  fossil_print("to get:       %,d artifacts\n", nWanted);
+  if( dryRunFlag ){
+    fossil_print("Dry-run mode: no changes were made.\n");
+    return;
+  }
+
+  if( nWanted>0 ){
+    narrow_pull(pNew);
+    narrow_compute_omit(pNew);
+    nWanted = narrow_count_wanted();
+    if( nWanted>0 ){
+      fossil_warning("the server does not have %,d of the artifacts", nWanted);
+    }
+  }
+  db_begin_transaction();
+  narrow_set_scope(pNew);
+  if( vid && narrow_find_missing(vid)>0 ) narrow_update_checkout(vid);
+  db_end_transaction(0);
+}
+
+/*
 ** Print whether zPath is in the scope p, and why.  If it is a directory, then
 ** print how many of the filenames under it are in scope.
 */
@@ -1069,13 +1279,25 @@ static void narrow_test_path(const NarrowScope *p, const char *zPath){
 **
 ** Usage: %fossil narrow ?SUBCOMMAND? ?OPTIONS?
 **
-** Show which files a narrow clone has.  A narrow clone has all check-ins, but
-** omits the content of some files.  The --include and --exclude options of the
-** [[clone]] command make one.  The files that it has are its scope.
+** Show or change which files a narrow clone has.  A narrow clone has all
+** check-ins, but omits the content of some files.  The --include and --exclude
+** options of the [[clone]] command make one.  The files that it has are its
+** scope.
 **
 ** > fossil narrow
 **
 **       Show the scope, and how much it omits.
+**
+** > fossil narrow ?--include LIST? ?--exclude LIST? ?--include-parent-files?
+**
+**       Replace the scope by a larger one, which must have all files of the
+**       old one.  This pulls the content that is missing from the default
+**       remote, and adds the files to the current check-out, which stays at
+**       the same version.  If something fails, then nothing changes.
+**
+**       "fossil undo" cannot undo this.  If the repository has other
+**       check-outs, then run "fossil update" in each of them.  They cannot
+**       commit before that.
 **
 ** > fossil narrow test PATH ...
 **
@@ -1112,19 +1334,40 @@ static void narrow_test_path(const NarrowScope *p, const char *zPath){
 ** optionally be enclosed in "..." or '...' so that it may contain commas.
 **
 ** Options:
+**    -B|--httpauth USER:PASS Add HTTP Basic Authorization to requests
+**    -n|--dry-run            Only show what the new scope would be
+**    -X|--exclude LIST       Omit the content of these files
+**    --include LIST          Omit the content of all other files
+**    --include-parent-files  Also keep the files, such as makefiles, that are
+**                            directly in the directories above --include
+**    --proxy PROXY           Use the specified HTTP proxy
 **    -R|--repository REPO    Use repository REPO
+**    -c|--ssh-command SSH    Use SSH as the "ssh" command
 **
-** See also: [[clone]]
+** See also: [[clone]], [[update]]
 */
 void narrow_cmd(void){
   NarrowScope scope;
   const char *zCmd;
   int n, i;
+  int dryRunFlag;
 
+  narrow_find_options(&scope);
+  dryRunFlag = find_option("dry-run","n",0)!=0;
+  g.zHttpAuth = fossil_strdup(find_option("httpauth","B",1));
+  url_proxy_options();
+  clone_ssh_find_options();
   db_find_and_open_repository(0, 0);
 
   /* We should be done with options.. */
   verify_all_options();
+
+  if( scope.pInclude || scope.pExclude ){
+    if( g.argc>2 ) usage("?--include LIST? ?--exclude LIST?");
+    narrow_widen(&scope, dryRunFlag);
+    narrow_free_scope(&scope);
+    return;
+  }
 
   zCmd = g.argc>2 ? g.argv[2] : "";
   n = (int)strlen(zCmd);

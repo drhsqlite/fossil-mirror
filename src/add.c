@@ -463,6 +463,7 @@ void add_cmd(void){
   verify_all_options();
 
   db_must_be_within_tree();
+  narrow_checkout_must_be_complete();
   if( zCleanFlag==0 ){
     zCleanFlag = db_get("clean-glob", 0);
   }
@@ -887,6 +888,7 @@ void addremove_cmd(void){
         g.argv[1]);
   }
   db_must_be_within_tree();
+  narrow_checkout_must_be_complete();
   if( zCleanFlag==0 ){
     zCleanFlag = db_get("clean-glob", 0);
   }
@@ -1122,6 +1124,7 @@ void mv_cmd(void){
   if( vid==0 ){
     fossil_fatal("no check-out in which to rename files");
   }
+  narrow_checkout_must_be_complete();
   if( g.argc<4 ){
     usage("OLDNAME NEWNAME");
   }

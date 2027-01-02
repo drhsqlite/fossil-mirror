@@ -611,6 +611,7 @@ void status_cmd(void){
     if( vid ){
       show_common_info(vid, "checkout:", 1, 1);
     }
+    narrow_print_missing();
     db_record_repository_filename(0);
   }
 
@@ -2732,6 +2733,7 @@ void commit_cmd(void){
   }else{
     privateParent = content_is_private(vid);
   }
+  narrow_checkout_must_be_complete();
 
   user_select();
   /*

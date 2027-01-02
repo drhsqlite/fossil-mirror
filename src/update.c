@@ -160,6 +160,7 @@ void update_cmd(void){
   int nConflict = 0;    /* Number of merge conflicts */
   int nOverwrite = 0;   /* Number of unmanaged files overwritten */
   int nUpdate = 0;      /* Number of changes of any kind */
+  int mxId;             /* Last VFILE entry of the current version */
   int bNosync = 0;      /* --nosync.  Omit the auto-sync */
   int width;            /* Width of printed comment lines */
   Stmt mtimeXfer;       /* Statement to transfer mtimes */
@@ -284,9 +285,15 @@ void update_cmd(void){
   );
   vfile_check_signature(vid, CKSIG_ENOTFILE);
   if( !dryRunFlag && !internalUpdate ) undo_begin();
+  mxId = db_int(0, "SELECT max(id) FROM vfile");
   if( load_vfile_from_rid(tid) && !forceMissingFlag ){
     fossil_fatal("missing content, unable to update");
   };
+  /* If the scope of a narrow clone has more files than before, then an update
+  ** to the same version adds them, as if they were new in that version. */
+  if( tid==vid && g.argc<=3 && narrow_load_missing(vid) && !forceMissingFlag ){
+    fossil_fatal("missing content, unable to update");
+  }
   /* The names after the update: the target version's, and files added
   ** to the check-out but not yet committed. */
   vfile_check_case_collisions(
@@ -328,8 +335,8 @@ void update_cmd(void){
   db_multi_exec(
     "INSERT OR IGNORE INTO fv(fn,fnt,idv,idt,ridv,ridt,isexe,chnged,deleted)"
     " SELECT pathname, pathname, id, 0, rid, 0, isexe, chnged, deleted"
-    "   FROM vfile WHERE vid=%d",
-    vid
+    "   FROM vfile WHERE vid=%d AND id<=%d",
+    vid, mxId
   );
 
   /* Compute file name changes on V->T.  Record name changes in files that
@@ -967,6 +974,7 @@ void revert_cmd(void){
                  " back to current version");
   }
   db_must_be_within_tree();
+  narrow_checkout_must_be_complete();
 
   /* Get manifests of revert version and (if different) current check-out. */
   pRvManifest = historical_manifest(zRevision);

@@ -202,6 +202,11 @@ static char *undoCmd = 0;
 static int undoActive = 0;
 static int undoDisable = 0;
 
+/*
+** This flag is true if the undo information of the current command is only
+** for a rollback if an error occurs.
+*/
+static int undoOnlyOnError = 0;
 
 /*
 ** Capture the current command-line and store it as part of the undo
@@ -252,6 +257,14 @@ void undo_begin(void){
 */
 void undo_disable(void){
   undoDisable = 1;
+}
+
+/*
+** Use undo only to roll back the changes of the current command if an error
+** occurs.  The undo stack is empty after the command, like after a commit.
+*/
+void undo_only_on_error(void){
+  undoOnlyOnError = 1;
 }
 
 /*
@@ -393,7 +406,9 @@ void undo_save_stash(int stashid){
 */
 void undo_finish(void){
   if( undoActive ){
-    if( undoNeedRollback ){
+    if( undoOnlyOnError ){
+      undo_reset();
+    }else if( undoNeedRollback ){
       fossil_print(" \"fossil undo\" is available to undo changes"
              " to the working checkout.\n");
     }
