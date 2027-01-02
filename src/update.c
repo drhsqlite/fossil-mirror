@@ -98,7 +98,9 @@ int update_to(int vid){
 **   --case-sensitive BOOL   Override case-sensitive setting
 **   --debug                 Print debug information on stdout
 **   -n|--dry-run            If given, display instead of run actions
-**   --force-missing         Force update if missing content after sync
+**   --force-missing         Force update if missing content after sync.
+**                           Files without content are skipped, and will be
+**                           omitted from subsequent check-ins.
 **   -K|--keep-merge-files   On merge conflict, retain the temporary files
 **                           used for merging, named *-baseline, *-original,
 **                           and *-merge.
@@ -258,7 +260,7 @@ void update_cmd(void){
   vfile_check_signature(vid, CKSIG_ENOTFILE);
   if( !dryRunFlag && !internalUpdate ) undo_begin();
   if( load_vfile_from_rid(tid) && !forceMissingFlag ){
-    fossil_fatal("missing content, unable to update");
+    vfile_missing_content_error("update");
   };
   /* The names after the update: the target version's, and files added
   ** to the check-out but not yet committed. */

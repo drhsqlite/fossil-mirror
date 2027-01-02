@@ -904,7 +904,9 @@ void test_show_vfile_cmd(void){
 **                           of the single check-in VERSION, rather than all
 **                           changes back to the nearest common ancestor.
 **   -f|--force              Force the merge even if it would be a no-op
-**   --force-missing         Force the merge even if there is missing content
+**   --force-missing         Force the merge even if there is missing content.
+**                           The merge treats files without content as if they
+**                           were not part of their check-in.
 **   --integrate             Merged branch will be closed when committing
 **   -K|--keep-merge-files   On merge conflict, retain the temporary files
 **                           used for merging, named *-baseline, *-original,
@@ -1156,10 +1158,10 @@ merge_next_child:
   if( nMerge==0 ) db_begin_transaction();
   if( useUndo && nMerge==0 ) undo_begin();
   if( load_vfile_from_rid(mid) && !forceMissingFlag ){
-    fossil_fatal("missing content, unable to merge");
+    vfile_missing_content_error("merge");
   }
   if( load_vfile_from_rid(pid) && !forceMissingFlag ){
-    fossil_fatal("missing content, unable to merge");
+    vfile_missing_content_error("merge");
   }
   if( zPivot ){
     vAncestor = db_exists(

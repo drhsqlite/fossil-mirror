@@ -1910,6 +1910,40 @@ struct CheckinInfo {
 #endif /* INTERFACE */
 
 /*
+** create_manifest() gets the hash of each file from the blob table, so a
+** file whose vfile.mrid is not in that table would be silently omitted
+** from the new check-in.  That happens if the file's content is removed
+** from the repository, by a shun and rebuild for example, while it is part
+** of the current check-out.  Fail if there are any such files.
+**
+** Files which this commit is about to store anew, or to delete, are fine.
+*/
+static void checkin_verify_file_rids(int vid){
+  Stmt q;
+  int nErr = 0;
+  db_prepare(&q,
+    "SELECT pathname FROM vfile"
+    " WHERE vid=%d AND mrid>0"
+    "   AND NOT EXISTS(SELECT 1 FROM blob WHERE blob.rid=vfile.mrid)"
+    "   AND NOT (is_selected(id) AND (deleted OR chnged))"
+    " ORDER BY pathname", vid
+  );
+  while( db_step(&q)==SQLITE_ROW ){
+    fossil_warning("content is no longer in the repository: %s",
+                   db_column_text(&q, 0));
+    nErr++;
+  }
+  db_finalize(&q);
+  if( nErr ){
+    fossil_fatal(
+      "Commit aborted, as it would omit the file%s listed above.\n"
+      "Either include %s in the commit, which stores the current content,\n"
+      "or use \"fossil rm\" and include the removal in the commit.",
+      nErr==1 ? "" : "s", nErr==1 ? "it" : "them");
+  }
+}
+
+/*
 ** Create a manifest.
 */
 static void create_manifest(
@@ -2941,6 +2975,7 @@ void commit_cmd(void){
     fossil_fatal("none of the selected files have changed; use "
                  "--allow-empty to override.");
   }
+  checkin_verify_file_rids(vid);
 
   /* This loop checks for potential forks and for check-ins against a
   ** closed branch.  The checks are repeated once after interactive

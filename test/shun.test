@@ -1,0 +1,168 @@
+#
+# Copyright (c) 2027 D. Richard Hipp
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+#
+############################################################################
+#
+# The effects which shunning an artifact and then rebuilding has on open
+# check-outs, including after the artifact is accepted again.
+#
+
+require_no_open_checkout
+
+test_setup
+fossil settings autosync off
+
+proc shun_commit {content comment} {
+  write_file f.txt $content
+  fossil commit -m $comment --no-warnings
+  return [checkin_hash $comment]
+}
+
+# Shun the given artifacts, or accept them again, and then rebuild.
+proc shun_add {args} {
+  foreach hash $args {
+    fossil_sql "INSERT INTO shun(uuid,mtime) VALUES('$hash',now())" .rep.fossil
+  }
+  fossil rebuild .rep.fossil
+}
+proc shun_accept_all {} {
+  fossil_sql "DELETE FROM shun" .rep.fossil
+  fossil rebuild .rep.fossil
+}
+
+# Restore the initial repository and check-out.
+proc shun_restart {} {
+  global shunCkout
+  file copy -force orig.fossil .rep.fossil
+  file copy -force orig.ckout $shunCkout
+  write_file f.txt "three, longer\n"
+  write_file other.txt "other\n"
+}
+
+write_file other.txt "other\n"
+write_file f.txt "one\n"
+fossil add other.txt f.txt
+fossil commit -m c1 --no-warnings
+set shunC1 [checkin_hash c1]
+set shunC2 [shun_commit "two, long\n" c2]
+set shunC3 [shun_commit "three, longer\n" c3]
+set shunF1 [checkin_file_hash $shunC1 f.txt]
+set shunF3 [checkin_file_hash $shunC3 f.txt]
+set shunCkout [expr {[file exists _FOSSIL_] ? "_FOSSIL_" : ".fslckout"}]
+file copy .rep.fossil orig.fossil
+file copy $shunCkout orig.ckout
+
+###############################################################################
+# Files which were shunned and then accepted again have no content until it
+# is pulled from elsewhere.
+
+shun_add $shunF1 $shunF3
+shun_accept_all
+file delete f.txt ;# It counts as edited, as its original is gone
+fossil update $shunC2
+fossil update $shunC1 -expectError
+test shun-accept-update {$CODE != 0
+    && [string match "*unable to update*fossil pull*--force-missing*" $RESULT]}
+fossil checkout --force $shunC1 -expectError
+test shun-accept-checkout {$CODE != 0
+    && [string match "*unable to check out*--force-missing*" $RESULT]}
+fossil pull orig.fossil --once
+fossil update $shunC1
+test_eq shun-accept-pulled [read_file f.txt] "one\n"
+
+###############################################################################
+# A commit must not omit an unselected file whose content is gone, even
+# without the R-card to detect it.
+
+foreach cksum {on off} {
+  shun_restart
+  fossil settings repo-cksum $cksum
+  shun_add $shunF3
+  write_file other.txt "edited $cksum\n"
+  fossil commit -m partial --no-warnings other.txt -expectError
+  test shun-commit-partial-$cksum {$CODE != 0
+      && [string match "*no longer in the repository: f.txt*" $RESULT]}
+  test_eq shun-commit-partial-none-$cksum [fossil_sql "SELECT count(*)
+      FROM event WHERE comment='partial'" .rep.fossil] 0
+}
+
+# Including the file, or its removal, is fine.
+shun_accept_all
+fossil commit -m whole --no-warnings
+fossil cat f.txt -r [checkin_hash whole]
+test_eq shun-commit-whole [string trim $RESULT] "three, longer"
+
+shun_restart
+shun_add $shunF3
+fossil rm --soft f.txt
+fossil commit -m removed --no-warnings
+test shun-commit-rm {$CODE == 0}
+fossil ls -r [checkin_hash removed]
+test_eq shun-commit-rm-files [string trim $RESULT] other.txt
+
+###############################################################################
+# When the current check-in is removed, a later artifact can get its RID.
+# The check-out must not take that for its own check-in.
+
+shun_restart
+set shunRid [fossil_sql "SELECT rid FROM blob WHERE uuid='$shunC3'" .rep.fossil]
+shun_add $shunC3 $shunF3
+file mkdir second
+set shunPwd [pwd]
+cd second
+fossil open ../.rep.fossil --nested
+write_file f.txt "somebody else's work\n"
+fossil commit -m reused --no-warnings
+cd $shunPwd
+test_eq shun-reuse-rid \
+    [fossil_sql "SELECT uuid FROM blob WHERE rid=$shunRid" .rep.fossil] \
+    [checkin_hash reused]
+foreach cmd {status update revert {commit -m bad --no-warnings}} {
+  fossil {*}$cmd -expectError
+  test shun-reuse-[lindex $cmd 0] {$CODE != 0
+      && [string match "*[string range $shunC3 0 9]*no longer*" $RESULT]}
+}
+test_eq shun-reuse-file [read_file f.txt] "three, longer\n"
+
+# The suggested way out, when the check-in is gone for good.
+file copy .rep.fossil reused.fossil
+file copy $shunCkout reused.ckout
+fossil close --force --no-rid-adjust
+test shun-reuse-close {$CODE == 0 && ![file exists $shunCkout]}
+fossil open --force --keep .rep.fossil $shunC2
+test shun-reuse-open {$CODE == 0}
+test_eq shun-reuse-open-file [read_file f.txt] "three, longer\n"
+fossil changes
+test shun-reuse-open-changes {[string match "EDITED*f.txt" $RESULT]}
+
+# When the check-in comes back, with a different RID, the check-out adapts.
+file copy -force reused.fossil .rep.fossil
+file copy -force reused.ckout $shunCkout
+shun_accept_all
+fossil pull orig.fossil --once -expectError ;# Warns about a fork
+test shun-restored-rid {[fossil_sql "SELECT rid FROM blob
+    WHERE uuid='$shunC3'" .rep.fossil] != $shunRid}
+fossil status -expectError
+test shun-restored-status {[string match "*checkout:*[string range $shunC3 0 39]*" $RESULT]
+    && [string match "*then restored*" $RESULT]
+    && ![string match "*EDITED*" $RESULT]}
+fossil status -expectError
+test shun-restored-status-again {![string match "*then restored*" $RESULT]}
+write_file f.txt "four\n"
+fossil commit -m c4 --allow-fork --no-warnings -expectError
+test_eq shun-restored-parent [fossil_sql "SELECT p.uuid FROM plink
+    JOIN blob p ON p.rid=pid JOIN blob c ON c.rid=cid
+    WHERE c.uuid='[checkin_hash c4]'" .rep.fossil] $shunC3
+repository_sound shun-restored
+
+###############################################################################
+
+test_cleanup

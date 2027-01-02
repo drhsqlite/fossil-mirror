@@ -126,6 +126,20 @@ int load_vfile_from_rid(int vid){
   return nMissing;
 }
 
+/*
+** Fail because load_vfile_from_rid() found files with missing content and
+** the --force-missing option was not used.  zVerb is what cannot be done.
+*/
+NORETURN void vfile_missing_content_error(const char *zVerb){
+  fossil_fatal(
+    "missing content, unable to %s\n"
+    "If another repository has the content, \"fossil pull URL\" might"
+    " retrieve it.\n"
+    "Use --force-missing to continue without those files, in which case they"
+    " will\n"
+    "be omitted from subsequent check-ins.", zVerb);
+}
+
 #if INTERFACE
 /*
 ** The cksigFlags parameter to vfile_check_signature() is an OR-ed

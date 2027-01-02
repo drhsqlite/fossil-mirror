@@ -2789,6 +2789,16 @@ void test_is_repo(void){
   }
 }
 
+/*
+** Return true if the --no-rid-adjust option is on the command line.  The
+** answer is remembered because more than one check wants to know, but
+** find_option() can find the option only once.
+*/
+static int db_no_rid_adjust(void){
+  static int noAdjust = -1;
+  if( noAdjust<0 ) noAdjust = find_option("no-rid-adjust",0,0)!=0;
+  return noAdjust;
+}
 
 /*
 ** Open the repository database given by zDbName.  If zDbName==NULL then
@@ -2882,7 +2892,7 @@ void db_open_repository(const char *zDbName){
     ** databases align.
     */
     if( !db_fingerprint_ok() ){
-      if( find_option("no-rid-adjust",0,0)!=0 ){
+      if( db_no_rid_adjust() ){
         /* The --no-rid-adjust command-line option bypasses the RID value
         ** updates. Intended for use during debugging, especially to be
         ** able to run "fossil sql" after a database swap. */
@@ -3075,6 +3085,57 @@ void move_repo_cmd(void){
 
 
 /*
+** The check-out database identifies the current check-in by both its
+** blob.rid ("checkout") and its hash ("checkout-hash").  If that check-in
+** is removed from the repository, by a shun and rebuild for example, then
+** its RID might since have been reused for some unrelated artifact.
+** Make sure that both still identify the same check-in.
+**
+** If the check-in now has a different RID, adjust the check-out database
+** to match.  If the check-in is gone, that is a fatal error.
+**
+** This is not part of db_open_repository() because commands such as "pull"
+** and "rebuild", which might be needed in order to get the check-in back,
+** must continue to work from within the check-out.
+*/
+static void db_verify_checkout_rid(void){
+  int vid = db_lget_int("checkout", 0);
+  char *zHash;
+  int rid;
+
+  if( vid==0 ) return;
+  zHash = db_lget("checkout-hash", 0);
+  if( zHash==0 ) return;   /* An older check-out which lacks the hash */
+  rid = db_int(0, "SELECT rid FROM blob WHERE uuid=%Q AND size>=0", zHash);
+  if( rid!=vid && !db_no_rid_adjust() ){
+    if( rid==0 ){
+      fossil_fatal(
+        "the current check-out is of check-in %S, which is no longer in\n"
+        "the repository.  It might have been shunned or purged.\n"
+        "  *  If another repository still has it, and it is not shunned here,\n"
+        "     use \"fossil pull\" to get it back.\n"
+        "  *  Otherwise use \"fossil close --force --no-rid-adjust\" followed"
+        " by\n"
+        "     \"fossil open --force --keep REPOSITORY VERSION\", which does"
+        " not\n"
+        "     change any files other than the manifest.", zHash);
+    }
+    db_begin_transaction();
+    stash_rid_renumbering_event();
+    vfile_rid_renumbering_event(0);
+    undo_reset();
+    bisect_reset();
+    db_end_transaction(0);
+    fossil_warning(
+      "WARNING: The current check-in was removed from the repository and"
+      " then restored.\n"
+      "Bisect history and undo have been lost."
+    );
+  }
+  fossil_free(zHash);
+}
+
+/*
 ** Open the local database.  If unable, exit with an error.
 */
 void db_must_be_within_tree(void){
@@ -3087,6 +3148,7 @@ void db_must_be_within_tree(void){
   }
   db_open_repository(0);
   db_verify_schema();
+  db_verify_checkout_rid();
 }
 
 /*
@@ -4342,7 +4404,9 @@ void db_record_repository_filename(const char *zName){
 **                     it will become a new "initial" commit in the repository.
 **   -f|--force        Continue with the open even if the working directory is
 **                     not empty, or if auto-sync fails.
-**   --force-missing   Force opening a repository with missing content
+**   --force-missing   Force opening a repository with missing content.
+**                     Files without content are skipped, and will be
+**                     omitted from subsequent check-ins.
 **   -k|--keep         Only modify the manifest file(s)
 **   --nested          Allow opening a repository inside an opened check-out
 **   --nosync          Do not auto-sync the repository prior to opening even

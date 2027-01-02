@@ -111,7 +111,7 @@ int load_vfile(const char *zName, int forceMissingFlag){
     fossil_fatal("object [%S] is not a check-in", blob_str(&uuid));
   }
   if( load_vfile_from_rid(vid) && !forceMissingFlag ){
-    fossil_fatal("missing content, unable to check out");
+    vfile_missing_content_error("check out");
   };
   return vid;
 }
@@ -281,7 +281,9 @@ void get_checkin_taglist(int rid, Blob *pOut){
 ** Options:
 **    -f|--force        Ignore edited files in the current check-out
 **    -k|--keep         Only update the manifest file(s)
-**    --force-missing   Force check-out even if content is missing
+**    --force-missing   Force check-out even if content is missing.  Files
+**                      without content are skipped, and will be omitted
+**                      from subsequent check-ins.
 **    --prompt          Prompt before overwriting when --force is used
 **    --setmtime        Set timestamps of all files to match their SCM-side
 **                      times (the timestamp of the last check-in which modified
