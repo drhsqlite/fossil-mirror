@@ -183,26 +183,105 @@ static void narrow_warn_unused(Glob *pList, const char *zOption){
 }
 
 /*
-** Return true if the file named zName is in the scope p.
+** The rules that decide if a file is in scope.  See narrow_scope_rule().
+*/
+#define RULE_SETTINGS      1   /* In scope: a versioned setting */
+#define RULE_EXCLUDE_GLOB  2   /* Omitted:  matches a GLOB in --exclude */
+#define RULE_INCLUDE_PATH  3   /* In scope: the longest path is in --include */
+#define RULE_EXCLUDE_PATH  4   /* Omitted:  the longest path is in --exclude */
+#define RULE_INCLUDE_GLOB  5   /* In scope: matches a GLOB in --include */
+#define RULE_PARENT_FILES  6   /* In scope: kept by --include-parent-files */
+#define RULE_NO_MATCH      7   /* Omitted:  nothing in --include matches */
+
+/*
+** Return the rule that decides if the file named zName is in the scope p.
 **
 ** The versioned settings are always in scope, as commands would otherwise
 ** ignore them without a warning.
 */
-int narrow_scope_has_file(const NarrowScope *p, const char *zName){
+static int narrow_scope_rule(const NarrowScope *p, const char *zName){
   int nInclude, nExclude;
-  if( strncmp(zName, ".fossil-settings/", 17)==0 ) return 1;
+  if( strncmp(zName, ".fossil-settings/", 17)==0 ) return RULE_SETTINGS;
 
   /* A GLOB in --exclude always wins */
-  if( narrow_glob_is_match(p->pExclude, zName) ) return 0;
+  if( narrow_glob_is_match(p->pExclude, zName) ) return RULE_EXCLUDE_GLOB;
 
   /* Then the longest path decides.  No --include is the same as "." */
   nInclude = p->pInclude ? narrow_longest_path(p->pInclude, zName) : 0;
   nExclude = narrow_longest_path(p->pExclude, zName);
-  if( nInclude>=0 || nExclude>=0 ) return nInclude>nExclude;
+  if( nInclude>nExclude ) return RULE_INCLUDE_PATH;
+  if( nExclude>=0 ) return RULE_EXCLUDE_PATH;
 
   /* The rest is for files that no path matches */
-  if( narrow_glob_is_match(p->pInclude, zName) ) return 1;
-  return p->parentFiles && narrow_file_is_parent(p->pInclude, zName);
+  if( narrow_glob_is_match(p->pInclude, zName) ) return RULE_INCLUDE_GLOB;
+  if( p->parentFiles && narrow_file_is_parent(p->pInclude, zName) ){
+    return RULE_PARENT_FILES;
+  }
+  return RULE_NO_MATCH;
+}
+
+/*
+** Return true if the file named zName is in the scope p.
+*/
+int narrow_scope_has_file(const NarrowScope *p, const char *zName){
+  switch( narrow_scope_rule(p, zName) ){
+    case RULE_SETTINGS:
+    case RULE_INCLUDE_PATH:
+    case RULE_INCLUDE_GLOB:
+    case RULE_PARENT_FILES:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/*
+** Return the first GLOB in pList that matches the file named zName, or NULL.
+*/
+static const char *narrow_first_glob(Glob *pList, const char *zName){
+  int i;
+  for(i=0; pList && i<pList->nPattern; i++){
+    Glob entry;
+    entry.nPattern = 1;
+    entry.azPattern = &pList->azPattern[i];
+    if( narrow_glob_is_match(&entry, zName) ) return pList->azPattern[i];
+  }
+  return 0;
+}
+
+/*
+** Return the longest path in pList that matches the file named zName.  There
+** must be one.  The text is in memory from fossil_malloc().
+*/
+static char *narrow_matching_path(Glob *pList, const char *zName){
+  int n = narrow_longest_path(pList, zName);
+  return n==0 ? fossil_strdup(".") : fossil_strndup(zName, n);
+}
+
+/*
+** Return text that tells why the file named zName is in the scope p, or why
+** it is not.  The text is in memory from fossil_malloc().
+*/
+static char *narrow_scope_reason(const NarrowScope *p, const char *zName){
+  switch( narrow_scope_rule(p, zName) ){
+    case RULE_SETTINGS:
+      return mprintf("versioned settings are always in scope");
+    case RULE_EXCLUDE_GLOB:
+      return mprintf("--exclude \"%s\"", narrow_first_glob(p->pExclude, zName));
+    case RULE_INCLUDE_PATH:
+      if( p->pInclude==0 ) return mprintf("does not match --exclude");
+      return mprintf("--include \"%z\"",
+                     narrow_matching_path(p->pInclude, zName));
+    case RULE_EXCLUDE_PATH:
+      return mprintf("--exclude \"%z\"",
+                     narrow_matching_path(p->pExclude, zName));
+    case RULE_INCLUDE_GLOB:
+      return mprintf("--include \"%s\"", narrow_first_glob(p->pInclude, zName));
+    case RULE_PARENT_FILES:
+      return mprintf("--include-parent-files");
+    default:
+      return mprintf("does not match --include");
+  }
 }
 
 /*
@@ -942,13 +1021,68 @@ int narrow_scope_is_valid(const NarrowScope *p){
 }
 
 /*
-** COMMAND: test-narrow
+** Print the scope p of the repository, and how much it omits.
+*/
+static void narrow_show(const NarrowScope *p){
+  narrow_compute_omit(p);
+  if( p->zInclude ) fossil_print("include:      %s\n", p->zInclude);
+  if( p->parentFiles ) fossil_print("              and parent files\n");
+  if( p->zExclude ) fossil_print("exclude:      %s\n", p->zExclude);
+  fossil_print("in scope:     %,d of %,d filenames\n",
+               db_int(0, "SELECT count(*) FROM narrow_name"),
+               db_int(0, "SELECT count(*) FROM filename"));
+  fossil_print("omitted:      %,d artifacts\n",
+               db_int(0, "SELECT count(*) FROM narrow_omit"));
+}
+
+/*
+** Print whether zPath is in the scope p, and why.  If it is a directory, then
+** print how many of the filenames under it are in scope.
+*/
+static void narrow_test_path(const NarrowScope *p, const char *zPath){
+  Stmt q;
+  int nAll = 0;
+  int nInScope = 0;
+  char *zDir = strcmp(zPath, ".")==0 ? mprintf("") : mprintf("%s/", zPath);
+
+  db_prepare(&q, "SELECT name FROM filename WHERE substr(name,1,%d)=%Q",
+             (int)strlen(zDir), zDir);
+  while( db_step(&q)==SQLITE_ROW ){
+    nAll++;
+    nInScope += narrow_scope_has_file(p, db_column_text(&q, 0));
+  }
+  db_finalize(&q);
+  if( nAll>0 ){
+    const char *zState = nInScope==nAll ? "in scope" : "partly";
+    fossil_print("%-9s %s: %,d of %,d filenames\n",
+                 nInScope==0 ? "omitted" : zState, zPath, nInScope, nAll);
+  }else{
+    fossil_print("%-9s %s: %z\n",
+                 narrow_scope_has_file(p, zPath) ? "in scope" : "omitted",
+                 zPath, narrow_scope_reason(p, zPath));
+  }
+  fossil_free(zDir);
+}
+
+/*
+** COMMAND: narrow*
 **
-** Usage: %fossil test-narrow ?OPTIONS?
+** Usage: %fossil narrow ?SUBCOMMAND? ?OPTIONS?
 **
-** Report how much smaller the repository would be if it were a narrow
-** clone, which is a clone that omits the content of some files but keeps
-** all check-ins.  The repository is not changed.
+** Show which files a narrow clone has.  A narrow clone has all check-ins, but
+** omits the content of some files.  The --include and --exclude options of the
+** [[clone]] command make one.  The files that it has are its scope.
+**
+** > fossil narrow
+**
+**       Show the scope, and how much it omits.
+**
+** > fossil narrow test PATH ...
+**
+**       Tell if the file PATH is in scope, and which part of the scope has
+**       decided it.  The file does not have to exist.  If PATH is a directory,
+**       then tell how many of the filenames under it are in scope, including
+**       the names that only older check-ins have.
 **
 ** The content of a file is kept if any of the names that it ever had is in
 ** the scope that --include and --exclude give.  Without --include, that is
@@ -976,6 +1110,58 @@ int narrow_scope_is_valid(const NarrowScope *p){
 ** it, or a GLOB for such names, in which "*" also matches "/".  Entries work
 ** as in the "ignore-glob" setting, and "." is all files.  An entry may
 ** optionally be enclosed in "..." or '...' so that it may contain commas.
+**
+** Options:
+**    -R|--repository REPO    Use repository REPO
+**
+** See also: [[clone]]
+*/
+void narrow_cmd(void){
+  NarrowScope scope;
+  const char *zCmd;
+  int n, i;
+
+  db_find_and_open_repository(0, 0);
+
+  /* We should be done with options.. */
+  verify_all_options();
+
+  zCmd = g.argc>2 ? g.argv[2] : "";
+  n = (int)strlen(zCmd);
+  if( !(n==0 || (g.argc>3 && strncmp(zCmd, "test", n)==0)) ){
+    usage("?test PATH ...?");
+  }
+  if( !narrow_get_scope(&scope) ){
+    fossil_print("not a narrow clone, all files are in scope\n");
+  }else if( n==0 ){
+    narrow_show(&scope);
+  }else{
+    for(i=3; i<g.argc; i++){
+      Blob path;
+      if( g.localOpen ){
+        file_tree_name(g.argv[i], &path, 0, 1);
+      }else{
+        file_simplify_name(g.argv[i], -1, 0);
+        blob_init(&path, g.argv[i], -1);
+      }
+      narrow_test_path(&scope, blob_str(&path));
+      blob_reset(&path);
+    }
+  }
+  narrow_free_scope(&scope);
+}
+
+/*
+** COMMAND: test-narrow
+**
+** Usage: %fossil test-narrow ?OPTIONS?
+**
+** Report how much smaller the repository would be if it were a narrow
+** clone, which is a clone that omits the content of some files but keeps
+** all check-ins.  The repository is not changed.
+**
+** The --include and --exclude options are those of [[clone]].  See the
+** [[narrow]] command for how they work.
 **
 ** The names that --list and --omitted show are those of all check-ins, and
 ** not only of the latest one.
@@ -1061,8 +1247,8 @@ void test_narrow_cmd(void){
 ** Usage: %fossil test-narrow-prune ?OPTIONS? REPOSITORY
 **
 ** Turn REPOSITORY into a narrow clone, by deleting the content of all files
-** that --include and --exclude omit.  See the [[test-narrow]] command for
-** the meaning of these options.  At least one of them is required.
+** that --include and --exclude omit.  See the [[narrow]] command for the
+** meaning of these options.  At least one of them is required.
 **
 ** This is for testing only.  USE IT ONLY ON A COPY OF A REPOSITORY.  The
 ** content is permanently deleted, and most other commands do not know yet

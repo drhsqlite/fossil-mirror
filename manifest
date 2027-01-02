@@ -1,5 +1,5 @@
-C Use\sa\sdate\sfurther\sin\sthe\sfuture\sin\sthe\stests\sof\snarrow\scommits,\sas\sthe\sold\sone\shas\spassed.\n
-D 2027-01-02T03:25:22.313
+C New\scommand\s"fossil\snarrow",\swhich\sshows\sthe\sscope\sof\sa\snarrow\sclone.\s"fossil\snarrow\stest\sPATH"\stells\sif\sa\sfile\sis\sin\sscope,\sand\swhy.\sThe\srules\sfor\s--include\sand\s--exclude\sare\snow\sin\sthe\shelp\sof\sthis\scommand.\n
+D 2027-01-02T06:08:40.521
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -412,7 +412,7 @@ F src/checkin.c 98a28ec1c52f42eca555fef7bfb0f3981b3d3a3f3ac6a9d311dde61e46da0136
 F src/checkout.c 2bc6041cd091287301711d73447b6ccf4bad5147ce62df660663db196bc00664
 F src/ci_edit.js 9316a271fc9608fa1f232617181e97ea8a03edb23749fdd98f8f1845c41596e7
 F src/clearsign.c 80c05a678f508479fd70dea31706e7263b0c14b4238bacbaec14660ab7859697
-F src/clone.c b2d8eb9ab1078df1ab5bee1c74d49698c487b4384b2f24ea9cdbbd23ee96e7f8
+F src/clone.c de72575ad7eca1e95f8b2878c683463e8f0d22e4856492f171479c7187ecff64
 F src/color.c 564fcfa6161b611d45be88b98435e99ff79bb8d70318c91197801581a3b37f4c
 F src/comformat.c 7c13708fbafa03a92d63baee15178f00175fd7add64f918f7e406badae628e69
 F src/config.h 0ed672f15c096edbea44b24657bd91e3acb8bcd5827c62df9f8635abe1da7c21
@@ -519,7 +519,7 @@ F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
 F src/name.c e0d98b40180444c224f3fa8c3dad8682cb4e31710e0d9c61c8b934b40eb590fa
-F src/narrow.c 67c7cf1837c8987d485f2d419c182cb0e743b79ed68fff62f7632f31c690199e
+F src/narrow.c fd1d3bd8c536e9a1af515d4f5c671f8ed0c06581544d4d4a490b050da1b50a9f
 F src/patch.c eba817e8649318f1447b0dbb82b260ac493e3c208adc2b9f4472f73dbc54fb1b
 F src/path.c c50d4b68876f83c628e0445a4576ede10024091e19eb88b67e5187aef13d31ec
 F src/piechart.c 9f764d8695b0fda40f4f9fbd1a10d9bbdae7973274de7f60d86794178d61eb15
@@ -675,7 +675,7 @@ F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test 5b7b0ba96db41b3c1246e253ceafd44c52efc22e7bd6f75d55a0adff3f35ca63
-F test/narrow.test ef6c5b31cbdc404fabfe52d4487b804fc31d48ef35f0e30950cd03ce1a92826e
+F test/narrow.test 430374d00c1742c6af686fb37464b3262a43e16c923639dddbdf153acce2ec41
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 2e84c91cce90abf0f67d17d255881eb8ec272e8c0fe85e51ea8298d42dddf9a0
-R ac251957201fe4875cffd9832eab8a4c
+P bb2f77270961b13e7175bb03ee6076902c4cc00694d3508a16d8dd385ab6a889
+R 738633a85d6eaaa815422666f1b63b28
 U mgagnon
-Z e5b278d7eaf6fb9b79859fa383b4e1c2
+Z cd4c83efa4b6619f66275eff54eb2b39
 # Remove this line to create a well-formed Fossil manifest.

@@ -119,7 +119,7 @@ void delete_private_content(void){
 ** local machine.
 **
 ** The --include and --exclude options make a narrow clone, which has all
-** check-ins but omits the content of some files.  See the [[test-narrow]]
+** check-ins but omits the content of some files.  See the [[narrow]]
 ** command for how to choose the files.  Merge does not work yet in a narrow
 ** clone, and older versions of Fossil refuse to use one.
 **
@@ -150,7 +150,7 @@ void delete_private_content(void){
 **    --workdir DIR              Also open a check-out in DIR
 **    --xverbose                 Extra debugging output
 **
-** See also: [[init]], [[open]]
+** See also: [[init]], [[narrow]], [[open]]
 */
 void clone_cmd(void){
   char *zPassword;

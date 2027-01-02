@@ -1916,7 +1916,8 @@ proc pulled_is_expected {{from much}} {
 }
 
 # There are too few new artifacts for a cluster.  src/moved is a delta of
-# doc/a, which is omitted, so it is sent in full.
+# doc/a, which is omitted, so it is sent in full.  (A card that follows a delta
+# is not at the start of a line.)
 #
 cd $wd/much
 fossil mv --hard doc/a src/moved
@@ -1937,7 +1938,7 @@ test narrow-pull-few-igot {
   ![string match "*igot $omitted*" $replies]
 }
 test narrow-pull-few-full {
-  [regexp -line "^file $moved \\d+\$" $replies]
+  [regexp "file $moved \\d+\n" $replies]
 }
 set n [pull_from "" --verily]
 test narrow-pull-verily {
@@ -1986,7 +1987,7 @@ set n [pull_from much]
 test narrow-pull-interrupted {$n>100 && [pulled_is_expected]}
 set c1 [hash_of "c1 doc, version 2\n$body"]
 test narrow-pull-interrupted-delta {
-  [regexp -line "^file $c1 \[0-9a-f\]+ \\d+\$" $replies]
+  [regexp "file $c1 \[0-9a-f\]+ \\d+\n" $replies]
 }
 test narrow-pull-interrupted-again {[pull_from ""]==0}
 file copy -force $wd/much-saved.fossil $wd/much-n.fossil
@@ -2061,6 +2062,144 @@ set out [reply_to [list $version "pragma cone src" \
   "pull [string repeat a 40] $code"]]
 test narrow-pull-nobody {
   $out eq 0 && [string first {error not\sauthorized\sto\sread} $reply]>0
+}
+
+###############################################################################
+# The "fossil narrow" command shows the scope, and explains it.
+
+fossil new show.fossil
+file mkdir show
+cd show
+fossil open --nested ../show.fossil
+file mkdir src/lib/old doc/img .fossil-settings
+foreach f {
+  README Makefile src/a.c src/a.png src/Makefile src/lib/b.c src/lib/b.png
+  src/lib/old/x doc/a.txt doc/img/a.png doc/img/b.txt
+  .fossil-settings/crlf-glob
+} {
+  write_file $f "$f\n"
+}
+fossil add --dotfiles .
+fossil commit -m c1
+fossil_sql "DELETE FROM unsent"
+
+fossil narrow
+test narrow-show-full {$RESULT eq "not a narrow clone, all files are in scope"}
+fossil narrow test src
+test narrow-test-full {$RESULT eq "not a narrow clone, all files are in scope"}
+fossil narrow nosuch x -expectError
+test narrow-usage {$CODE != 0 && [string match "*Usage: *" $RESULT]}
+fossil narrow test -expectError
+test narrow-test-usage {$CODE != 0 && [string match "*Usage: *" $RESULT]}
+
+# Make a narrow copy with ARGS as the scope, and return what "narrow test"
+# says for each of the files and directories in PATHS.
+#
+proc narrow_test {args paths} {
+  file copy -force $::wd/show.fossil $::wd/show-n.fossil
+  fossil test-narrow-prune -f {*}$args $::wd/show-n.fossil
+  fossil narrow test {*}$paths -R $::wd/show-n.fossil
+  return $::RESULT
+}
+test_eq narrow-test-reason [narrow_test {
+  --include src/lib,doc/img/* --exclude *.png,src/lib/old,doc/img/b*
+  --include-parent-files
+} {
+  src/lib/b.c src/lib/b.png src/lib/old/x src/a.c doc/img/new.txt doc/img/b.txt
+  doc/a.txt README new/x .fossil-settings/crlf-glob
+}] [join {
+  {in scope  src/lib/b.c: --include "src/lib"}
+  {omitted   src/lib/b.png: --exclude "*.png"}
+  {omitted   src/lib/old/x: --exclude "src/lib/old"}
+  {in scope  src/a.c: --include-parent-files}
+  {in scope  doc/img/new.txt: --include "doc/img/*"}
+  {omitted   doc/img/b.txt: --exclude "doc/img/b*"}
+  {in scope  doc/a.txt: --include-parent-files}
+  {in scope  README: --include-parent-files}
+  {omitted   new/x: does not match --include}
+  {in scope  .fossil-settings/crlf-glob: versioned settings are always in scope}
+} \n]
+
+# A path and a GLOB match.  The reason is the one that has decided.
+#
+test_eq narrow-test-both [narrow_test {
+  --include doc/img,src/lib,*.c --exclude doc,src,*.txt
+} {doc/img/a.png doc/img/b.txt src/a.c src/lib/b.c x.c}] [join {
+  {in scope  doc/img/a.png: --include "doc/img"}
+  {omitted   doc/img/b.txt: --exclude "*.txt"}
+  {omitted   src/a.c: --exclude "src"}
+  {in scope  src/lib/b.c: --include "src/lib"}
+  {in scope  x.c: --include "*.c"}
+} \n]
+test_eq narrow-test-dot [narrow_test {--include ./ --exclude doc/} {
+  new doc/new
+}] "in scope  new: --include \".\"\nomitted   doc/new: --exclude \"doc\""
+test_eq narrow-test-exclude-only [narrow_test {--exclude doc} {src/new doc/new}] \
+  "in scope  src/new: does not match --exclude\nomitted   doc/new: --exclude \"doc\""
+
+# Directories
+#
+test_eq narrow-test-dir [narrow_test {--include src,doc/img --exclude *.png} {
+  src/ src/lib doc . doc/img/
+}] [join {
+  {partly    src: 4 of 6 filenames}
+  {partly    src/lib: 2 of 3 filenames}
+  {partly    doc: 1 of 3 filenames}
+  {partly    .: 6 of 12 filenames}
+  {partly    doc/img: 1 of 2 filenames}
+} \n]
+test_eq narrow-test-dir-all [narrow_test {--include src} {src doc}] \
+  "in scope  src: 6 of 6 filenames\nomitted   doc: 0 of 3 filenames"
+
+# What "narrow test" says is the same as what is omitted.
+#
+foreach {n scope} {
+  1 {--include src}
+  2 {--exclude doc,*.png}
+  3 {--include src/lib,*.txt --exclude src,doc/img}
+  4 {--include src/lib --include-parent-files --exclude Makefile}
+  5 {--include ./ --exclude src/}
+} {
+  narrow_test $scope [list .]
+  set names [sql_in $wd/show-n.fossil "SELECT name FROM filename ORDER BY name"]
+  fossil narrow test {*}$names -R $wd/show-n.fossil
+  set omitted {}
+  foreach line [split $RESULT \n] {
+    if {[regexp {^omitted +([^:]+):} $line all name]} {lappend omitted $name}
+  }
+  test narrow-test-same-$n {
+    $omitted ne "" && $omitted eq [narrow_list --omitted {*}$scope]
+  }
+}
+
+# In a check-out, PATH is relative to the current directory.
+#
+narrow_test {--include src --exclude *.png --exclude src/lib/old} .
+cd $wd
+file mkdir show-ck
+cd show-ck
+fossil open --nested ../show-n.fossil
+fossil narrow
+test_eq narrow-show $RESULT [join {
+  {include:      src}
+  {exclude:      *.png,src/lib/old}
+  {in scope:     4 of 12 filenames}
+  {omitted:      8 artifacts}
+} \n]
+cd src
+fossil narrow test a.png lib ../doc/a.txt
+test_eq narrow-test-cwd $RESULT [join {
+  {omitted   src/a.png: --exclude "*.png"}
+  {partly    src/lib: 1 of 3 filenames}
+  {omitted   doc/a.txt: does not match --include}
+} \n]
+fossil narrow test a.png -R $wd/show-n.fossil
+test_eq narrow-test-repo $RESULT {omitted   a.png: --exclude "*.png"}
+cd $wd
+fossil test-narrow-prune -f --include src/lib --include-parent-files show.fossil
+fossil narrow -R show.fossil
+test narrow-show-parents {
+  [string match "include:      src/lib\n* and parent files\nin scope: *" $RESULT]
 }
 
 ###############################################################################
