@@ -1,5 +1,5 @@
-C The\sserver\sside\sof\sa\snarrow\sclone:\sfor\sa\sclone\srequest\swith\s"pragma\scone"\scards,\sdo\snot\ssend\sthe\sfiles\sthat\sare\sout\sof\sscope.\sReplies\sto\sall\sother\srequests\sare\sunchanged.\sA\sclone\swith\sa\swrong\s--include\snow\sfails\sif\sthe\sserver\sdid\snot\ssend\sthe\sfiles.\n
-D 2027-01-01T22:57:26.346
+C The\sserver\sside\sof\sa\spull\sinto\sa\snarrow\sclone:\sdo\snot\sannounce\sthe\sfiles\sthat\sare\sout\sof\sscope,\sand\swith\seach\scluster,\stell\swhich\sof\sits\smembers\sthose\sare,\swith\sthe\snew\s"pragma\scone-omit".\sThe\sclient\sdoes\snot\srequest\sthem.\sReplies\sto\sall\sother\srequests\sare\sunchanged.\n
+D 2027-01-02T02:27:59.905
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -519,7 +519,7 @@ F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
 F src/name.c e0d98b40180444c224f3fa8c3dad8682cb4e31710e0d9c61c8b934b40eb590fa
-F src/narrow.c f94f1a6473fc4f2d52c50955cd59cb8045057619e34e042bb9e890dec4b93ff0
+F src/narrow.c 67c7cf1837c8987d485f2d419c182cb0e743b79ed68fff62f7632f31c690199e
 F src/patch.c eba817e8649318f1447b0dbb82b260ac493e3c208adc2b9f4472f73dbc54fb1b
 F src/path.c c50d4b68876f83c628e0445a4576ede10024091e19eb88b67e5187aef13d31ec
 F src/piechart.c 9f764d8695b0fda40f4f9fbd1a10d9bbdae7973274de7f60d86794178d61eb15
@@ -609,7 +609,7 @@ F src/wiki.wiki bd6ca20a0df1054d68bbd7683acc6f24225652276f0ed53ce6fa564faed4dd60
 F src/wikiformat.c 8ee40600a8fcd1b644144728eed6e4a62993de59548ee222f48a1c1aab7b2801
 F src/winfile.c 9b1ef0cc84959c86839f2de9e52df875c0e77652794aea5487112ebdfb208788
 F src/winhttp.c 093582715f8a7b142b04b651b28473c585fc1e07f4570e33f64b122cf3e9457d
-F src/xfer.c 05248507dfa36ac4aa053c61ca040136c517aa309cdc7d079149bc206edb70a0
+F src/xfer.c b5d4c5dcd62c907d0855f63aa685f34f854932843a478e8e2c6db2c61cfcc9e4
 F src/xfersetup.c 91456753ed7097ee17b6e4052e091f13893e6c0f26c804bc41c967e864605b6b
 F src/xsystem.c 9c280a9dbfd89758bc7dc63f143f8c35af9a263d37cdcc2467c72b9c2f5fb275
 F src/zip.c 5351d3c673388b2c5623c96affc1ea34e2d1aa2f16ba7b2dbbb3c459b0f0f052
@@ -675,7 +675,7 @@ F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test 5b7b0ba96db41b3c1246e253ceafd44c52efc22e7bd6f75d55a0adff3f35ca63
-F test/narrow.test 3ca8896070bcd054ec6942c5c547b328badf5cc610a41808c3b8fd6ca22f8407
+F test/narrow.test d1c5f39b30d5c9ff5b444f747fe7edb3363fbb09d14e15b75197425a7aa4127a
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 92c0d06033dd447e9182dfa4e97f4d5fbe2432bf348b367cab14bf4b39d02e80
-R 71c05c4c4f978bff736631feb31cb536
+P 20334ea2abb72ffed70c78331b67fddec5467d71e1325a2dcd2fe0b96bb8876e
+R 9c80bbde63b9cb2778f97037cb621286
 U mgagnon
-Z 09cd93f516e3dcd76b790191ae4a0115
+Z 13bd8bd73345c73a2998502be957b7e1
 # Remove this line to create a well-formed Fossil manifest.

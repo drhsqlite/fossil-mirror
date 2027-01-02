@@ -519,6 +519,7 @@ static int send_delta_parent(
   }
   if( srcId>0
    && (pXfer->syncPrivate || !content_is_private(srcId))
+   && !(pXfer->hasCone && narrow_lacks_source(rid, srcId))
    && content_get(srcId, &src)
   ){
     char *zUuid = db_text(0, "SELECT uuid FROM blob WHERE rid=%d", srcId);
@@ -743,7 +744,7 @@ static void send_compressed_file(Xfer *pXfer, int rid){
       return;
     }
     if( pXfer->hasCone && zDelta
-     && narrow_rid_is_omitted(delta_source_rid(rid))
+     && narrow_lacks_source(rid, delta_source_rid(rid))
      && content_is_available(rid)
     ){
       sendFull = 1;
@@ -872,6 +873,29 @@ static void request_phantoms(Xfer *pXfer, int maxReq){
     pXfer->nGimmeSent++;
   }
   db_finalize(&q);
+}
+
+/*
+** If the artifact rid is a cluster, tell a narrow clone which members of it
+** are files that it omits.  It cannot know this from the cluster, and would
+** request them all.
+*/
+static void send_cone_omit(Xfer *pXfer, int rid){
+  Manifest *pCluster;
+  int i;
+  if( !db_exists("SELECT 1 FROM tagxref WHERE rid=%d AND tagid=%d",
+                 rid, TAG_CLUSTER) ){
+    return;
+  }
+  pCluster = manifest_get(rid, CFTYPE_CLUSTER, 0);
+  if( pCluster==0 ) return;
+  for(i=0; i<pCluster->nCChild; i++){
+    const char *zUuid = pCluster->azCChild[i];
+    if( narrow_rid_is_omitted(uuid_to_rid(zUuid, 0)) ){
+      blob_appendf(pXfer->pOut, "pragma cone-omit %s\n", zUuid);
+    }
+  }
+  manifest_destroy(pCluster);
 }
 
 /*
@@ -1102,6 +1126,7 @@ static int send_unclustered(Xfer *pXfer){
   Stmt q;
   int cnt = 0;
   const char *zExtra;
+  const char *zCone = pXfer->hasCone ? " AND blob.rid NOT IN narrow_omit" : "";
   if( db_table_exists("temp","onremote") ){
     zExtra = " AND NOT EXISTS(SELECT 1 FROM onremote WHERE rid=blob.rid)";
   }else{
@@ -1112,18 +1137,18 @@ static int send_unclustered(Xfer *pXfer){
       "SELECT uuid, rid FROM blob"
       " WHERE NOT EXISTS(SELECT 1 FROM shun WHERE uuid=blob.uuid)"
       "   AND NOT EXISTS(SELECT 1 FROM phantom WHERE rid=blob.rid)"
-      "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)%s"
+      "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)%s%s"
       "   AND blob.rid<=%d"
       " ORDER BY blob.rid DESC",
-      zExtra /*safe-for-%s*/, pXfer->resync
+      zExtra /*safe-for-%s*/, zCone /*safe-for-%s*/, pXfer->resync
     );
   }else{
     db_prepare(&q,
       "SELECT uuid FROM unclustered JOIN blob USING(rid) /*scan*/"
       " WHERE NOT EXISTS(SELECT 1 FROM shun WHERE uuid=blob.uuid)"
       "   AND NOT EXISTS(SELECT 1 FROM phantom WHERE rid=blob.rid)"
-      "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)%s",
-      zExtra /*safe-for-%s*/
+      "   AND NOT EXISTS(SELECT 1 FROM private WHERE rid=blob.rid)%s%s",
+      zExtra /*safe-for-%s*/, zCone /*safe-for-%s*/
     );
   }
   while( db_step(&q)==SQLITE_ROW ){
@@ -1521,7 +1546,11 @@ void page_xfer(void){
       if( isPull ){
         int rid = rid_from_uuid(&xfer.aToken[1], 0, 0);
         if( rid ){
+          int nSent = xfer.nFileSent + xfer.nDeltaSent;
           send_file(&xfer, rid, &xfer.aToken[1], deltaFlag);
+          if( xfer.hasCone && xfer.nFileSent+xfer.nDeltaSent>nSent ){
+            send_cone_omit(&xfer, rid);
+          }
         }
       }
     }else
@@ -1611,6 +1640,10 @@ void page_xfer(void){
           break;
         }
         isPull = 1;
+        if( narrow_compute_cone(&cone) ){
+          xfer.hasCone = 1;
+          @ pragma cone-served
+        }
       }else{
         if( !g.perm.Write ){
           if( !isPull ){
@@ -2335,6 +2368,8 @@ int client_sync(
     blob_append(&send, "pragma send-private\n", -1);
   }
 
+  if( isNarrow ) narrow_hint_reset();
+
   /* Tell the server which files a narrow clone needs.  A server acts on a
   ** clone card as soon as it sees it, so this comes before. */
   if( syncFlags & SYNC_CLONE ){
@@ -3006,6 +3041,19 @@ int client_sync(
           }
           xfer_xflc_check( xfer.remoteVersion, xfer.remoteDate,
                            xfer.remoteTime, 0x08 );
+        }
+
+        /*   pragma cone-omit HASH
+        **
+        ** The artifact is in a cluster that the server sends, and is a file
+        ** that this narrow clone omits.
+        */
+        else if( isNarrow
+         && xfer.nToken==3
+         && blob_eq(&xfer.aToken[1], "cone-omit")
+         && blob_is_hname(&xfer.aToken[2])
+        ){
+          narrow_hint_add(blob_str(&xfer.aToken[2]));
         }
 
         /*   pragma uv-pull-only

@@ -1868,5 +1868,201 @@ test narrow-serve-pull {[narrow_received]==0}
 test_stop_server $stopArg [lindex $server 0] [lindex $server 2]
 
 ###############################################################################
+# The server side of a pull.  The server does not announce the omitted files,
+# and for the members of a new cluster it says which ones are omitted.
+
+fossil new much.fossil
+file mkdir much
+cd much
+fossil open --nested ../much.fossil
+file mkdir src doc
+write_file src/a "a\n"
+write_file doc/a "a doc\n$body"
+fossil add src doc
+fossil commit -m m1
+cd $wd
+fossil user capabilities nobody g -R much.fossil
+fossil sql -R much.fossil "DELETE FROM unsent"
+file copy much.fossil much-n.fossil
+fossil test-narrow-prune -f --include src much-n.fossil
+
+# Pull into a copy of much-n.fossil from a server for the repository FROM, or
+# continue with the last copy if FROM is "".  Returns the number of artifacts
+# received.  The text of all replies is in $replies.
+#
+cd trace
+proc pull_from {from args} {
+  global replies
+  if {$from ne ""} {
+    file copy -force $::wd/much-n.fossil pulled.fossil
+    file copy -force $::wd/$from.fossil pulled-from.fossil
+  }
+  file delete {*}[glob -nocomplain http-*.txt]
+  set s [test_start_server pulled-from.fossil stopArg]
+  fossil pull http://127.0.0.1:[lindex $s 1]/ --once -R pulled.fossil \
+    --httptrace {*}$args -expectError
+  set n [narrow_received]
+  test_stop_server $stopArg [lindex $s 0] [lindex $s 2]
+  set replies ""
+  foreach f [lsort -dictionary [glob http-reply-*.txt]] {
+    append replies [read_file $f]
+  }
+  return $n
+}
+proc pulled_is_expected {{from much}} {
+  file copy -force $::wd/$from.fossil expected.fossil
+  fossil test-narrow-prune -f --include src expected.fossil
+  expr {[content_held pulled.fossil] eq [content_held expected.fossil]}
+}
+
+# There are too few new artifacts for a cluster.  src/moved is a delta of
+# doc/a, which is omitted, so it is sent in full.
+#
+cd $wd/much
+fossil mv --hard doc/a src/moved
+write_file src/moved "moved to src\n$body"
+write_file doc/b "b doc\n"
+fossil add doc/b
+fossil commit -m m2
+cd $wd
+fossil sql -R much.fossil "DELETE FROM unsent"
+cd trace
+set omitted [hash_of "b doc\n"]
+set moved [hash_of "moved to src\n$body"]
+set n [pull_from much]
+test narrow-pull-few {$n==2 && [pulled_is_expected]}
+test narrow-pull-few-igot {
+  [string match "*pragma cone-served*" $replies] &&
+  [string match "*igot $moved*" $replies] &&
+  ![string match "*igot $omitted*" $replies]
+}
+test narrow-pull-few-full {
+  [regexp -line "^file $moved \\d+\$" $replies]
+}
+set n [pull_from "" --verily]
+test narrow-pull-verily {
+  $n==0 && [string match "*igot $moved*" $replies] &&
+  ![string match "*igot $omitted*" $replies]
+}
+
+# Now with a cluster.  The new artifacts in scope are 3 check-ins, src/moved
+# and 2 versions of src/b, and there is the cluster that the server makes.
+#
+cd $wd/much
+for {set i 0} {$i<110} {incr i} {write_file doc/c$i "c$i doc\n$body"}
+write_file src/b "b\n"
+fossil add doc src
+fossil commit -m m3
+write_file src/b "b, version 2\n"
+write_file doc/c1 "c1 doc, version 2\n$body"
+fossil commit -m m4 --tag m4
+cd $wd
+fossil sql -R much.fossil "DELETE FROM unsent"
+cd trace
+set omitted [hash_of "c7 doc\n$body"]
+set n [pull_from much]
+file copy -force pulled-from.fossil $wd/much.fossil
+test narrow-pull-cluster {$n==7 && [pulled_is_expected]}
+test narrow-pull-hints {
+  [regexp -all -line {^pragma cone-omit [0-9a-f]+$} $replies]==113 &&
+  [string match "*pragma cone-omit $omitted*" $replies]
+}
+test narrow-pull-cluster-again {[pull_from ""]==0}
+
+# After an interrupted sync, the client can know the members of a cluster but
+# not the hints.  The server sends all that the client requests.  An omitted
+# file can be a delta of another one.
+#
+set known [sql_in $wd/much.fossil "SELECT group_concat(quote(uuid))
+  FROM blob JOIN mlink ON fid=rid JOIN filename USING(fnid)
+  WHERE name GLOB 'doc/c*'"]
+file copy -force $wd/much-n.fossil $wd/much-saved.fossil
+foreach h [split $known ,] {
+  append phantoms "INSERT INTO blob(size,uuid) VALUES(-1,$h);"
+}
+fossil sql -R $wd/much-n.fossil "BEGIN; $phantoms COMMIT;
+  INSERT OR IGNORE INTO phantom SELECT rid FROM blob WHERE size<0"
+set n [pull_from much]
+test narrow-pull-interrupted {$n>100 && [pulled_is_expected]}
+set c1 [hash_of "c1 doc, version 2\n$body"]
+test narrow-pull-interrupted-delta {
+  [regexp -line "^file $c1 \[0-9a-f\]+ \\d+\$" $replies]
+}
+test narrow-pull-interrupted-again {[pull_from ""]==0}
+file copy -force $wd/much-saved.fossil $wd/much-n.fossil
+
+# A server with a wrong hint for a file in scope.  Its check-in corrects it.
+#
+set b2 [hash_of "b, version 2\n"]
+file copy -force $wd/much.fossil $wd/much-wrong.fossil
+fossil sql -R $wd/much-wrong.fossil "UPDATE mlink SET
+  fnid=(SELECT fnid FROM filename WHERE name='doc/b')
+  WHERE fid=(SELECT rid FROM blob WHERE uuid='$b2')"
+set n [pull_from much-wrong]
+test narrow-pull-wrong-file {
+  [string match "*pragma cone-omit $b2*" $replies] && $n==7 &&
+  [pulled_is_expected]
+}
+
+# A wrong hint for a check-in.  The next pull gets it.
+#
+set m4 [sql_in $wd/much.fossil "SELECT uuid FROM blob
+  WHERE rid=(SELECT max(objid) FROM event)"]
+set rid "(SELECT rid FROM blob WHERE uuid='$m4')"
+file copy -force $wd/much.fossil $wd/much-wrong.fossil
+fossil sql -R $wd/much-wrong.fossil "DELETE FROM event WHERE objid=$rid;
+  DELETE FROM tagxref WHERE rid=$rid;
+  UPDATE mlink SET fid=$rid WHERE fid=(SELECT rid FROM blob
+    WHERE uuid='$omitted')"
+pull_from much-wrong
+test narrow-pull-wrong-checkin {
+  [string match "*pragma cone-omit $m4*" $replies] && ![pulled_is_expected]
+}
+pull_from ""
+test narrow-pull-wrong-checkin-again {[pulled_is_expected]}
+
+# The same with a second server, in one command
+#
+file copy -force $wd/much-n.fossil pulled.fossil
+file copy -force $wd/much-wrong.fossil pulled-from.fossil
+file copy -force $wd/much.fossil pulled-from2.fossil
+set s1 [test_start_server pulled-from.fossil stopArg1]
+set s2 [test_start_server pulled-from2.fossil stopArg2]
+fossil remote http://127.0.0.1:[lindex $s1 1]/ -R pulled.fossil
+fossil remote add second http://127.0.0.1:[lindex $s2 1]/ -R pulled.fossil
+fossil pull --all -R pulled.fossil
+test narrow-pull-wrong-all {[pulled_is_expected]}
+test_stop_server $stopArg1 [lindex $s1 0] [lindex $s1 2]
+test_stop_server $stopArg2 [lindex $s2 0] [lindex $s2 2]
+
+# A complete clone ignores the hints, and gets none as it sends no cone
+#
+file copy -force $wd/much.fossil pulled-from.fossil
+set s [test_start_server pulled-from.fossil stopArg]
+file delete {*}[glob -nocomplain http-*.txt]
+fossil sql -R pulled.fossil "DELETE FROM config WHERE name GLOB 'narrow-*'"
+fossil pull http://127.0.0.1:[lindex $s 1]/ --once -R pulled.fossil \
+  --httptrace -expectError
+test_stop_server $stopArg [lindex $s 0] [lindex $s 2]
+set replies ""
+foreach f [glob http-reply-*.txt] {append replies [read_file $f]}
+test narrow-pull-complete {
+  [narrow_received]>100 && ![string match "*pragma cone-*" $replies]
+}
+cd $wd
+
+# Only for a user that may pull
+#
+fossil user capabilities nobody "" -R served.fossil
+fossil user capabilities anonymous "" -R served.fossil
+set code [sql_in served.fossil \
+  "SELECT value FROM config WHERE name='project-code'"]
+set out [reply_to [list $version "pragma cone src" \
+  "pull [string repeat a 40] $code"]]
+test narrow-pull-nobody {
+  $out eq 0 && [string first {error not\sauthorized\sto\sread} $reply]>0
+}
+
+###############################################################################
 
 test_cleanup

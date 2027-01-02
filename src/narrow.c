@@ -737,6 +737,15 @@ int narrow_rid_is_omitted(int rid){
 }
 
 /*
+** Return true if a narrow clone keeps the artifact rid, but omits srcid.  A
+** server must not send rid as a delta of srcid then.  If it omits both, then
+** a delta is better, as it is smaller.
+*/
+int narrow_lacks_source(int rid, int srcid){
+  return narrow_rid_is_omitted(srcid) && !narrow_rid_is_omitted(rid);
+}
+
+/*
 ** Remove from the narrow_omit table all artifacts that are needed to expand
 ** a delta of an artifact that is not in that table.  If bNamed is true, do
 ** this only for deltas of artifacts that are a file of some check-in.
@@ -753,6 +762,24 @@ static void narrow_keep_delta_sources(int bNamed){
 }
 
 /*
+** The TEMP table narrow_hint(uuid) has the artifacts that a server says are
+** omitted files, by "pragma cone-omit" cards.  This helps for the members of
+** a new cluster, until the check-ins that name them are known.
+**
+** Forget these hints at the start of each sync, so that a wrong one does not
+** keep an artifact away forever.
+*/
+void narrow_hint_reset(void){
+  db_multi_exec(
+    "DROP TABLE IF EXISTS temp.narrow_hint;"
+    "CREATE TEMP TABLE narrow_hint(uuid TEXT PRIMARY KEY) WITHOUT ROWID;"
+  );
+}
+void narrow_hint_add(const char *zUuid){
+  db_multi_exec("INSERT OR IGNORE INTO narrow_hint VALUES(%Q)", zUuid);
+}
+
+/*
 ** Return an SQL term to add to the WHERE clause of a query on the PHANTOM
 ** table, so that it finds only the phantoms to request from a server.
 **
@@ -761,7 +788,7 @@ static void narrow_keep_delta_sources(int bNamed){
 ** which has all phantoms that must not be requested.
 **
 ** A phantom that no check-in names yet might be a check-in, so it is
-** requested.
+** requested, unless the server has said that it is an omitted file.
 */
 const char *narrow_phantom_filter(void){
   NarrowScope scope;
@@ -769,6 +796,13 @@ const char *narrow_phantom_filter(void){
   if( narrow_get_scope(&scope) ){
     narrow_compute_omit(&scope);
     narrow_free_scope(&scope);
+    if( db_table_exists("temp","narrow_hint") ){
+      db_multi_exec(
+        "INSERT OR IGNORE INTO narrow_omit(rid)"
+        " SELECT rid FROM narrow_hint JOIN blob USING(uuid)"
+        "  WHERE NOT EXISTS(SELECT 1 FROM mlink WHERE fid=blob.rid)"
+      );
+    }
     /* A server sends a new version of a file as a delta of the prior one,
     ** often before the check-in that names it.  Do not request the prior
     ** version until it is known that the new one is in scope, unless there
