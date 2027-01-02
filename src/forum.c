@@ -718,7 +718,10 @@ static ForumThread *forumthread_create(int froot, int computeHierarchy){
     fprev = db_column_int(&q, 2);
     pPost->zUuid = fossil_strdup(db_column_text(&q,3));
     pPost->rDate = db_column_double(&q,4);
-    if( !fprev ) pPost->sid = sid++;
+    /* The post which this one edits is missing if it is a phantom, because it
+    ** is shunned for example.  In that case treat this one as the original. */
+    p = fprev ? forumpost_backward(pThread->pLast, fprev) : 0;
+    if( p==0 ) pPost->sid = sid++;
     pPost->pPrev = pThread->pLast;
     pPost->pNext = 0;
     if( pThread->pLast==0 ){
@@ -742,8 +745,7 @@ static ForumThread *forumthread_create(int froot, int computeHierarchy){
     }
 
     /* Maintain the linked list of post edits. */
-    if( fprev ){
-      p = forumpost_backward(pPost->pPrev, fprev);
+    if( fprev && (p = forumpost_backward(pPost->pPrev, fprev))!=0 ){
       p->pEditNext = pPost;
       pPost->sid = p->sid;
       pPost->rev = p->rev+1;

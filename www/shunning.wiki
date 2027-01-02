@@ -142,6 +142,15 @@ push a shun list.  If the "<tt>auto-shun</tt>" setting is on, the
 shunning list is also received as part of a normal client "pull"
 operation from the default remote.  That setting is off by default.
 
+The hash of a shunned artifact remains in the repository, not only on the
+shunning list but also in every artifact which refers to it, such as the
+manifest of a check-in which contains a shunned file.  Fossil treats the
+artifact like any other whose content it does not have, except that it
+does not ask other repositories for it.  If the artifact is later removed
+from the shunning list, its content can be restored by syncing with a
+repository which still has it.  If there is no such repository then the
+content is lost.
+
 Note that the shunning list remains in the repository even after the
 shunned artifact has been removed.  This is to prevent the artifact
 from being reintroduced into the repository the next time it syncs with

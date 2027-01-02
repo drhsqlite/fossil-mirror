@@ -2190,7 +2190,8 @@ void table_of_public_phantoms(void){
   char *zRange;
   double rNow;
   zRange = mprintf("IN (SELECT rid FROM phantom EXCEPT"
-                   " SELECT rid FROM private)");
+                   " SELECT rid FROM private EXCEPT"
+                   " SELECT rid FROM shun JOIN blob USING(uuid))");
   describe_artifacts(zRange);
   fossil_free(zRange);
   db_prepare(&q,

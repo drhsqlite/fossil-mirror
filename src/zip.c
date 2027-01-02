@@ -823,7 +823,7 @@ static void zip_of_checkin(
       int fid;
       if( pInclude!=0 && !glob_match(pInclude, pFile->zName) ) continue;
       if( glob_match(pExclude, pFile->zName) ) continue;
-      if( pFile->zUuid==0 ) continue;
+      if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
       fid = uuid_to_rid(pFile->zUuid, 0);
       if( fid ){
         blob_resize(&filename, nPrefix);

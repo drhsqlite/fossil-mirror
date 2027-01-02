@@ -1044,7 +1044,7 @@ static int gitmirror_send_file(FILE *xCmd, const char *zUuid, int bPhantomOk){
   }else{
     rc = content_get(rid, &data);
     if( rc==0 ){
-      if( bPhantomOk ){
+      if( bPhantomOk || uuid_is_shunned(zUuid) ){
         blob_init(&data, 0, 0);
         gitmirror_message(VERB_EXTRA, "missing file: %s\n", zUuid);
       }else{

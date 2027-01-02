@@ -106,7 +106,7 @@ void shun_page(void){
     int allExist = 1;
     while( *p ){
       db_multi_exec("DELETE FROM shun WHERE uuid=%Q", p);
-      if( !db_exists("SELECT 1 FROM blob WHERE uuid=%Q", p) ){
+      if( !db_exists("SELECT 1 FROM blob WHERE uuid=%Q AND size>=0", p) ){
         allExist = 0;
       }
       admin_log("Unshunned %Q", p);
@@ -123,10 +123,10 @@ void shun_page(void){
       for( p = zUuid ; *p ; p += strlen(p)+1 ){
         @ %s(p)<br>
       }
-      @ will no longer be shunned but they may not exist in the repository.
-      @ It may be necessary to rebuild the repository
-      @ before the artifact content can be pulled in
-      @ from other repositories.</p>
+      @ will no longer be shunned but their content is not in the repository.
+      @ The next sync with a repository which has the content will restore
+      @ it.  If it does not, it may be necessary to rebuild this repository
+      @ first.</p>
     }
   }
   if( zUuid && P("add") && cgi_csrf_safe(2) ){
@@ -306,7 +306,8 @@ void shun_page(void){
   @ <hr><p>Shunned Artifacts:</p>
   @ <blockquote><p>
   db_prepare(&q,
-     "SELECT uuid, EXISTS(SELECT 1 FROM blob WHERE blob.uuid=shun.uuid)"
+     "SELECT uuid, EXISTS(SELECT 1 FROM blob"
+                    "      WHERE blob.uuid=shun.uuid AND blob.size>=0)"
      "  FROM shun ORDER BY uuid");
   while( db_step(&q)==SQLITE_ROW ){
     const char *zUuid = db_column_text(&q, 0);
@@ -328,7 +329,22 @@ void shun_page(void){
 }
 
 /*
-** Remove from the BLOB table all artifacts that are in the SHUN table.
+** Remove the content of all shunned artifacts from the repository.
+**
+** The blob table entry of a shunned artifact is not deleted.  It becomes
+** a phantom instead, so that:
+**
+**   *  Its RID is never reused for some other artifact.  Check-outs, for
+**      example, might still refer to it.
+**
+**   *  References to the artifact, such as MLINK.FID, still resolve to its
+**      hash.
+**
+**   *  If the artifact is later accepted again then the next sync asks for
+**      its content, like that of any other phantom, and it gets its
+**      old RID.
+**
+** No sync ever asks for a phantom while it is shunned.
 */
 void shun_artifacts(void){
   Stmt q;
@@ -346,11 +362,18 @@ void shun_artifacts(void){
   db_finalize(&q);
   db_multi_exec(
      "DELETE FROM delta WHERE rid IN toshun;"
-     "DELETE FROM blob WHERE rid IN toshun;"
+     "UPDATE blob SET rcvid=0, size=-1, content=NULL"
+     " WHERE rid IN toshun AND size>=0;"
+     "INSERT OR IGNORE INTO phantom SELECT rid FROM toshun;"
      "DROP TABLE toshun;"
      "DELETE FROM private "
      " WHERE NOT EXISTS (SELECT 1 FROM blob WHERE rid=private.rid);"
   );
+
+  /* content_undelta() might have cached some of the content which has just
+  ** been removed.  Nothing may find it there, or it could become the source
+  ** of a new delta. */
+  content_clear_cache(0);
 }
 
 /*

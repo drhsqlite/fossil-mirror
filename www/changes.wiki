@@ -118,6 +118,11 @@
       <li> "fossil tag add/cancel/ls" has a new --root option.
       <li> "fossil timeline -v" reports renamed files as RENAMED, instead of
            listing only the deletion of the old name.
+      <li> [./shunning.wiki|Shunning] an artifact now removes only its content,
+           and keeps track of the artifact as one whose content is missing.
+           Files with shunned content are no longer shown as deleted, replies
+           to a shunned forum post stay in their thread, and accepting the
+           artifact again lets the next sync restore it.
       <li> If shunning or purging removes the current check-in or some of its
            files from the repository, commands which use the check-out now
            detect that, instead of taking an unrelated artifact for the

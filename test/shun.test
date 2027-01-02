@@ -11,8 +11,10 @@
 #
 ############################################################################
 #
-# The effects which shunning an artifact and then rebuilding has on open
-# check-outs, including after the artifact is accepted again.
+# Shunning an artifact removes its content with the next rebuild but keeps
+# its record, as a phantom, so that references to it remain valid and so
+# that it can be restored.  Also the effects on open check-outs, for which
+# see also the tests of artifacts which are removed by "purge".
 #
 
 require_no_open_checkout
@@ -26,16 +28,18 @@ proc shun_commit {content comment} {
   return [checkin_hash $comment]
 }
 
-# Shun the given artifacts, or accept them again, and then rebuild.
+# Shun the given artifacts and rebuild.
 proc shun_add {args} {
   foreach hash $args {
     fossil_sql "INSERT INTO shun(uuid,mtime) VALUES('$hash',now())" .rep.fossil
   }
   fossil rebuild .rep.fossil
 }
-proc shun_accept_all {} {
-  fossil_sql "DELETE FROM shun" .rep.fossil
-  fossil rebuild .rep.fossil
+
+# The RID, size and phantom status of an artifact.
+proc shun_blob {hash} {
+  return [fossil_sql "SELECT rid, size, rid IN phantom, content IS NULL
+      FROM blob WHERE uuid='$hash'" .rep.fossil]
 }
 
 # Restore the initial repository and check-out.
@@ -43,78 +47,211 @@ proc shun_restart {} {
   global shunCkout
   file copy -force orig.fossil .rep.fossil
   file copy -force orig.ckout $shunCkout
-  write_file f.txt "three, longer\n"
+  write_file f.txt [shun_text three]
   write_file other.txt "other\n"
 }
 
+# Content which is large enough for the versions to be stored as deltas.
+proc shun_text {word} {
+  return "[join [lrepeat 60 {the quick brown fox jumps over the dog}] \n]
+$word\n"
+}
+
 write_file other.txt "other\n"
-write_file f.txt "one\n"
+write_file f.txt [shun_text one]
 fossil add other.txt f.txt
 fossil commit -m c1 --no-warnings
 set shunC1 [checkin_hash c1]
-set shunC2 [shun_commit "two, long\n" c2]
-set shunC3 [shun_commit "three, longer\n" c3]
+set shunC2 [shun_commit [shun_text two] c2]
+set shunC3 [shun_commit [shun_text three] c3]
 set shunF1 [checkin_file_hash $shunC1 f.txt]
+set shunF2 [checkin_file_hash $shunC2 f.txt]
 set shunF3 [checkin_file_hash $shunC3 f.txt]
 set shunCkout [expr {[file exists _FOSSIL_] ? "_FOSSIL_" : ".fslckout"}]
 file copy .rep.fossil orig.fossil
 file copy $shunCkout orig.ckout
 
 ###############################################################################
-# Files which were shunned and then accepted again have no content until it
-# is pulled from elsewhere.
+# A shunned artifact keeps its RID and its hash, but not its content, no
+# matter whether other artifacts are deltas from it.
 
-shun_add $shunF1 $shunF3
-shun_accept_all
-file delete f.txt ;# It counts as edited, as its original is gone
-fossil update $shunC2
-fossil update $shunC1 -expectError
-test shun-accept-update {$CODE != 0
-    && [string match "*unable to update*fossil pull*--force-missing*" $RESULT]}
-fossil checkout --force $shunC1 -expectError
-test shun-accept-checkout {$CODE != 0
-    && [string match "*unable to check out*--force-missing*" $RESULT]}
+foreach {name hash} [list old $shunF1 middle $shunF2 new $shunF3] {
+  shun_restart
+  set shunRid [lindex [split [shun_blob $hash] |] 0]
+  set shunState [fossil_sql "SELECT mid, fid, pid FROM mlink ORDER BY 1, 2, 3" \
+      .rep.fossil]
+  shun_add $hash
+  test_eq shun-phantom-$name [shun_blob $hash] "$shunRid|-1|1|1"
+  test_eq shun-phantom-mlink-$name [fossil_sql "SELECT mid, fid, pid
+      FROM mlink ORDER BY 1, 2, 3" .rep.fossil] $shunState
+  test_eq shun-phantom-delta-$name [fossil_sql "SELECT count(*) FROM delta
+      WHERE $shunRid IN (rid, srcid)" .rep.fossil] 0
+  fossil test-integrity -R .rep.fossil
+  test shun-phantom-integrity-$name {$CODE == 0}
+  foreach other [list $shunF1 $shunF2 $shunF3] {
+    if {$other eq $hash} continue
+    fossil artifact $other -R .rep.fossil
+    test shun-phantom-other-$name-[string range $other 0 5] {$CODE == 0
+        && [string match "the quick*" $RESULT]}
+  }
+}
+
+# A second rebuild changes nothing.
+set shunState [shun_blob $shunF3]
+fossil rebuild .rep.fossil
+test_eq shun-phantom-again [shun_blob $shunF3] $shunState
+
+# The check-in did not delete the file.
+fossil timeline -v -n 1 -t ci
+test shun-timeline {[regexp {EDITED +f\.txt} $RESULT]}
+
+# Archives lack the file, rather than having an empty one.
+fossil tarball trunk out.tgz --list
+test shun-tarball {[string match "*other.txt*" $RESULT]
+    && ![string match "*f.txt*" $RESULT]}
+fossil zip trunk out.zip --list
+test shun-zip {[string match "*other.txt*" $RESULT]
+    && ![string match "*f.txt*" $RESULT]}
+
+# It is not requested while it is shunned.
 fossil pull orig.fossil --once
-fossil update $shunC1
-test_eq shun-accept-pulled [read_file f.txt] "one\n"
+test shun-pull-shunned {$CODE == 0}
+test_eq shun-pull-shunned-blob [shun_blob $shunF3] $shunState
+
+# Once it is accepted again, a pull restores it, without a rebuild.
+set shunRid [lindex [split $shunState |] 0]
+fossil_sql "DELETE FROM shun" .rep.fossil
+fossil pull orig.fossil --once
+test_eq shun-pull-accepted [shun_blob $shunF3] \
+    "$shunRid|[string length [shun_text three]]|0|0"
+test_eq shun-pull-unclustered [fossil_sql "SELECT count(*) FROM unclustered
+    WHERE rid=$shunRid" .rep.fossil] 1
+repository_sound shun-pull-accepted
 
 ###############################################################################
-# A commit must not omit an unselected file whose content is gone, even
-# without the R-card to detect it.
+# A file whose content is shunned stays in the check-out and in new
+# check-ins, and a commit does not bring back the content.
 
 foreach cksum {on off} {
   shun_restart
   fossil settings repo-cksum $cksum
   shun_add $shunF3
+  fossil changes
+  test_eq shun-changes-$cksum $RESULT {}
   write_file other.txt "edited $cksum\n"
-  fossil commit -m partial --no-warnings other.txt -expectError
-  test shun-commit-partial-$cksum {$CODE != 0
+  fossil commit -m partial-$cksum --no-warnings other.txt
+  test shun-commit-partial-$cksum {$CODE == 0}
+  fossil artifact current
+  test shun-commit-partial-file-$cksum {[string match "*F f.txt $shunF3*" \
+      $RESULT] && ![regexp -line {^R } $RESULT]}
+  write_file other.txt "again $cksum\n"
+  fossil commit -m whole-$cksum --no-warnings
+  test shun-commit-whole-$cksum {$CODE == 0}
+  fossil artifact current
+  test shun-commit-whole-file-$cksum {[string match "*F f.txt $shunF3*" \
+      $RESULT]}
+  test_eq shun-commit-blob-$cksum [lindex [split [shun_blob $shunF3] |] 1] -1
+}
+
+# Once the file is edited, its content and the R-card are available.
+fossil settings repo-cksum on
+write_file f.txt [shun_text four]
+fossil changes
+test shun-edited {[regexp {^EDITED +f\.txt$} [string trim $RESULT]]}
+fossil revert f.txt -expectError
+test shun-revert {[string match "*content missing for f.txt*" $RESULT]}
+test_eq shun-revert-file [read_file f.txt] [shun_text four]
+fossil commit -m edited --no-warnings
+fossil artifact current
+test shun-commit-edited {[regexp -line {^R } $RESULT]}
+
+# The unmodified file does not get in the way of leaving the check-in.
+shun_restart
+shun_add $shunF3
+fossil update $shunC2
+test shun-update-away {$CODE == 0}
+test_eq shun-update-away-file [read_file f.txt] [shun_text two]
+
+###############################################################################
+# Files which were shunned and then accepted again have no content until it
+# is pulled from elsewhere.
+
+fossil_sql "DELETE FROM shun" .rep.fossil
+fossil update $shunC3 -expectError
+test shun-accept-update {$CODE != 0
+    && [string match "*unable to update*fossil pull*--force-missing*" $RESULT]}
+fossil checkout --force $shunC3 -expectError
+test shun-accept-checkout {$CODE != 0
+    && [string match "*unable to check out*--force-missing*" $RESULT]}
+fossil pull orig.fossil --once
+fossil update $shunC3
+test_eq shun-accept-pulled [read_file f.txt] [shun_text three]
+
+###############################################################################
+# When the current check-in is shunned, it remains known as such, and no
+# later artifact gets its RID.
+
+shun_restart
+set shunRid [lindex [split [shun_blob $shunC3] |] 0]
+shun_add $shunC3
+fossil status -expectError
+test shun-checkin-status {$CODE != 0
+    && [string match "*[string range $shunC3 0 9]*no longer*" $RESULT]}
+file mkdir second
+set shunPwd [pwd]
+cd second
+fossil open ../.rep.fossil --nested
+write_file other.txt "somebody else's work\n"
+fossil commit -m later --no-warnings
+cd $shunPwd
+test_eq shun-checkin-rid [fossil_sql "SELECT uuid FROM blob
+    WHERE rid=$shunRid" .rep.fossil] $shunC3
+fossil_sql "DELETE FROM shun" .rep.fossil
+fossil pull orig.fossil --once -expectError ;# Warns about a fork
+fossil status -expectError
+test shun-checkin-restored {
+    [string match "*checkout:*[string range $shunC3 0 39]*" $RESULT]
+    && ![string match "*then restored*" $RESULT]}
+file delete -force second
+
+###############################################################################
+# "purge" does remove the record, so a commit must not omit an unselected
+# file which was purged, even without the R-card to detect it.
+
+foreach cksum {on off} {
+  shun_restart
+  fossil settings repo-cksum $cksum
+  fossil purge artifacts $shunF3
+  write_file other.txt "edited $cksum\n"
+  fossil commit -m purged --no-warnings other.txt -expectError
+  test shun-purge-commit-$cksum {$CODE != 0
       && [string match "*no longer in the repository: f.txt*" $RESULT]}
-  test_eq shun-commit-partial-none-$cksum [fossil_sql "SELECT count(*)
-      FROM event WHERE comment='partial'" .rep.fossil] 0
+  test_eq shun-purge-commit-none-$cksum [fossil_sql "SELECT count(*)
+      FROM event WHERE comment='purged'" .rep.fossil] 0
 }
 
 # Including the file, or its removal, is fine.
-shun_accept_all
 fossil commit -m whole --no-warnings
 fossil cat f.txt -r [checkin_hash whole]
-test_eq shun-commit-whole [string trim $RESULT] "three, longer"
+test_eq shun-purge-commit-whole [string trim $RESULT] \
+    [string trim [shun_text three]]
 
 shun_restart
-shun_add $shunF3
+fossil purge artifacts $shunF3
 fossil rm --soft f.txt
 fossil commit -m removed --no-warnings
-test shun-commit-rm {$CODE == 0}
+test shun-purge-commit-rm {$CODE == 0}
 fossil ls -r [checkin_hash removed]
-test_eq shun-commit-rm-files [string trim $RESULT] other.txt
+test_eq shun-purge-commit-rm-files [string trim $RESULT] other.txt
 
 ###############################################################################
-# When the current check-in is removed, a later artifact can get its RID.
+# After a purge of the current check-in, a later artifact can get its RID.
 # The check-out must not take that for its own check-in.
 
 shun_restart
-set shunRid [fossil_sql "SELECT rid FROM blob WHERE uuid='$shunC3'" .rep.fossil]
-shun_add $shunC3 $shunF3
+set shunRid [lindex [split [shun_blob $shunC3] |] 0]
+fossil purge artifacts $shunC3 $shunF3 -R .rep.fossil
+fossil rebuild .rep.fossil
 file mkdir second
 set shunPwd [pwd]
 cd second
@@ -130,7 +267,7 @@ foreach cmd {status update revert {commit -m bad --no-warnings}} {
   test shun-reuse-[lindex $cmd 0] {$CODE != 0
       && [string match "*[string range $shunC3 0 9]*no longer*" $RESULT]}
 }
-test_eq shun-reuse-file [read_file f.txt] "three, longer\n"
+test_eq shun-reuse-file [read_file f.txt] [shun_text three]
 
 # The suggested way out, when the check-in is gone for good.
 file copy .rep.fossil reused.fossil
@@ -139,14 +276,13 @@ fossil close --force --no-rid-adjust
 test shun-reuse-close {$CODE == 0 && ![file exists $shunCkout]}
 fossil open --force --keep .rep.fossil $shunC2
 test shun-reuse-open {$CODE == 0}
-test_eq shun-reuse-open-file [read_file f.txt] "three, longer\n"
+test_eq shun-reuse-open-file [read_file f.txt] [shun_text three]
 fossil changes
 test shun-reuse-open-changes {[string match "EDITED*f.txt" $RESULT]}
 
 # When the check-in comes back, with a different RID, the check-out adapts.
 file copy -force reused.fossil .rep.fossil
 file copy -force reused.ckout $shunCkout
-shun_accept_all
 fossil pull orig.fossil --once -expectError ;# Warns about a fork
 test shun-restored-rid {[fossil_sql "SELECT rid FROM blob
     WHERE uuid='$shunC3'" .rep.fossil] != $shunRid}
@@ -162,6 +298,70 @@ test_eq shun-restored-parent [fossil_sql "SELECT p.uuid FROM plink
     JOIN blob p ON p.rid=pid JOIN blob c ON c.rid=cid
     WHERE c.uuid='[checkin_hash c4]'" .rep.fossil] $shunC3
 repository_sound shun-restored
+
+###############################################################################
+# Pull an artifact which the other side sends as a delta from one which is
+# shunned only here.  It is of no use until that is accepted and pulled, but
+# must not make the pull fail.
+
+shun_restart
+file copy -force .rep.fossil here.fossil
+set shunF4 [checkin_file_hash [shun_commit [shun_text four] c4] f.txt]
+fossil sql -R here.fossil "INSERT INTO shun(uuid,mtime) VALUES('$shunF3',now())"
+fossil rebuild here.fossil
+fossil pull .rep.fossil -R here.fossil --once
+test shun-delta-pull {$CODE == 0}
+fossil rebuild here.fossil
+fossil sql -R here.fossil "DELETE FROM shun"
+fossil pull .rep.fossil -R here.fossil --once
+fossil artifact $shunF4 -R here.fossil
+test_eq shun-delta-restored [string trim $RESULT] \
+    [string trim [shun_text four]]
+repository_sound shun-delta here.fossil
+
+###############################################################################
+# Forum posts.  Shunning one post must not affect how the others relate to
+# their thread, nor may a post which is an edit of a missing one be a problem.
+
+file mkdir forum
+fossil new forum/orig.fossil
+
+# Store a forum post and return its hash.
+proc shun_post {cards} {
+  global RESULT
+  set text [join $cards \n]\n
+  write_file forum/post $text
+  fossil md5sum forum/post
+  write_file forum/post "${text}Z [lindex $RESULT 0]\n"
+  fossil test-content-put -x forum/post -R forum/orig.fossil
+  return [fossil_sql "SELECT uuid FROM blob ORDER BY rid DESC LIMIT 1" \
+      forum/orig.fossil]
+}
+proc shun_forumpost {repo hash} {
+  return [fossil_http $repo "GET /forumpost/$hash HTTP/1.0\r\n\r\n"]
+}
+
+fossil user capabilities nobody 2 -R forum/orig.fossil
+set shunRoot [shun_post {
+  {D 2026-12-10T00:00:00} {H Topic} {U ann} {W 9} {root-text}}]
+set shunSpam [shun_post [list {D 2026-12-10T00:01:00} "G $shunRoot" \
+    "I $shunRoot" {U bob} {W 9} {spam-text}]]
+set shunReply [shun_post [list {D 2026-12-10T00:02:00} "G $shunRoot" \
+    "I $shunSpam" {U eve} {W 10} {reply-text}]]
+set shunEdit [shun_post [list {D 2026-12-10T00:03:00} "G $shunRoot" \
+    "I $shunSpam" "P $shunReply" {U eve} {W 11} {edited-text}]]
+foreach {name hash view} [list root $shunRoot $shunReply \
+    spam $shunSpam $shunRoot original $shunReply $shunRoot] {
+  file copy -force forum/orig.fossil forum/$name.fossil
+  fossil sql -R forum/$name.fossil \
+      "INSERT INTO shun(uuid,mtime) VALUES('$hash',now())"
+  fossil rebuild forum/$name.fossil
+  set reply [shun_forumpost forum/$name.fossil $view]
+  test shun-forum-$name {[string match "*200 OK*edited-text*" $reply]
+      && ![string match "*Segfault*" $reply]}
+}
+test_eq shun-forum-titles [fossil_sql "SELECT count(*) FROM event
+    WHERE type='f' AND comment LIKE '%: Topic'" forum/spam.fossil] 3
 
 ###############################################################################
 

@@ -1075,6 +1075,8 @@ void revert_cmd(void){
       );
     }else if( file_unsafe_in_tree_path(zFull) ){
       /* Ignore this file */
+    }else if( !content_get(fast_uuid_to_rid(pRvFile->zUuid), &record) ){
+      fossil_warning("content missing for %s, which is not reverted", zFile);
     }else{
       sqlite3_int64 mtime;
       int rvChnged = 0;
@@ -1085,9 +1087,6 @@ void revert_cmd(void){
         rvChnged = manifest_file_mperm(pRvFile)!=rvPerm
                 || fossil_strcmp(pRvFile->zUuid, pCoFile->zUuid)!=0;
       }
-
-      /* Get contents of reverted-to file. */
-      content_get(fast_uuid_to_rid(pRvFile->zUuid), &record);
 
       if( useUndo ) undo_save(zFile);
       if( file_size(zFull, RepoFILE)>=0

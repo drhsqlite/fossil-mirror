@@ -438,10 +438,6 @@ int rebuild_db(int doOut, int doClustering, int doVerify){
      " SELECT rid FROM blob EXCEPT SELECT rid FROM private"
   );
   db_multi_exec(
-     "DELETE FROM unclustered"
-     " WHERE rid IN (SELECT rid FROM shun JOIN blob USING(uuid))"
-  );
-  db_multi_exec(
     "DELETE FROM config WHERE name IN ('remote-code', 'remote-maxid')"
   );
   db_multi_exec(

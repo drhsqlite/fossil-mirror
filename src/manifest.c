@@ -2899,7 +2899,10 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
       /* This is a reply to a prior post.  Take the title from the root. */
       zTitle = db_text(0, "SELECT substr(comment,instr(comment,':')+2)"
                           "  FROM event WHERE objid=%d", froot);
-      if( zTitle==0 ) zTitle = fossil_strdup("<i>Unknown</i>");
+      if( zTitle==0 ){
+        zTitle = fossil_strdup(uuid_is_shunned(p->zThreadRoot)
+                               ? "(Deleted)" : "<i>Unknown</i>");
+      }
       if( p->zWiki[0]==0 ){
         zFType = "Delete reply";
       }else if( fprev ){

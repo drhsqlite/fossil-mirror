@@ -2976,6 +2976,15 @@ void commit_cmd(void){
                  "--allow-empty to override.");
   }
   checkin_verify_file_rids(vid);
+  if( useCksum && db_exists(
+        "SELECT 1 FROM vfile JOIN blob ON blob.rid=vfile.mrid"
+        " WHERE vid=%d AND size<0"
+        "   AND NOT (is_selected(id) AND (deleted OR chnged))", vid)
+  ){
+    /* The new check-in will have a file whose content has been shunned.
+    ** Without that content the R-card cannot be verified, so omit it. */
+    useCksum = 0;
+  }
 
   /* This loop checks for potential forks and for check-ins against a
   ** closed branch.  The checks are repeated once after interactive

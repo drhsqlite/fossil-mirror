@@ -3117,7 +3117,10 @@ int client_sync(
     /* Set go to 1 if we need to continue the sync/push/pull/clone for
     ** another round.  Set go to 0 if it is time to quit. */
     nFileRecv = xfer.nFileRcvd + xfer.nDeltaRcvd + xfer.nDanglingFile;
-    if( (nFileRecv>0 || newPhantom) && db_exists("SELECT 1 FROM phantom") ){
+    if( (nFileRecv>0 || newPhantom)
+     && db_exists("SELECT 1 FROM phantom JOIN blob USING(rid)"
+                  " WHERE uuid NOT IN (SELECT uuid FROM shun)")
+    ){
       go = 1;
       mxPhantomReq = nFileRecv*2;
       if( mxPhantomReq<200 ) mxPhantomReq = 200;

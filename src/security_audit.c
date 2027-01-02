@@ -704,7 +704,8 @@ void secaudit0_page(void){
   }
 
   n = db_int(0,"SELECT count(*) FROM ("
-               "SELECT rid FROM phantom EXCEPT SELECT rid FROM private)");
+               "SELECT rid FROM phantom EXCEPT SELECT rid FROM private"
+               " EXCEPT SELECT rid FROM shun JOIN blob USING(uuid))");
   if( n>0 ){
     @ <li><p>\
     @ There exists public phantom artifacts in this repository, shown below.
