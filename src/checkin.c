@@ -2580,7 +2580,7 @@ int verify_comment(Blob *pComment, int mFlags){
 ** See also: [[branch]], [[changes]], [[update]], [[extras]], [[sync]]
 */
 void commit_cmd(void){
-  int hasChanges;        /* True if unsaved changes exist */
+  int hasChanges;        /* True if unsaved changes to files exist */
   int vid;               /* blob-id of parent version */
   int nrid;              /* blob-id of a modified file */
   int nvid;              /* Blob-id of the new check-in */
@@ -2796,8 +2796,11 @@ void commit_cmd(void){
     qsort((void*)sCiInfo.azTag, nTag, sizeof(sCiInfo.azTag[0]), tagCmp);
   }
 
-  hasChanges = unsaved_changes(useHash ? CKSIG_HASH : 0);
-  if( hasChanges==0 && onlyIfChanges ){
+  /* A merge can be committed even if it does not change any files, but
+  ** a cherrypick or backout cannot, so do not use unsaved_changes(). */
+  hasChanges = unsaved_file_changes(useHash ? CKSIG_HASH : 0);
+  isAMerge = db_exists("SELECT 1 FROM vmerge WHERE id=0 OR id<-2");
+  if( hasChanges==0 && !isAMerge && onlyIfChanges ){
     /* "fossil commit --if-changes" is a no-op if there are no changes. */
     return;
   }
@@ -2886,7 +2889,6 @@ void commit_cmd(void){
       fossil_exit(1);
     }
   }
-  isAMerge = db_exists("SELECT 1 FROM vmerge WHERE id=0 OR id<-2");
   if( g.aCommitFile && isAMerge ){
     fossil_fatal("cannot do a partial commit of a merge");
   }

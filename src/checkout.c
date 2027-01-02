@@ -24,19 +24,37 @@
 #include <zlib.h>
 
 /*
-** Check to see if there is an existing check-out that has been
+** Check to see if any managed files of the current check-out have been
 ** modified.  Return values:
 **
-**     0:   There is an existing check-out but it is unmodified
-**     1:   There is a modified check-out - there are unsaved changes
+**     0:   There is an existing check-out but its files are unmodified
+**     1:   There are unsaved changes to one or more files
+**
+** This does not consider an uncommitted merge which does not change any
+** files.  See unsaved_changes() for that.
 */
-int unsaved_changes(unsigned int cksigFlags){
+int unsaved_file_changes(unsigned int cksigFlags){
   int vid;
   db_must_be_within_tree();
   vid = db_lget_int("checkout",0);
   vfile_check_signature(vid, cksigFlags|CKSIG_ENOTFILE);
   return db_exists("SELECT 1 FROM vfile WHERE chnged"
                    " OR coalesce(origname!=pathname,0)");
+}
+
+/*
+** Check to see if there is an existing check-out that has been
+** modified.  Return values:
+**
+**     0:   There is an existing check-out but it is unmodified
+**     1:   There is a modified check-out - there are unsaved changes
+**
+** An uncommitted merge, cherrypick, or backout is an unsaved change even
+** if it does not change any files.
+*/
+int unsaved_changes(unsigned int cksigFlags){
+  return unsaved_file_changes(cksigFlags)
+      || db_exists("SELECT 1 FROM vmerge WHERE id<=0");
 }
 
 /*

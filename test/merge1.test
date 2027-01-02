@@ -380,5 +380,84 @@ fossil status -b
 test_eq merge1-brief-rename-commit $RESULT clean
 
 ###############################################################################
+# Commands which refuse to discard uncommitted changes also have to refuse
+# if the only such change is a merge which does not change any files.
+#
+test_setup
+
+commit_file f1 "base" "add f1" --tag v1
+write_file f2 "f2"
+fossil add f2
+fossil patch create merge1.patch
+fossil revert
+file delete f2
+write_file f1 "changed"
+fossil commit -b br -m "change f1 on a branch"
+fossil update trunk
+commit_file f1 "changed" "same change on trunk"
+
+foreach {name option label} {
+  merge      ""           MERGED_WITH
+  cherrypick --cherrypick CHERRYPICK
+  integrate  --integrate  INTEGRATE
+} {
+  fossil merge {*}$option br
+  foreach {cmd args} {
+    close    {}
+    checkout v1
+    patch    {apply merge1.patch}
+  } {
+    fossil $cmd {*}$args -expectError
+    test merge1-unsaved-$name-$cmd {
+      [string first "there are unsaved changes" $RESULT]>=0
+    }
+  }
+  fossil describe --dirty
+  test merge1-unsaved-$name-describe {[string match *-dirty $RESULT]}
+
+  # A stash cannot hold a merge.
+  fossil stash save -m "stash" -expectError
+  test_eq merge1-unsaved-$name-stash $RESULT "nothing to stash"
+
+  # None of the above lost the merge.
+  fossil changes
+  test merge1-unsaved-$name-kept {[string match "$label *" $RESULT]}
+
+  # With --force, the patch replaces the merge.
+  fossil patch apply --force merge1.patch
+  fossil changes
+  test_status_list merge1-unsaved-$name-force $RESULT {
+    ADDED f2
+  }
+  fossil revert
+  file delete f2
+  fossil update trunk
+}
+
+# "commit --if-changes" commits whatever "commit" would: a merge, but not
+# a cherrypick which does not change any files.
+#
+fossil merge --cherrypick br
+fossil commit -m "cherrypick br" -expectError
+test merge1-commit-cherrypick {
+  [string first "nothing has changed" $RESULT]>=0
+}
+fossil commit --if-changes -m "cherrypick br"
+test_eq merge1-if-changes-cherrypick $RESULT ""
+fossil revert
+fossil merge br
+fossil commit --if-changes -m "merge br"
+fossil changes
+test_eq merge1-if-changes-merge $RESULT ""
+test_eq merge1-if-changes-parents [fossil_sql {
+  SELECT count(*) FROM plink, event
+   WHERE cid=objid AND comment='merge br'
+}] 2
+fossil commit --if-changes -m "no changes"
+test_eq merge1-if-changes-none $RESULT ""
+fossil close
+test_eq merge1-unsaved-close-clean $RESULT ""
+
+###############################################################################
 
 test_cleanup

@@ -668,7 +668,8 @@ void stash_cmd(void){
   }
   nCmd = strlen(zCmd);
   if( strncmp(zCmd, "save", nCmd)==0 ){
-    if( unsaved_changes(0)==0 ){
+    /* A stash does not record merges, only changes to files */
+    if( unsaved_file_changes(0)==0 ){
       fossil_fatal("nothing to stash");
     }
     stashid = stash_create();
