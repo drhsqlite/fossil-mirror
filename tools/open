@@ -1,0 +1,91 @@
+#!/bin/sh
+#
+# Open files or URLs with the operating system's default handler:
+#
+#     tools/open FILE|URL...
+#
+# This wraps the many, many OS-specific methods for accomplishing that.
+#
+# Copyright © 2026 by Warren Young, @wyoung on the Fossil forum.
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the Simplified BSD License (also
+# known as the "2-Clause License" or "FreeBSD License".)
+#
+# This program is distributed in the hope that it will be useful,
+# but without any warranty; without even the implied warranty of
+# merchantability or fitness for a particular purpose.
+
+usage(){
+  echo "Usage: tools/open FILE|URL..." >&2
+  exit 1
+}
+
+# Return 0 if $1 is an executable command on PATH that is not this script.
+have_cmd(){
+  found=$(command -v "$1" 2>/dev/null) || return 1
+  case $found in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  selfdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || return 1
+  founddir=$(CDPATH= cd -- "$(dirname -- "$found")" && pwd) || return 1
+  test "$founddir/$1" != "$selfdir/open"
+}
+
+test $# -ge 1 || usage
+
+os=$(uname -s 2>/dev/null || echo unknown)
+case $os in
+  Darwin|Haiku)
+    if [ -x /usr/bin/open ]; then
+      exec /usr/bin/open "$@"
+    fi
+    echo "tools/open: /usr/bin/open not found" >&2
+    exit 1
+    ;;
+  CYGWIN*|MINGW*|MSYS*)
+    if have_cmd cygstart; then
+      for target in "$@"; do
+        cygstart -- "$target" || exit 1
+      done
+      exit 0
+    fi
+    # "start" needs an empty title argument when the target is quoted.
+    for target in "$@"; do
+      cmd.exe /c start "" "$target" || exit 1
+    done
+    exit 0
+    ;;
+esac
+
+if [ -n "${BROWSER:-}" ]; then
+  # BROWSER may be a command with arguments, as in "firefox -new-tab".
+  # shellcheck disable=SC2086
+  exec $BROWSER "$@"
+fi
+
+# A Unix session with no display cannot usefully launch a browser unless
+# WSL's wslview is present.
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  if have_cmd wslview; then
+    exec wslview "$@"
+  fi
+  echo "tools/open: no DISPLAY or WAYLAND_DISPLAY; not opening $*" >&2
+  exit 1
+fi
+
+if have_cmd xdg-open; then
+  exec xdg-open "$@"
+fi
+if have_cmd gio; then
+  exec gio open "$@"
+fi
+for cmd in gnome-open kde-open5 kde-open wslview sensible-browser; do
+  if have_cmd "$cmd"; then
+    exec "$cmd" "$@"
+  fi
+done
+
+echo "tools/open: no browser opener found" >&2
+exit 1

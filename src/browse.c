@@ -229,6 +229,8 @@ void page_dir(void){
   }else{
     zMatch = "";
   }
+  style_set_current_page("doc/%t/%T%s", zCI ? zCI : "tip",
+                         zD ? zD : "", zD ? "/" : "");
   style_header("%s", zHeader);
   fossil_free(zHeader);
   if( rid && zD==0 && zMatch[0]==0 && g.perm.Zip ){

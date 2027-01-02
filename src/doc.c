@@ -732,6 +732,19 @@ static int isWithinHref(const char *z, int i){
 }
 
 /*
+** Return true if z begins with "/doc/$CURRENT" and that is followed by
+** something which can legitimately come after a complete path element of
+** a URL in an HTML attribute: another path element, a query string, a
+** fragment, or the closing quote.
+*/
+static int isDocCurrent(const char *z){
+  static const char zPattern[] = "/doc/$CURRENT";
+  const int n = (int)sizeof(zPattern)-1;
+  if( strncmp(z, zPattern, n)!=0 ) return 0;
+  return z[n]=='/' || z[n]=='?' || z[n]=='#' || z[n]=='"' || z[n]=='\'';
+}
+
+/*
 ** Transfer content to the output.  During the transfer, when text of
 ** the following form is seen:
 **
@@ -740,7 +753,8 @@ static int isWithinHref(const char *z, int i){
 **       href=".../doc/$CURRENT/..."
 **
 ** Convert $ROOT to the root URI of the repository, and $CURRENT to the
-** version number of the /doc/ document currently being displayed (if any).
+** version name of the /doc/ document currently being displayed (if any),
+** encoded for use in a URL.
 ** Allow ' in place of " and any case for href or action.
 **
 ** Efforts are made to limit this translation to cases where the text is
@@ -764,15 +778,15 @@ void convert_href_and_output(Blob *pIn){
       base = i+5;
     }else
     if( z[i]=='$'
-     && strncmp(&z[i-5],"/doc/$CURRENT/", 11)==0
+     && isDocCurrent(&z[i-5])
      && isWithinHref(z,i-5)
      && isWithinHtmlMarkup(z, i-5)
      && strncmp(g.zPath, "doc/",4)==0
     ){
-      int j;
-      for(j=7; g.zPath[j] && g.zPath[j]!='/'; j++){}
+      const char *zVers = &g.zPath[4];  /* Text after "doc/" */
+      int nVers = (int)strcspn(zVers, "/");
       blob_append(cgi_output_blob(), &z[base], i-base);
-      blob_appendf(cgi_output_blob(), "%.*s", j-4, g.zPath+4);
+      blob_appendf(cgi_output_blob(), "%#T", nVers, zVers);
       base = i+8;
     }
   }

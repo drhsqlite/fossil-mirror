@@ -3539,7 +3539,7 @@ ajax_save_end:
 **       --content FILE         Read the post content from FILE.  Required.
 **       --date-override DATE   Set the date and time of the post using
 **                              the format 'YYYY-MM-DD HH:MM:SS'.
-**       --dry-run              Do not commit. Just print the artifact.
+**       -n|--dry-run           Do not commit. Just print the artifact.
 **       --markup FORMAT        The markup format of the content.  FORMAT
 **                              is one of "markdown", "wiki", or
 **                              "plaintext".  The default is from the
@@ -3563,7 +3563,7 @@ void forum_cmd(void){
     const char *zFile = find_option("content", 0, 1);
     const char *zDateOvrd = find_option("date-override", 0, 1);
     const int bModerate = find_option("moderate", 0, 0)!=0;
-    const int bDryRun = find_option("dry-run", 0, 0)!=0;
+    const int bDryRun = find_option("dry-run", "n", 0)!=0;
     const char *zMimetype;
     const char *zUserOvrd = find_option("user-override",0,1);
     char *zDate;

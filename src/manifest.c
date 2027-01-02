@@ -2542,15 +2542,15 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
     );
     if( prior ){
       content_deltify(prior, &rid, 1, 0);
-      if( !subsequent ){
-        db_multi_exec(
-          "DELETE FROM event"
-          " WHERE type='e'"
-          "   AND tagid=%d"
-          "   AND objid IN (SELECT rid FROM tagxref WHERE tagid=%d)",
-          tagid, tagid
-        );
-      }
+    }
+    if( !subsequent ){
+      db_multi_exec(
+        "DELETE FROM event"
+        " WHERE type='e'"
+        "   AND tagid=%d"
+        "   AND objid IN (SELECT rid FROM tagxref WHERE tagid=%d)",
+        tagid, tagid
+      );
     }
     if( subsequent ){
       content_deltify(rid, &subsequent, 1, 0);
@@ -2636,6 +2636,7 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
     char *zComment = 0;
     const char isAdd = (p->zAttachSrc && p->zAttachSrc[0]) ? 1 : 0;
     char attachToType = 0;
+    int eTarget;
     db_multi_exec(
        "REPLACE INTO attachment(attachid, mtime, src, target,"
                               "filename, comment, user)"
@@ -2651,7 +2652,13 @@ int manifest_crosslink(int rid, Blob *pContent, int flags){
        p->zAttachTarget, p->zAttachName,
        p->zAttachTarget, p->zAttachName
     );
-    switch( attachment_target_type(p->zAttachTarget, 1) ){
+    eTarget = attachment_target_type(p->zAttachTarget, 1);
+    if( eTarget==0 && !fossil_is_artifact_hash(p->zAttachTarget) ){
+      /* Only a wiki page can have a name which is not a hash. Its page
+      ** has not been crosslinked yet. */
+      eTarget = CFTYPE_WIKI;
+    }
+    switch( eTarget ){
       case 0:
         /* It is possible that p->zAttachTarget is not yet in this
         ** copy of the repository. If we cannot identify it yet,

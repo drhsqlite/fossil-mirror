@@ -233,7 +233,7 @@ void hook_changes(Blob *pOut, const char *zBaseRcvid, const char *zNewRcvid){
 **        Run the hook script given by ID for testing purposes.
 **        Options:
 **
-**            --dry-run          Print the script on stdout rather than run it
+**            -n|--dry-run       Print the script on stdout rather than run it
 **            --base-rcvid N     Pretend that the hook-last-rcvid value is N
 **            --new-rcvid M      Pretend that the last rcvid value is M
 **            --aux-file NAME    NAME is substituted for %A in the script

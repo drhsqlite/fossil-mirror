@@ -162,10 +162,15 @@ to prepend the $ROOT.
 
 <h2>2.2 "$CURRENT" In "/doc/" Hyperlinks</h2>
 
-Similarly, URLs of the form "/doc/$CURRENT/..." have the check-in
-hash of the check-in currently being viewed substituted in place of
-the "$CURRENT" text.  This feature, in combination with the "$ROOT"
-substitution above, allows an absolute path to be used for hyperlinks.
+Similarly, in URLs of the form "/doc/$CURRENT/..." the "$CURRENT" part
+is replaced with the check-in <em>name</em> currently being viewed.
+That name may be a check-in hash (full or distinct prefix), a branch
+name, or any of fossil's other supported symbolic names. For the path
+"/doc/latest", "$CURRENT" becomes the full hash of the most recent
+version of the document being viewed, regardless of its branch.
+
+This feature, in combination with the "$ROOT" substitution above,
+allows an absolute path to be used for hyperlinks.
 
 For example, if an embedded document documented wanted to reference
 some other document in a separate file named "www/otherdoc.md",

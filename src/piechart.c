@@ -151,6 +151,7 @@ void piechart_render(int width, int height, unsigned int pieFlags){
   rTotal = db_column_double(&q, 0);
   nTotal = db_column_int(&q, 1);
   db_finalize(&q);
+  if( !(rTotal>0.0) || (rTotal - rTotal)!=0.0 ) return;
   rTooSmall = 0.0;
   nTooSmall = 0;
   if( (pieFlags & PIE_OTHER)!=0 && nTotal>1 ){

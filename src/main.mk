@@ -652,7 +652,18 @@ test:	$(APPNAME)
 		echo "make test needs tclsh 8.6 or later." >&2; \
 		echo "Install Tcl, then run configure again." >&2; \
 		exit 1;; esac
-	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS)
+	@if test "$(HAVE_COVERAGE_MCDC)" = yes; then \
+		rm -rf "$(COVERAGE_PROFDIR)" && mkdir -p "$(COVERAGE_PROFDIR)" || exit 1; \
+	fi
+	@$(TCLSH) $(SRCDIR)/../test/tester.tcl $(APPNAME) -quiet $(TESTFLAGS); rc=$$?; \
+	if test "$(HAVE_COVERAGE_MCDC)" = yes; then \
+		$(LLVM_PROFDATA) merge -sparse "$(COVERAGE_PROFDIR)"/*.profraw -o "$(COVERAGE_PROFDIR)/merged.profdata" || exit 1; \
+		$(LLVM_COV) report ./$(APPNAME) -instr-profile="$(COVERAGE_PROFDIR)/merged.profdata" --show-mcdc-summary -ignore-filename-regex='(extsrc|/tools)/' || exit 1; \
+		$(LLVM_COV) show ./$(APPNAME) -instr-profile="$(COVERAGE_PROFDIR)/merged.profdata" -format=html -output-dir="$(COVERAGE_PROFDIR)/html" --show-branches=count --show-mcdc --show-mcdc-summary -ignore-filename-regex='(extsrc|/tools)/' || exit 1; \
+		echo "HTML coverage report: $(COVERAGE_PROFDIR)/html/index.html"; \
+		sh $(SRCDIR_tools)/open "$(COVERAGE_PROFDIR)/html/index.html" || true; \
+	fi; \
+	exit $$rc
 
 # Build fossil in $(OBJDIR)/test-full with the optional features that some
 # test files need, and run the test suite on it.
@@ -800,7 +811,7 @@ $(SRCDIR)/../manifest:
 	# noop
 
 clean:
-	-rm -rf $(OBJDIR)/* $(APPNAME)
+	-rm -rf $(OBJDIR)/* $(APPNAME) prof
 
 
 $(OBJDIR)/page_index.h: $(TRANS_SRC) $(OBJDIR)/mkindex

@@ -1,6 +1,6 @@
 /******************************************************************************
 ** This file is an amalgamation of many separate C source files from SQLite
-** version 3.55.0.  By combining all the individual C code files into this
+** version 3.56.0.  By combining all the individual C code files into this
 ** single large file, the entire code can be compiled as a single translation
 ** unit.  This allows many compilers to do optimizations that would not be
 ** possible if the files were compiled separately.  Performance improvements
@@ -18,7 +18,7 @@
 ** separate file. This file contains only code for the core SQLite library.
 **
 ** The content in this amalgamation comes from Fossil check-in
-** 34cef470aa6a973dd82dad02af85a35060bd with changes in files:
+** 4d53b2a84309b45a7b349c69da0feb40e95a with changes in files:
 **
 **    
 */
@@ -122,6 +122,7 @@
 #pragma warning(disable : 4306)
 #pragma warning(disable : 4702)
 #pragma warning(disable : 4706)
+#pragma warning(disable : 4815)
 #endif /* defined(_MSC_VER) */
 
 #if defined(_MSC_VER) && !defined(_WIN64)
@@ -467,12 +468,12 @@ extern "C" {
 ** [sqlite3_libversion_number()], [sqlite3_sourceid()],
 ** [sqlite_version()] and [sqlite_source_id()].
 */
-#define SQLITE_VERSION        "3.55.0"
-#define SQLITE_VERSION_NUMBER 3055000
-#define SQLITE_SOURCE_ID      "2026-12-05 19:17:24 34cef470aa6a973dd82dad02af85a35060bd69d3ce94daaa8b212849393ac9b1"
+#define SQLITE_VERSION        "3.56.0"
+#define SQLITE_VERSION_NUMBER 3056000
+#define SQLITE_SOURCE_ID      "2027-01-02 13:43:48 4d53b2a84309b45a7b349c69da0feb40e95a51c7c630fde3245ac1ace9b9a014"
 #define SQLITE_SCM_BRANCH     "trunk"
 #define SQLITE_SCM_TAGS       ""
-#define SQLITE_SCM_DATETIME   "2026-12-05T19:17:24.770Z"
+#define SQLITE_SCM_DATETIME   "2027-01-02T13:43:48.821Z"
 
 /*
 ** CAPI3REF: Run-Time Library Version Numbers
@@ -3003,15 +3004,16 @@ struct sqlite3_mem_methods {
 **
 ** [[SQLITE_DBCONFIG_FP_DIGITS]]
 ** <dt>SQLITE_DBCONFIG_FP_DIGITS</dt>
-** <dd>The configuration settings is a no-op as of 2026-11-20 (first
-** release 3.55.0). Originally, the SQLITE_DBCONFIG_FP_DIGITS
+** <dd>The configuration settings is a no-op as of version 3.55.0
+** ([dateof:3.55.0]).  Originally, the SQLITE_DBCONFIG_FP_DIGITS
 ** setting was is a small integer that determines the number of significant
-** digits that SQLite will attempt to preserve when converting floating point
-** numbers (IEEE 754 "doubles") into text.  However, later discovered
-** that changing this value from its default can cause stale indexes.  For
-** that reason, the setting was removed.  There is still a test-control that
-** can be used to change the value for testing purposes, but as with all
-** test-controls, it should not be used by ordinary application.
+** digits that SQLite wwould attempt to preserve when converting floating point
+** numbers (IEEE 754 "doubles") into text.  Third-party LLM-assisted bug
+** hunters later discovered that changing this value from its default can
+** create stale indexes.  For that reason, the setting has been removed. There
+** is still a test-control that can be used to change the value for testing
+** purposes, but as with all test-controls, it should not be used by ordinary
+** application.
 **
 ** [[SQLITE_DBCONFIG_VDBE_TRACE]]
 ** <dt>SQLITE_DBCONFIG_VDBE_TRACE</dt>
@@ -3788,6 +3790,9 @@ SQLITE_API void sqlite3_randomness(int N, void *P);
 ** ^If the action code is [SQLITE_DELETE] and the callback returns
 ** [SQLITE_IGNORE] then the [DELETE] operation proceeds but the
 ** [truncate optimization] is disabled and all rows are deleted individually.
+** ^If the action code is [SQLITE_SELECT] and the callback returns
+** [SQLITE_IGNORE], then SQLite behaves as if the callback had returned
+** [SQLITE_DENY].
 **
 ** An authorizer is used when [sqlite3_prepare | preparing]
 ** SQL statements from an untrusted source, to ensure that the SQL statements
@@ -4753,8 +4758,14 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** or in an ORDER BY or GROUP BY clause.</dd>)^
 **
 ** [[SQLITE_LIMIT_EXPR_DEPTH]] ^(<dt>SQLITE_LIMIT_EXPR_DEPTH</dt>
-** <dd>The maximum depth of the parse tree on any expression and
-** the maximum nesting depth for subqueries and VIEWs</dd>)^
+** <dd>The approximate maximum depth of the parse tree on any expression,
+** the maximum nesting depth for subqueries and VIEWs, and the maximum
+** number of subqueries that a statement may copy when it refers to
+** result-column aliases.  The depth is computed from the SQL syntax,
+** so the stack space needed to process an expression of a given depth
+** can vary by a factor of three or more depending on the operators used.
+** Applications that run SQLite on threads with small stacks should
+** reduce this limit accordingly.</dd>)^
 **
 ** [[SQLITE_LIMIT_PARSER_DEPTH]] ^(<dt>SQLITE_LIMIT_PARSER_DEPTH</dt>
 ** <dd>The maximum depth of the LALR(1) parser stack used to analyze
@@ -4809,7 +4820,29 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** nested joins of CTEs.  The limit is an absolute upper bound, and
 ** SQLite may refuse to compile a statement if the number of CTEs simply
 ** approaches this limit.  Set this limit to 0 to disable the restriction.
+** The default value for this limit is set by the [SQLITE_DEFAULT_CTES]
+** compile-time option, and the limit can be raised up to the value of
+** the SQLITE_MAX_CTES compile-time option.
 ** </dd>)^
+**
+** [[SQLITE_LIMIT_RECURSION]] ^(<dt>SQLITE_LIMIT_RECURSION</dt>
+** <dd>The maximum recursion depth.  The recursion depth is the number
+** of nested calls to [sqlite3_prepare()] (in any of its variants) and
+** to [sqlite3_step()] that are active at the same time on a single
+** database connection.  Recursion happens when an
+** [application-defined SQL function], [virtual table] method, or other
+** callback runs SQL of its own.)^  ^The check is made when an SQL
+** statement is prepared and when it starts running, so a prepare or
+** a statement that would exceed this limit fails with SQLITE_ERROR.
+** Loading the database schema uses one level of recursion beneath the
+** statement that caused the load, so a limit of 1 might cause
+** spurious errors.  ^An attempt to set this limit below the current
+** recursion depth sets it to the current recursion depth instead.
+** ^Lowering this limit below the highwater mark reported by
+** [SQLITE_DBSTATUS_RECURSION] also lowers the highwater mark to
+** the new limit.
+** The current and highwater recursion depths are available using
+** [sqlite3_db_status()] with [SQLITE_DBSTATUS_RECURSION].</dd>
 ** </dl>
 */
 #define SQLITE_LIMIT_LENGTH                    0
@@ -4828,6 +4861,7 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 #define SQLITE_LIMIT_SCHEMA                   13
 #define SQLITE_LIMIT_TRIGGER_STEPS            14
 #define SQLITE_LIMIT_CTES                     15
+#define SQLITE_LIMIT_RECURSION                16
 
 /*
 ** CAPI3REF: Prepare Flags
@@ -4861,7 +4895,10 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** [[SQLITE_PREPARE_NO_VTAB]] <dt>SQLITE_PREPARE_NO_VTAB</dt>
 ** <dd>The SQLITE_PREPARE_NO_VTAB flag causes the SQL compiler
 ** to return an error (error code SQLITE_ERROR) if the statement uses
-** any virtual tables.
+** any virtual tables.  Also, while a statement prepared with this flag
+** is running, any other statement that the running statement causes to
+** run, such as from within an application-defined function, fails with
+** SQLITE_ERROR if it tries to use a virtual table.
 **
 ** [[SQLITE_PREPARE_DONT_LOG]] <dt>SQLITE_PREPARE_DONT_LOG</dt>
 ** <dd>The SQLITE_PREPARE_DONT_LOG flag prevents SQL compiler
@@ -4973,6 +5010,11 @@ SQLITE_API int sqlite3_limit(sqlite3*, int id, int newVal);
 ** always used to do, [sqlite3_step()] will automatically recompile the SQL
 ** statement and try to run it again. As many as [SQLITE_MAX_SCHEMA_RETRY]
 ** retries will occur before sqlite3_step() gives up and returns an error.
+** ^A statement is only recompiled and restarted if it has not yet
+** returned any rows during the current run.  ^If the schema is reset
+** after the statement has returned one or more rows, the statement
+** is not restarted, since that would return the same rows a second time.
+** Instead, a later call to [sqlite3_step()] might return [SQLITE_SCHEMA].
 ** </li>
 **
 ** <li>
@@ -5654,7 +5696,7 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** [sqlite3_prepare16_v2()] or the older legacy
 ** interfaces [sqlite3_prepare()] and [sqlite3_prepare16()].  The use of the
 ** new "vX" interface is recommended for new applications but the legacy
-** interface will continue to be supported.
+** interface will continue to be supported for backwards compatibility.
 **
 ** ^In the legacy interface, the return value will be either [SQLITE_BUSY],
 ** [SQLITE_DONE], [SQLITE_ROW], [SQLITE_ERROR], or [SQLITE_MISUSE].
@@ -5687,12 +5729,36 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** [prepared statement].  ^In the "v2" interface,
 ** the more specific error code is returned directly by sqlite3_step().
 **
+** [SQLITE_SCHEMA] is usually returned, if at all, by the first call to
+** sqlite3_step() of a run, and with the "v2" interfaces only after the
+** statement has been automatically recompiled [SQLITE_MAX_SCHEMA_RETRY]
+** times.  ^However, if the schema is reset while a statement is paused
+** between rows, then a later call to sqlite3_step() for that statement
+** might return [SQLITE_SCHEMA] instead of [SQLITE_ROW] or [SQLITE_DONE].
+** This can happen when the same [database connection] runs
+** [PRAGMA writable_schema=RESET] or a DDL statement that fails partway
+** through, either directly or from within an application-defined SQL
+** function or virtual table method, while the statement is paused.
+** ^The statement is not automatically restarted in that case, because
+** the rows it has already returned would be returned again.  The
+** application should call [sqlite3_reset()] and start over, if desired.
+**
 ** [SQLITE_MISUSE] means that this routine was called inappropriately.
 ** Perhaps it was called on a [prepared statement] that has
-** already been [sqlite3_finalize | finalized] or on one that had
-** previously returned [SQLITE_ERROR] or [SQLITE_DONE].  Or it could
-** be the case that the same database connection is being used by two or
-** more threads at the same moment in time.
+** already been [sqlite3_finalize | finalized]. Or perhaps
+** the same database connection is being used by two or
+** more threads at the same moment in time.  Or this routine might
+** have been called recursively on the same prepared statement through
+** an [application-defined SQL function], [virtual table] method, or
+** other intermediary.  Whatever the form of the misuse, SQLite is
+** not guaranteed to detect the misuse and return SQLITE_MISUSE.
+** SQLite might crash or cause a memory error
+** instead.  The SQLITE_MISUSE return is a courtesy designed to catch
+** mistakes early in the development cycle. If SQLITE_MISUSE is ever
+** returned, that means there is a bug in the application.  No
+** application should ever depend on an SQLITE_MISUSE return.  Any
+** actions that provoke an SQLITE_MISUSE return should be considered
+** "undefined behavior".
 **
 ** For all versions of SQLite up to and including 3.6.23.1, a call to
 ** [sqlite3_reset()] was required after sqlite3_step() returned anything
@@ -5706,6 +5772,14 @@ SQLITE_API const void *sqlite3_column_decltype16(sqlite3_stmt*,int);
 ** break because any application that ever receives an SQLITE_MISUSE error
 ** is broken by definition.  The [SQLITE_OMIT_AUTORESET] compile-time option
 ** can be used to restore the legacy behavior.
+**
+** <b>Limitations:</b> The sqlite3_step(X) interface is reentrant for a
+** different X, but is not reentrant for the same X.  A call to
+** sqlite3_step() may invoke an [application-defined SQL function] which
+** in turn invokes sqlite3_step() recursively on a different prepared
+** statement, up to [SQLITE_LIMIT_RECURSION] levels.  However, it is a
+** misuse and undefined behavior to recursively invoke this routine on
+** a prepared statement which is already running.
 **
 ** <b>Goofy Interface Alert:</b> In the legacy interface, the sqlite3_step()
 ** API always returns a generic error code, [SQLITE_ERROR], following any
@@ -6024,6 +6098,9 @@ SQLITE_API int sqlite3_column_type(sqlite3_stmt*, int iCol);
 ** a prepared statement after it has been finalized.  Any use of a prepared
 ** statement after it has been finalized can result in undefined and
 ** undesirable behavior such as segfaults and heap corruption.
+** It is a misuse and undefined behavior to invoke
+** sqlite3_finalize(X) from within [sqlite3_step(X)] via a callback such as an
+** [application-defined SQL function] or [virtual table] method.
 */
 SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
 
@@ -6063,6 +6140,10 @@ SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
 **
 ** ^The [sqlite3_reset(S)] interface does not change the values
 ** of any [sqlite3_bind_blob|bindings] on the [prepared statement] S.
+**
+** <b>Limitations:</b> It is a misuse and undefined behavior to invoke
+** sqlite3_reset(X) from within [sqlite3_step(X)] via a callback such as an
+** [application-defined SQL function] or [virtual table] method.
 */
 SQLITE_API int sqlite3_reset(sqlite3_stmt *pStmt);
 
@@ -7094,9 +7175,11 @@ SQLITE_API void sqlite3_result_subtype(sqlite3_context*,unsigned int);
 ** application data pointer and with two strings in the encoding specified
 ** by the eTextRep argument.  The two integer parameters to the collating
 ** function callback are the length of the two strings, in bytes. The collating
-** function must return an integer that is negative, zero, or positive
-** if the first string is less than, equal to, or greater than the second,
-** respectively.  A collating function must always return the same answer
+** function must return an integer that is negative but greater than
+** INT_MIN, zero, or positive if the first string is less than, equal to,
+** or greater than the second, respectively.  If the collating function
+** returns INT_MIN (-2147483648) then the behavior is undefined.
+** A collating function must always return the same answer
 ** given the same inputs.  If two or more collating functions are registered
 ** to the same collation name (using different eTextRep values) then all
 ** must give an equivalent answer when invoked with equivalent strings.
@@ -9155,7 +9238,8 @@ SQLITE_API int sqlite3_test_control(int op, ...);
 #define SQLITE_TESTCTRL_ATOF                    34
 #define SQLITE_TESTCTRL_EXPIRE_STMTS            35
 #define SQLITE_TESTCTRL_FP_DIGITS               36
-#define SQLITE_TESTCTRL_LAST                    36  /* Largest TESTCTRL */
+#define SQLITE_TESTCTRL_MXHASH                  37
+#define SQLITE_TESTCTRL_LAST                    37  /* Largest TESTCTRL */
 
 /*
 ** CAPI3REF: SQL Keyword Checking
@@ -9658,6 +9742,18 @@ SQLITE_API int sqlite3_db_status64(sqlite3*,int,sqlite3_int64*,sqlite3_int64*,in
 ** (SQLITE_DBSTATUS_TEMPBUF_SPILL) and SQLITE_DBSTATUS_CACHE_WRITE.
 ** Resetting one will reduce the other.)^
 ** </dd>
+**
+** [[SQLITE_DBSTATUS_RECURSION]] ^(<dt>SQLITE_DBSTATUS_RECURSION</dt>
+** <dd>This parameter returns the current recursion depth, as defined
+** for [SQLITE_LIMIT_RECURSION], and the highwater mark of the
+** recursion depth.)^  ^Resetting the highwater mark sets it to the
+** current recursion depth.  ^The highwater mark is never greater than
+** the current [SQLITE_LIMIT_RECURSION] setting.  Use this parameter
+** to see how close an
+** application comes to the [SQLITE_LIMIT_RECURSION] limit.
+** ^If SQLite is compiled with SQLITE_MAX_RECURSION=0 then both the
+** current value and the highwater mark are always 0.
+** </dd>
 ** </dl>
 */
 #define SQLITE_DBSTATUS_LOOKASIDE_USED       0
@@ -9674,7 +9770,8 @@ SQLITE_API int sqlite3_db_status64(sqlite3*,int,sqlite3_int64*,sqlite3_int64*,in
 #define SQLITE_DBSTATUS_CACHE_USED_SHARED   11
 #define SQLITE_DBSTATUS_CACHE_SPILL         12
 #define SQLITE_DBSTATUS_TEMPBUF_SPILL       13
-#define SQLITE_DBSTATUS_MAX                 13   /* Largest defined DBSTATUS */
+#define SQLITE_DBSTATUS_RECURSION           14
+#define SQLITE_DBSTATUS_MAX                 14   /* Largest defined DBSTATUS */
 
 
 /*
@@ -15104,13 +15201,14 @@ struct fts5_api {
 # define SQLITE_MAX_DEFAULT_PAGE_SIZE SQLITE_DEFAULT_PAGE_SIZE
 #endif
 
-
 /*
 ** Maximum number of pages in one database file.
 **
 ** This is really just the default value for the max_page_count pragma.
 ** This value can be lowered (or raised) at run-time using the
 ** max_page_count macro.
+**
+** In practice, the hard limit for this value is 0xfffffffe.
 */
 #ifndef SQLITE_MAX_PAGE_COUNT
 # define SQLITE_MAX_PAGE_COUNT 0xfffffffe /* 4294967294 */
@@ -15185,10 +15283,44 @@ struct fts5_api {
 **         c17 AS (SELECT a.x AS x FROM c16 a, c16 b)
 **    SELECT count(*) FROM c17;
 **
+** SQLITE_DEFAULT_CTES is the value of the limit for a new database
+** connection.  SQLITE_MAX_CTES is the hard upper bound.  Applications
+** can raise the limit as high as SQLITE_MAX_CTES using sqlite3_limit().
+** For compatibility with builds that predate SQLITE_DEFAULT_CTES, if
+** only SQLITE_MAX_CTES is defined, then it is also the default.
+**
 ** See Bug 2026-10-04T05:35:14Z
 */
+#ifndef SQLITE_DEFAULT_CTES
+# ifdef SQLITE_MAX_CTES
+#   define SQLITE_DEFAULT_CTES SQLITE_MAX_CTES
+# else
+#   define SQLITE_DEFAULT_CTES 50000
+# endif
+#endif
 #ifndef SQLITE_MAX_CTES
-# define SQLITE_MAX_CTES 50000
+# define SQLITE_MAX_CTES 1000000
+#endif
+#if SQLITE_DEFAULT_CTES>SQLITE_MAX_CTES
+# undef SQLITE_MAX_CTES
+# define SQLITE_MAX_CTES SQLITE_DEFAULT_CTES
+#endif
+
+/*
+** Maximum recursion depth.  The recursion depth is the number of
+** nested calls to sqlite3_prepare() (in any of its variants) and to
+** sqlite3_step() that are active on a single database connection.
+** Recursion happens when an application-defined function, virtual
+** table method, or other callback runs SQL of its own.  Limiting the
+** recursion depth prevents stack overflow caused by hostile SQL that
+** invokes such callbacks recursively.
+**
+** A value of 0 for this compile-time option causes all recursion
+** depth limiting code to be omitted.  Otherwise, the value must be
+** at least 5.
+*/
+#ifndef SQLITE_MAX_RECURSION
+# define SQLITE_MAX_RECURSION 1000
 #endif
 
 /************** End of sqliteLimit.h *****************************************/
@@ -15437,6 +15569,18 @@ struct fts5_api {
 */
 #if !defined(_XOPEN_SOURCE) && !defined(__DARWIN__) && !defined(__APPLE__)
 #  define _XOPEN_SOURCE 600
+#endif
+
+/* If SQLITE_EXTRA_BOUNDS_CHECKING is defined, additional bounds checks
+** are inserted that help automated theorem provers prove that the code
+** is correct.  The code for these extra bounds checks cannot be 100% MC/DC
+** tested, since as far as anybody knows, the bounds are never violated.
+** The extra code exists purely to assist theorem provers.
+**
+** SQLITE_DEBUG implies SQLITE_EXTRA_BOUNDS_CHECKING
+*/
+#if defined(SQLITE_DEBUG) && !defined(SQLITE_EXTRA_BOUNDS_CHECKING)
+# define SQLITE_EXTRA_BOUNDS_CHECKING 1
 #endif
 
 /*
@@ -15922,10 +16066,11 @@ SQLITE_PRIVATE void sqlite3HashClear(Hash*);
 #define TK_ASTERISK                       180
 #define TK_SPAN                           181
 #define TK_ERROR                          182
-#define TK_QNUMBER                        183
-#define TK_SPACE                          184
-#define TK_COMMENT                        185
-#define TK_ILLEGAL                        186
+#define TK_SUBTYPE                        183
+#define TK_QNUMBER                        184
+#define TK_SPACE                          185
+#define TK_COMMENT                        186
+#define TK_ILLEGAL                        187
 
 /************** End of parse.h ***********************************************/
 /************** Continuing where we left off in sqliteInt.h ******************/
@@ -15935,6 +16080,9 @@ SQLITE_PRIVATE void sqlite3HashClear(Hash*);
 #include <assert.h>
 #include <stddef.h>
 #include <ctype.h>
+#ifndef SQLITE_OMIT_FLOATING_POINT
+#include <math.h>
+#endif
 
 /*
 ** Use a macro to replace memcpy() if compiled with SQLITE_INLINE_MEMCPY.
@@ -15956,6 +16104,7 @@ SQLITE_PRIVATE void sqlite3HashClear(Hash*);
 # define double sqlite_int64
 # define float sqlite_int64
 # define fabs(X) ((X)<0?-(X):(X))
+# define signbit(X) ((X)<0)
 # define sqlite3IsOverflow(X) 0
 # define INFINITY (9223372036854775807LL)
 # ifndef SQLITE_BIG_DBL
@@ -15969,6 +16118,16 @@ SQLITE_PRIVATE void sqlite3HashClear(Hash*);
 #ifndef SQLITE_BIG_DBL
 # define SQLITE_BIG_DBL (1e99)
 #endif
+
+/* The signbit() function is missing from older Microsoft compilers
+** See tag-20261215-01 */
+#if (defined(_MSC_VER) && _MSC_VER<1900) || SQLITE_TEST_BUILTIN_SIGNBIT
+# undef signbit
+# define signbit sqlite3Signbit
+SQLITE_PRIVATE   int sqlite3Signbit(double);
+#endif
+
+
 
 /*
 ** OMIT_TEMPDB is set to 1 if SQLITE_OMIT_TEMPDB is defined, or 0
@@ -17256,9 +17415,10 @@ SQLITE_PRIVATE int sqlite3PagerSharedLock(Pager *pPager);
 #ifndef SQLITE_OMIT_WAL
 SQLITE_PRIVATE   int sqlite3PagerCheckpoint(Pager *pPager, sqlite3*, int, int*, int*);
 SQLITE_PRIVATE   int sqlite3PagerWalSupported(Pager *pPager);
+SQLITE_PRIVATE   int sqlite3PagerWalNotOpen(Pager *pPager);
 SQLITE_PRIVATE   int sqlite3PagerWalCallback(Pager *pPager);
 SQLITE_PRIVATE   int sqlite3PagerOpenWal(Pager *pPager, int *pisOpen);
-SQLITE_PRIVATE   int sqlite3PagerCloseWal(Pager *pPager, sqlite3*);
+SQLITE_PRIVATE   int SQLITE_NOINLINE sqlite3PagerCloseWal(Pager *pPager, sqlite3*);
 # ifdef SQLITE_ENABLE_SNAPSHOT
 SQLITE_PRIVATE   int sqlite3PagerSnapshotGet(Pager*, sqlite3_snapshot **ppSnapshot);
 SQLITE_PRIVATE   int sqlite3PagerSnapshotOpen(Pager*, sqlite3_snapshot *pSnapshot);
@@ -17613,7 +17773,9 @@ SQLITE_PRIVATE int sqlite3BtreeCursorHasMoved(BtCursor*);
 SQLITE_PRIVATE int sqlite3BtreeCursorRestore(BtCursor*, int*);
 SQLITE_PRIVATE int sqlite3BtreeDelete(BtCursor*, u8 flags);
 
-/* Allowed flags for sqlite3BtreeDelete() and sqlite3BtreeInsert() */
+/* Allowed flags for sqlite3BtreeDelete() and sqlite3BtreeInsert()
+** tag-20270102a */
+#define BTREE_MOVED        0x01  /* Internal use only by BtreeInsert() */
 #define BTREE_SAVEPOSITION 0x02  /* Leave cursor pointing at NEXT or PREV */
 #define BTREE_AUXDELETE    0x04  /* not the primary delete operation */
 #define BTREE_APPEND       0x08  /* Insert is likely an append */
@@ -18849,7 +19011,7 @@ struct Schema {
 ** The number of different kinds of things that can be limited
 ** using the sqlite3_limit() interface.
 */
-#define SQLITE_N_LIMIT (SQLITE_LIMIT_CTES+1)
+#define SQLITE_N_LIMIT (SQLITE_LIMIT_RECURSION+1)
 
 /*
 ** Lookaside malloc is a set of fixed-size buffers that can be used
@@ -18969,6 +19131,14 @@ typedef int (*sqlite3_xauth)(void*,int,const char*,const char*,const char*,
 #define SQLITE_MAX_DB (SQLITE_MAX_ATTACHED+2)
 
 /*
+** The largest page number that can ever be valid. Unlike
+** SQLITE_MAX_PAGE_COUNT, this may not be changed at compile-time. A
+** database, wal or journal file that contains a page number larger
+** than this is corrupt.
+*/
+#define SQLITE_MAX_PGNO 0xfffffffe /* 4294967294 */
+
+/*
 ** Each database connection is an instance of the following structure.
 */
 struct sqlite3 {
@@ -19023,6 +19193,11 @@ struct sqlite3 {
   int nVdbeRead;                /* Number of active VDBEs that read or write */
   int nVdbeWrite;               /* Number of active VDBEs that read and write */
   int nVdbeExec;                /* Number of nested calls to VdbeExec() */
+  int nNoVtabExec;              /* Number of those for SQLITE_PREPARE_NO_VTAB */
+#if SQLITE_MAX_RECURSION>0
+  int nPrepare;                 /* Number of nested calls to prepare() */
+  int mxRecursion;              /* Highwater mark for recursion depth */
+#endif
   int nVDestroy;                /* Number of active OP_VDestroy operations */
   int nExtension;               /* Number of loaded extensions */
   void **aExtension;            /* Array of shared library handles */
@@ -19206,6 +19381,7 @@ struct sqlite3 {
 #define DBFLAG_SchemaKnownOk  0x0010  /* Schema is known to be valid */
 #define DBFLAG_InternalFunc   0x0020  /* Allow use of internal functions */
 #define DBFLAG_EncodingFixed  0x0040  /* No longer possible to change enc. */
+#define DBFLAG_Closing        0x0080  /* sqlite3_close() is in progress */
 
 /*
 ** Bits of the sqlite3.dbOptFlags field that are used by the
@@ -19741,6 +19917,30 @@ struct VTable {
 #define SQLITE_VTABRISK_High         2
 
 /*
+** Each Table object contains a hash for column name (in Table.aHx).
+** Increasing the size of this hash helps column lookups by name run
+** faster, at the cost of increasing the size of each Table object.
+** So there is a trade-off.  The following compile-time option can be
+** used to adjust that trade-off on individual builds.  The range is
+** bounded between 8 and 256.  The column name cache is disabled if
+** the value is less than 8.  For best results, the value should be
+** a power of two.
+**
+** Prior to 3.56.0 (2026-12-08) the value was hard-coded at 16.
+*/
+#ifndef SQLITE_TABLE_COLUMN_HASH_SZ
+# define SQLITE_TABLE_COLUMN_HASH_SZ 256
+#endif
+#if SQLITE_TABLE_COLUMN_HASH_SZ>256
+# undef SQLITE_TABLE_COLUMN_HASH_SZ
+# define SQLITE_TABLE_COLUMN_HASH_SZ 256
+#endif
+#if SQLITE_TABLE_COLUMN_HASH_SZ<8
+# undef SQLITE_TABLE_COLUMN_HASH_SZ
+# define SQLITE_TABLE_COLUMN_HASH_SZ 0
+#endif
+
+/*
 ** The schema for each SQL table, virtual table, and view is represented
 ** in memory by an instance of the following structure.
 */
@@ -19782,7 +19982,10 @@ struct Table {
   } u;
   Trigger *pTrigger;   /* List of triggers on this object */
   Schema *pSchema;     /* Schema that contains this table */
-  u8 aHx[16];          /* Column aHt[K%sizeof(aHt)] might have hash K */
+#if SQLITE_TABLE_COLUMN_HASH_SZ
+  u8 aHx[SQLITE_TABLE_COLUMN_HASH_SZ];    /* Column aHt[K%sizeof(aHt)] might
+                                          ** have hash K */
+#endif
 };
 
 /*
@@ -21048,20 +21251,22 @@ struct Select {
 **                     each index record in this case.
 */
 #define SRT_Exists       1  /* Store 1 if the result is not empty */
-#define SRT_Discard      2  /* Do not save the results anywhere */
-#define SRT_DistFifo     3  /* Like SRT_Fifo, but unique results only */
-#define SRT_DistQueue    4  /* Like SRT_Queue, but unique results only */
+#define SRT_DistFifo     2  /* Like SRT_Fifo, but unique results only */
+#define SRT_DistQueue    3  /* Like SRT_Queue, but unique results only */
 
 /* The DISTINCT clause is ignored for all of the above.  Not that
 ** IgnorableDistinct() implies IgnorableOrderby() */
 #define IgnorableDistinct(X) ((X->eDest)<=SRT_DistQueue)
 
-#define SRT_Queue        5  /* Store result in an queue */
-#define SRT_Fifo         6  /* Store result as data with an automatic rowid */
+#define SRT_Queue        4  /* Store result in an queue */
+#define SRT_Fifo         5  /* Store result as data with an automatic rowid */
 
 /* The ORDER BY clause is ignored for all of the above */
 #define IgnorableOrderby(X) ((X->eDest)<=SRT_Fifo)
 
+/* The DISTINCT and ORDER BY clauses are honored for SRT_Discard, since
+** they determine which rows are computed when there is a LIMIT. */
+#define SRT_Discard      6  /* Do not save the results anywhere */
 #define SRT_Output       7  /* Output each row of result */
 #define SRT_Mem          8  /* Store result in a memory cell */
 #define SRT_Set          9  /* Store results as keys in an index */
@@ -21239,11 +21444,13 @@ struct Parse {
   bft colNamesSet :1;  /* TRUE after OP_ColumnName has been issued to pVdbe */
   bft bHasWith :1;     /* True if statement contains WITH */
   bft okConstFactor:1; /* OK to factor out constants */
+  bft bClrSubtype :1;  /* Clear subtypes of new row values. See iSelfTab */
   bft checkSchema :1;  /* Causes schema cookie check after an error */
   bft usesAinc :1;     /* True if pAinc is valid */
+  bft bCorrelFrom :1;  /* Has a correlated subquery in a FROM clause */
   int nRangeReg;       /* Size of the temporary register block */
   int iRangeReg;       /* First register in temporary register block */
-  int nErr;            /* Number of errors seen */
+  u32 nErr;            /* Number of errors seen */
   int nTab;            /* Number of previously allocated VDBE cursors */
   int nMem;            /* Number of memory cells used so far */
   int szOpAlloc;       /* Bytes of memory space allocated for Vdbe.aOp[] */
@@ -21260,6 +21467,7 @@ struct Parse {
   yDbMask cookieMask;  /* Bitmask of schema verified databases */
   int nMaxArg;         /* Max args to xUpdate and xFilter vtab methods */
   int nSelect;         /* Number of SELECT stmts. Counter for Select.selId */
+  int nAliasSel;       /* SELECTs copied by alias expansion */
 #ifndef SQLITE_OMIT_PROGRESS_CALLBACK
   u32 nProgressSteps;  /* xProgress steps taken during sqlite3_prepare() */
 #endif
@@ -21271,6 +21479,8 @@ struct Parse {
   TriggerPrg *pTriggerPrg;  /* Linked list of coded triggers */
   ParseCleanup *pCleanup;   /* List of cleanup operations to run after parse */
   Trigger *pTrigCoded;      /* Trigger whose sub-program is being coded */
+  u8 *aVarRep;              /* VAR_REPREP_* flags for each parameter */
+  int nVarRep;              /* Number of entries in aVarRep[] */
 
   /**************************************************************************
   ** Fields above must be initialized to zero.  The fields that follow,
@@ -21706,6 +21916,7 @@ struct Sqlite3Config {
   int iOnceResetThreshold;          /* When to reset OP_Once counters */
   u32 szSorterRef;                  /* Min size in bytes to use sorter-refs */
   unsigned int iPrngSeed;           /* Alternative fixed seed for the PRNG */
+  unsigned int mxHash;              /* Maximum number of hash table entries */
   /* vvvv--- must be last ---vvv */
 #if 0
   sqlite3_int64 aTune[SQLITE_NTUNE]; /* Tuning parameters */
@@ -21864,6 +22075,7 @@ struct CteUse {
   int iCur;              /* Ephemeral table holding the materialization */
   LogEst nRowEst;        /* Estimated number of rows in the table */
   u8 eM10d;              /* The MATERIALIZED flag */
+  u8 bNoOrderBy;         /* True if materialized without an ORDER BY */
 };
 
 
@@ -21966,7 +22178,7 @@ SQLITE_PRIVATE void sqlite3WindowUpdate(Parse*, Window*, Window*, FuncDef*);
 SQLITE_PRIVATE Window *sqlite3WindowDup(sqlite3 *db, Expr *pOwner, Window *p);
 SQLITE_PRIVATE Window *sqlite3WindowListDup(sqlite3 *db, Window *p);
 SQLITE_PRIVATE void sqlite3WindowFunctions(void);
-SQLITE_PRIVATE void sqlite3WindowChain(Parse*, Window*, Window*);
+SQLITE_PRIVATE int sqlite3WindowChain(Parse*, Window*, Window*);
 SQLITE_PRIVATE Window *sqlite3WindowAssemble(Parse*, Window*, ExprList*, ExprList*, Token*);
 #else
 # define sqlite3WindowDelete(a,b)
@@ -22328,6 +22540,7 @@ SQLITE_PRIVATE   void sqlite3ShowBitvec(Bitvec*);
 SQLITE_PRIVATE void sqlite3SetString(char **, sqlite3*, const char*);
 SQLITE_PRIVATE void sqlite3ProgressCheck(Parse*);
 SQLITE_PRIVATE void sqlite3ErrorMsg(Parse*, const char*, ...);
+SQLITE_PRIVATE void sqlite3ParseErrorIncr(Parse*);
 SQLITE_PRIVATE int sqlite3ErrorToParser(sqlite3*,int);
 SQLITE_PRIVATE void sqlite3Dequote(char*);
 SQLITE_PRIVATE void sqlite3DequoteExpr(Expr*);
@@ -22413,7 +22626,7 @@ SQLITE_PRIVATE int sqlite3TableColumnToIndex(Index*, int);
 SQLITE_PRIVATE   i16 sqlite3TableColumnToStorage(Table*, i16);
 SQLITE_PRIVATE   i16 sqlite3StorageColumnToTable(Table*, i16);
 #endif
-SQLITE_PRIVATE void sqlite3StartTable(Parse*,Token*,Token*,int,int,int,int);
+SQLITE_PRIVATE void sqlite3StartTable(Parse*,Token*,Token*,int,int,Token*,int);
 #if SQLITE_ENABLE_HIDDEN_COLUMNS
 SQLITE_PRIVATE   void sqlite3ColumnPropertiesFromName(Table*, Column*);
 #else
@@ -22742,9 +22955,9 @@ SQLITE_PRIVATE int sqlite3GetInt32(const char *, int*);
 SQLITE_PRIVATE int sqlite3GetUInt32(const char*, u32*);
 SQLITE_PRIVATE int sqlite3Atoi(const char*);
 #ifndef SQLITE_OMIT_UTF16
-SQLITE_PRIVATE int sqlite3Utf16ByteLen(const void *pData, int nByte, int nChar);
+SQLITE_PRIVATE int sqlite3Utf16ByteLen(const void *pData, int nByte, int nUtf8);
 #endif
-SQLITE_PRIVATE int sqlite3Utf8CharLen(const char *pData, int nByte);
+SQLITE_PRIVATE int sqlite3Utf8CharLen(const char *pData);
 SQLITE_PRIVATE u32 sqlite3Utf8Read(const u8**);
 SQLITE_PRIVATE int sqlite3Utf8ReadLimited(const u8*, int, u32*);
 SQLITE_PRIVATE LogEst sqlite3LogEst(u64);
@@ -22904,6 +23117,7 @@ SQLITE_PRIVATE void sqlite3AlterSetNotNull(Parse*, SrcList*, Token*, Token*);
 SQLITE_PRIVATE i64 sqlite3GetToken(const unsigned char *, int *);
 SQLITE_PRIVATE void sqlite3NestedParse(Parse*, const char*, ...);
 SQLITE_PRIVATE void sqlite3ExpirePreparedStatements(sqlite3*, int);
+SQLITE_PRIVATE void sqlite3ExpireRunningStatements(sqlite3*);
 SQLITE_PRIVATE void sqlite3ExpireStmtsUsingSchema(sqlite3*, int, Vdbe*);
 SQLITE_PRIVATE void sqlite3CodeRhsOfIN(Parse*, Expr*, int, int);
 SQLITE_PRIVATE int sqlite3CodeSubselect(Parse*, Expr*);
@@ -23036,6 +23250,7 @@ SQLITE_PRIVATE   int sqlite3Utf8To8(unsigned char*);
 
 #ifdef SQLITE_OMIT_VIRTUALTABLE
 #  define sqlite3VtabClear(D,T)
+#  define sqlite3VtabDisconnectAll(T)
 #  define sqlite3VtabSync(X,Y) SQLITE_OK
 #  define sqlite3VtabRollback(X)
 #  define sqlite3VtabCommit(X)
@@ -23049,6 +23264,7 @@ SQLITE_PRIVATE   int sqlite3Utf8To8(unsigned char*);
 #else
 SQLITE_PRIVATE    void sqlite3VtabClear(sqlite3 *db, Table*);
 SQLITE_PRIVATE    void sqlite3VtabDisconnect(sqlite3 *db, Table *p);
+SQLITE_PRIVATE    void sqlite3VtabDisconnectAll(Table *p);
 SQLITE_PRIVATE    int sqlite3VtabSync(sqlite3 *db, Vdbe*);
 SQLITE_PRIVATE    int sqlite3VtabRollback(sqlite3 *db);
 SQLITE_PRIVATE    int sqlite3VtabCommit(sqlite3 *db);
@@ -23091,6 +23307,7 @@ SQLITE_PRIVATE int sqlite3VtabCallCreate(sqlite3*, int, const char *, char **);
 SQLITE_PRIVATE int sqlite3VtabCallConnect(Parse*, Table*);
 SQLITE_PRIVATE int sqlite3VtabCallDestroy(sqlite3*, int, const char *);
 SQLITE_PRIVATE int sqlite3VtabBegin(sqlite3 *, VTable *);
+SQLITE_PRIVATE int sqlite3VtabInTrans(sqlite3 *, VTable *);
 
 SQLITE_PRIVATE FuncDef *sqlite3VtabOverloadFunction(sqlite3 *,FuncDef*, int nArg, Expr*);
 SQLITE_PRIVATE void sqlite3VtabUsesAllSchemas(Parse*);
@@ -23337,7 +23554,8 @@ SQLITE_PRIVATE void sqlite3VectorErrorMsg(Parse*, Expr*);
 SQLITE_PRIVATE const char **sqlite3CompileOptions(int *pnOpt);
 #endif
 
-#if SQLITE_OS_UNIX && defined(SQLITE_OS_KV_OPTIONAL)
+#if (SQLITE_OS_UNIX || SQLITE_OS_OTHER) && defined(SQLITE_OS_KV_OPTIONAL)
+/* Used by the ext/wasm build */
 SQLITE_PRIVATE int sqlite3KvvfsInit(void);
 #endif
 
@@ -23937,6 +24155,9 @@ static const char * const sqlite3azCompileOpt[] = {
 #endif
 #ifdef SQLITE_MAX_PAGE_SIZE
   "MAX_PAGE_SIZE=" CTIMEOPT_VAL(SQLITE_MAX_PAGE_SIZE),
+#endif
+#ifdef SQLITE_MAX_RECURSION
+  "MAX_RECURSION=" CTIMEOPT_VAL(SQLITE_MAX_RECURSION),
 #endif
 #ifdef SQLITE_MAX_SCHEMA
   "MAX_SCHEMA=" CTIMEOPT_VAL(SQLITE_MAX_SCHEMA),
@@ -24580,6 +24801,7 @@ SQLITE_PRIVATE SQLITE_WSD struct Sqlite3Config sqlite3Config = {
    0x7ffffffe,                /* iOnceResetThreshold */
    SQLITE_DEFAULT_SORTERREF_SIZE,   /* szSorterRef */
    0,                         /* iPrngSeed */
+   0xffffffff,                /* mxHash */
 };
 
 /*
@@ -24985,7 +25207,14 @@ struct VdbeFrame {
 ** Internally, the vdbe manipulates nearly all SQL values as Mem
 ** structures. Each Mem struct may cache multiple representations (string,
 ** integer etc.) of the same value.
-*/
+**
+** uTemp    This field is used for two completely different things depending
+**          on whether the Mem object is used in Vdbe.aMem[] or Vdbe.aVar[].
+**          In aMem[], uTemp is used for temporary storage by the
+**          OP_MakeRecord.  In aVar[], uTemp is a bitmask used to control
+**          expire-on-bind behavior.
+**
+**     vvvvvvvvvvvvv---- Formerly "Mem". "Mem" is still typedef-ed to this */
 struct sqlite3_value {
   union MemValue {
     double r;           /* Real value used when MEM_Real is set in flags */
@@ -25002,7 +25231,7 @@ struct sqlite3_value {
   /* ShallowCopy only needs to copy the information above */
   sqlite3 *db;        /* The associated database connection */
   int szMalloc;       /* Size of the zMalloc allocation */
-  u32 uTemp;          /* Transient storage for serial_type in OP_MakeRecord */
+  u32 uTemp;          /* OP_MakeRecord serial type, or VAR_REPREP_* in aVar[] */
   char *zMalloc;      /* Space to hold MEM_Str or MEM_Blob if szMalloc>0 */
   void (*xDel)(void*);/* Destructor for Mem.z - only valid if MEM_Dyn */
 #ifdef SQLITE_DEBUG
@@ -25017,6 +25246,16 @@ struct sqlite3_value {
 ** follows.
 */
 #define MEMCELLSIZE offsetof(Mem,db)
+
+/*
+** Bits of Mem.uTemp for the parameters in Vdbe.aVar[].  They say whether
+** or not a new binding for the parameter means that the statement should
+** be reprepared, because the value of the binding affects the query plan.
+** If uTemp is zero, the binding never causes a reprepare.
+*/
+#define VAR_REPREP_ANY    0x01  /* Reprepare after any change to the binding */
+#define VAR_REPREP_SMALL  0x02  /* Reprepare on change to/from integer 0 or 1 */
+#define VAR_REPREP_WAS01  0x04  /* Was integer 0 or 1 when last prepared */
 
 /* One or more of the following flags are set to indicate the
 ** representations of the value stored in the Mem struct.
@@ -25097,10 +25336,10 @@ struct sqlite3_value {
   (((X)->flags&(MEM_Agg|MEM_Dyn))!=0)
 
 /*
-** Clear any existing type flags from a Mem and replace them with f
+** Clear any existing type flags from a Mem and replace them with f.
 */
 #define MemSetTypeFlag(p, f) \
-   ((p)->flags = ((p)->flags&~(MEM_TypeMask|MEM_Zero))|f)
+   ((p)->flags = ((p)->flags&~(MEM_TypeMask|MEM_Zero|MEM_FromBind))|f)
 
 /*
 ** True if Mem X is a NULL-nochng type.
@@ -25258,12 +25497,14 @@ struct Vdbe {
   u8 prepFlags;           /* SQLITE_PREPARE_* flags */
   u8 eVdbeState;          /* On of the VDBE_*_STATE values */
   u8 expired;             /* 1: recompile VM immediately  2: when convenient */
+  u8 enc;                 /* Text encoding when this statement started */
   bft explain:2;          /* 0: normal, 1: EXPLAIN, 2: EXPLAIN QUERY PLAN */
   bft changeCntOn:1;      /* True to update the change-counter */
   bft usesStmtJournal:1;  /* True if uses a statement journal */
   bft readOnly:1;         /* True for statements that do not write */
   bft bIsReader:1;        /* True for statements that read */
   bft haveEqpOps:1;       /* Bytecode supports EXPLAIN QUERY PLAN */
+  bft bInExec:1;          /* True while sqlite3VdbeExec() is running */
   yDbMask btreeMask;      /* Bitmask of db->aDb[] entries referenced */
   yDbMask lockMask;       /* Subset of btreeMask that requires a lock */
   u32 aCounter[9];        /* Counters used by sqlite3_stmt_status() */
@@ -25276,9 +25517,6 @@ struct Vdbe {
   VdbeFrame *pFrame;      /* Parent frame */
   VdbeFrame *pDelFrame;   /* List of frame objects to free on VM reset */
   int nFrame;             /* Number of frames in pFrame list */
-  u32 expmask;            /* Binding to these vars might invalidate VM */
-  u32 smimask;            /* Only invalid if changing to/from small integer */
-                          /* Note: smimask is always a subset of expmask */
   SubProgram *pProgram;   /* Linked list of all sub-programs used by VM */
   AuxData *pAuxData;      /* Linked list of auxdata allocations */
 #ifdef SQLITE_ENABLE_STMT_SCANSTATUS
@@ -25428,7 +25666,10 @@ SQLITE_PRIVATE int sqlite3VdbeMemIntegerify(Mem*);
 SQLITE_PRIVATE double sqlite3VdbeRealValue(Mem*);
 SQLITE_PRIVATE int sqlite3MemRealValueRC(Mem*, double*);
 SQLITE_PRIVATE int sqlite3VdbeBooleanValue(Mem*, int ifNull);
-SQLITE_PRIVATE void sqlite3VdbeIntegerAffinity(Mem*,int bFromText);
+SQLITE_PRIVATE void sqlite3VdbeIntegerAffinity(Mem*,int);
+/* Flags for the second argument to sqlite3VdbeIntegerAffinity() */
+#define INTAFF_FROMTEXT    0x01  /* The value was originally text */
+#define INTAFF_KEEPNEGZERO 0x02  /* Leave -0.0 as a REAL (for REAL affinity) */
 SQLITE_PRIVATE int sqlite3VdbeMemRealify(Mem*);
 SQLITE_PRIVATE int sqlite3VdbeMemNumerify(Mem*);
 SQLITE_PRIVATE int sqlite3VdbeMemCast(Mem*,u8,u8);
@@ -25910,6 +26151,22 @@ SQLITE_API int sqlite3_db_status64(
       if( resetFlag ) db->nSpill = 0;
       *pHighwtr = 0;
       *pCurrent = nRet;
+      break;
+    }
+
+    /* Set *pCurrent to the current recursion depth and *pHighwtr to
+    ** the largest recursion depth seen since the last reset.
+    */
+    case SQLITE_DBSTATUS_RECURSION: {
+#if SQLITE_MAX_RECURSION>0
+      *pCurrent = db->nVdbeExec + db->nPrepare;
+      *pHighwtr = db->mxRecursion;
+      if( resetFlag ) db->mxRecursion = db->nVdbeExec + db->nPrepare;
+      assert( db->mxRecursion<=db->aLimit[SQLITE_LIMIT_RECURSION] );
+#else
+      *pCurrent = 0;
+      *pHighwtr = 0;
+#endif
       break;
     }
 
@@ -26455,6 +26712,10 @@ static int validJulianDay(sqlite3_int64 iJD){
 static void computeYMD(DateTime *p){
   int Z, alpha, A, B, C, D, E, X1;
   if( p->validYMD ) return;
+  if( !p->validJD && p->validHMS ){
+    /* Apply any timezone, or an hour of 24, to a time-only value */
+    computeJD(p);
+  }
   if( !p->validJD ){
     p->Y = 2000;
     p->M = 1;
@@ -26923,6 +27184,7 @@ static int parseModifier(
        && sqlite3RealSameAsInt(r,(i64)(n=(int)r))
       ){
         sqlite3_int64 Z;
+        const char *zN = &z[8];   /* Text of N */
         computeYMD_HMS(p);
         p->tz = 0;
         p->validJD = 0;
@@ -26932,7 +27194,8 @@ static int parseModifier(
         if( Z!=n ){
           if( Z>n ) Z -= 7;
           p->iJD += (n - Z)*86400000;
-          if( strchr(z+8,'-')!=0 ) p->iJD -= 7*86400000;
+          while( sqlite3Isspace(zN[0]) ) zN++;
+          if( zN[0]=='-' ) p->iJD -= 7*86400000;
         }
         clearYMD_HMS_TZ(p);
         p->nFloor = 0;
@@ -28110,10 +28373,16 @@ SQLITE_PRIVATE int sqlite3OsUnfetch(sqlite3_file *id, i64 iOff, void *p){
 #else
 /* No-op stubs to use when memory-mapped I/O is disabled */
 SQLITE_PRIVATE int sqlite3OsFetch(sqlite3_file *id, i64 iOff, int iAmt, void **pp){
+  UNUSED_PARAMETER(id);
+  UNUSED_PARAMETER(iOff);
+  UNUSED_PARAMETER(iAmt);
   *pp = 0;
   return SQLITE_OK;
 }
 SQLITE_PRIVATE int sqlite3OsUnfetch(sqlite3_file *id, i64 iOff, void *p){
+  UNUSED_PARAMETER(id);
+  UNUSED_PARAMETER(iOff);
+  UNUSED_PARAMETER(p);
   return SQLITE_OK;
 }
 #endif
@@ -30124,6 +30393,7 @@ static SQLITE_WSD struct Mem5Global {
   ** Memory available for allocation
   */
   int szAtom;      /* Smallest possible allocation in bytes */
+  int szAtomLog;   /* Log base 2 of szAtom */
   int nBlock;      /* Number of szAtom sized blocks in zPool */
   u8 *zPool;       /* Memory available to be allocated */
 
@@ -30231,7 +30501,7 @@ static void memsys5Leave(void){
 static int memsys5Size(void *p){
   int iSize, i;
   assert( p!=0 );
-  i = (int)(((u8 *)p-mem5.zPool)/mem5.szAtom);
+  i = (int)(((u8 *)p-mem5.zPool)>>mem5.szAtomLog);
   assert( i>=0 && i<mem5.nBlock );
   iSize = mem5.szAtom * (1 << (mem5.aCtrl[i]&CTRL_LOGSIZE));
   return iSize;
@@ -30269,7 +30539,17 @@ static void *memsys5MallocUnsafe(int nByte){
 
 
   /* Round nByte up to the next valid power of two */
+#if GCC_VERSION>=4003000
+  if( nByte<=mem5.szAtom ){
+    iLogsize = 0;
+  }else{
+    iLogsize = 32 - __builtin_clz((unsigned)(nByte-1)) - mem5.szAtomLog;
+  }
+  iFullSz = mem5.szAtom<<iLogsize;
+#else
   for(iFullSz=mem5.szAtom,iLogsize=0; iFullSz<nByte; iFullSz*=2,iLogsize++){}
+#endif
+  assert( iFullSz>=nByte && (iLogsize==0 || iFullSz/2<nByte) );
 
   /* Make sure mem5.aiFreelist[iLogsize] contains at least one free
   ** block.  If not, then split a block of the next larger power of
@@ -30324,7 +30604,7 @@ static void memsys5FreeUnsafe(void *pOld){
   /* Set iBlock to the index of the block pointed to by pOld in
   ** the array of mem5.szAtom byte blocks pointed to by mem5.zPool.
   */
-  iBlock = (int)(((u8 *)pOld-mem5.zPool)/mem5.szAtom);
+  iBlock = (int)(((u8 *)pOld-mem5.zPool)>>mem5.szAtomLog);
 
   /* Check that the pointer pOld points to a valid, non-free block. */
   assert( iBlock>=0 && iBlock<mem5.nBlock );
@@ -30509,10 +30789,11 @@ static int memsys5Init(void *NotUsed){
 
   /* boundaries on sqlite3GlobalConfig.mnReq are enforced in sqlite3_config() */
   nMinLog = memsys5Log(sqlite3GlobalConfig.mnReq);
-  mem5.szAtom = (1<<nMinLog);
-  while( (int)sizeof(Mem5Link)>mem5.szAtom ){
-    mem5.szAtom = mem5.szAtom << 1;
+  if( (1<<nMinLog)<(int)sizeof(Mem5Link) ){
+    nMinLog = memsys5Log(sizeof(Mem5Link));
   }
+  mem5.szAtom = (1<<nMinLog);
+  mem5.szAtomLog = nMinLog;
 
   mem5.nBlock = (nByte / (mem5.szAtom+sizeof(u8)));
   mem5.zPool = zByte;
@@ -31688,13 +31969,16 @@ SQLITE_PRIVATE sqlite3_mutex_methods const *sqlite3DefaultMutex(void){
 /*
 ** Include the primary Windows SDK header file.
 */
+#ifndef _WIN32_WINNT
+# define _WIN32_WINNT _WIN32_WINNT_VISTA
+#endif
 #include "windows.h"
+#include <errno.h> /* amalgamator: dontcache */
 
 #ifdef __CYGWIN__
 # include <sys/cygwin.h>
 # include <sys/stat.h> /* amalgamator: dontcache */
 # include <unistd.h> /* amalgamator: dontcache */
-# include <errno.h> /* amalgamator: dontcache */
 #endif
 
 /*
@@ -32737,7 +33021,8 @@ SQLITE_PRIVATE void *sqlite3DbMallocRawNN(sqlite3 *db, u64 n){
   if( n>db->lookaside.sz ){
     if( !db->lookaside.bDisable ){
       db->lookaside.anStat[1]++;
-    }else if( db->mallocFailed ){
+    }
+    if( db->mallocFailed ){
       return 0;
     }
     return dbMallocRawFinish(db, n);
@@ -32924,7 +33209,7 @@ SQLITE_PRIVATE void *sqlite3OomFault(sqlite3 *db){
       sqlite3ErrorMsg(db->pParse, "out of memory");
       db->pParse->rc = SQLITE_NOMEM_BKPT;
       for(pParse=db->pParse->pOuterParse; pParse; pParse = pParse->pOuterParse){
-        pParse->nErr++;
+        sqlite3ParseErrorIncr(pParse);
         pParse->rc = SQLITE_NOMEM;
       }
     }
@@ -32999,6 +33284,14 @@ SQLITE_PRIVATE int sqlite3ApiExit(sqlite3* db, int rc){
 ** SQLite.
 */
 /* #include "sqliteInt.h" */
+
+/*
+** Use strchrnul() if it is available.  Glibc provides it when _GNU_SOURCE
+** is defined, which sqliteInt.h does for GCC and clang.
+*/
+#if !defined(HAVE_STRCHRNUL) && defined(__GLIBC__) && defined(_GNU_SOURCE)
+# define HAVE_STRCHRNUL 1
+#endif
 
 /*
 ** Conversion types fall into various categories as defined by the
@@ -33766,19 +34059,18 @@ SQLITE_API void sqlite3_str_vappendf(
           length = width;
         }
 
+        zOut[length] = 0;
         if( zExtra==0 ){
           /* The result is being rendered directory into pAccum.  This
           ** is the common and fast case */
           assert( pAccum->nChar + length < SMXV(pAccum->nChar) );
           pAccum->nChar += length;
-          zOut[length] = 0;
           continue;
         }else{
           /* We were unable to render directly into pAccum because we
           ** couldn't allocate sufficient memory.  We need to memcpy()
           ** the rendering (or some prefix thereof) into the output
           ** buffer. */
-          bufpt[0] = 0;
           bufpt = zExtra;
           break;
         }
@@ -35598,6 +35890,17 @@ SQLITE_PRIVATE void sqlite3TreeViewExpr(TreeView *pView, const Expr *pExpr, u8 m
               pExpr->pRight==pExpr->pLeft ? " (SELECT-owner)" : "");
       assert( ExprUseXSelect(pExpr->pLeft) );
       sqlite3TreeViewSelect(pView, pExpr->pLeft->x.pSelect, 0);
+      break;
+    }
+    case TK_SUBTYPE: {
+      if( pExpr->pRight ){
+        sqlite3TreeViewLine(pView, "SET-SUBTYPE");
+        sqlite3TreeViewExpr(pView, pExpr->pLeft, 1);
+        sqlite3TreeViewExpr(pView, pExpr->pRight, 0);
+      }else{
+        sqlite3TreeViewLine(pView, "GET-SUBTYPE");
+        sqlite3TreeViewExpr(pView, pExpr->pLeft, 0);
+      }
       break;
     }
     case TK_IF_NULL_ROW: {
@@ -37890,23 +38193,13 @@ SQLITE_PRIVATE int sqlite3VdbeMemHandleBom(Mem *pMem){
 #endif /* SQLITE_OMIT_UTF16 */
 
 /*
-** pZ is a UTF-8 encoded unicode string. If nByte is less than zero,
-** return the number of unicode characters in pZ up to (but not including)
-** the first 0x00 byte. If nByte is not less than zero, return the
-** number of unicode characters in the first nByte of pZ (or up to
-** the first 0x00, whichever comes first).
+** zIn is a zero-terminated UTF-8 string.  Return the number of unicode
+** characters in zIn, not counting the zero terminator.
 */
-SQLITE_PRIVATE int sqlite3Utf8CharLen(const char *zIn, int nByte){
+SQLITE_PRIVATE int sqlite3Utf8CharLen(const char *zIn){
   int r = 0;
   const u8 *z = (const u8*)zIn;
-  const u8 *zTerm;
-  if( nByte>=0 ){
-    zTerm = &z[nByte];
-  }else{
-    zTerm = (const u8*)(-1);
-  }
-  assert( z<=zTerm );
-  while( *z!=0 && z<zTerm ){
+  while( *z!=0 ){
     SQLITE_SKIP_UTF8(z);
     r++;
   }
@@ -37948,13 +38241,19 @@ SQLITE_PRIVATE int sqlite3Utf8To8(unsigned char *zIn){
 ** Memory to hold the UTF-8 string is obtained from sqlite3_malloc and must
 ** be freed by the calling function.
 **
-** NULL is returned if there is an allocation error.
+** NULL is returned if there is an allocation error or if the input is
+** longer than SQLITE_LIMIT_LENGTH.  db->mallocFailed distinguishes
+** the two cases.
 */
 SQLITE_PRIVATE char *sqlite3Utf16to8(sqlite3 *db, const void *z, int nByte, u8 enc){
   Mem m;
   memset(&m, 0, sizeof(m));
   m.db = db;
-  sqlite3VdbeMemSetStr(&m, z, nByte, enc, SQLITE_STATIC);
+  if( sqlite3VdbeMemSetStr(&m, z, nByte, enc, SQLITE_STATIC) ){
+    /* The input is too big or a malloc() failed */
+    sqlite3VdbeMemRelease(&m);
+    return 0;
+  }
   sqlite3VdbeChangeEncoding(&m, SQLITE_UTF8);
   if( db->mallocFailed ){
     sqlite3VdbeMemRelease(&m);
@@ -37967,26 +38266,59 @@ SQLITE_PRIVATE char *sqlite3Utf16to8(sqlite3 *db, const void *z, int nByte, u8 e
 }
 
 /*
-** zIn is a UTF-16 encoded unicode string at least nByte bytes long.
-** Return the number of bytes in the first nChar unicode characters
-** in pZ.  nChar must be non-negative.  Surrogate pairs count as a single
-** character.
+** zIn is a UTF-16 string of nByte bytes in the native byte order,
+** possibly starting with a byte-order mark.  It is the same text that
+** sqlite3Utf16to8() translates into UTF-8.  Return the number of bytes
+** of zIn that translate into the first nUtf8 bytes of that UTF-8.
+**
+** This routine must group UTF-16 code units into characters exactly
+** as sqlite3VdbeMemTranslate() does, including for invalid surrogates.
+** nByte must be even, and nUtf8 must fall on a character boundary.
 */
-SQLITE_PRIVATE int sqlite3Utf16ByteLen(const void *zIn, int nByte, int nChar){
-  int c;
-  unsigned char const *z = zIn;
-  unsigned char const *zEnd = &z[nByte-1];
-  int n = 0;
+SQLITE_PRIVATE int sqlite3Utf16ByteLen(const void *zIn, int nByte, int nUtf8){
+  const u8 *z = (const u8*)zIn;
+  int i = 0;         /* Bytes of zIn consumed so far */
+  int n = 0;         /* Bytes of UTF-8 generated so far */
+  int iHi;           /* Offset of the high-order byte in each code unit */
+  u32 c;             /* One UTF-16 code unit */
 
-  if( SQLITE_UTF16NATIVE==SQLITE_UTF16LE ) z++;
-  while( n<nChar && z<=zEnd ){
-    c = z[0];
-    z += 2;
-    if( c>=0xd8 && c<0xdc && z<=zEnd && z[0]>=0xdc && z[0]<0xe0 ) z += 2;
-    n++;
+  assert( (nByte&1)==0 );
+  iHi = SQLITE_UTF16NATIVE==SQLITE_UTF16BE ? 0 : 1;
+  if( nByte>1 ){
+    /* Skip a byte-order mark, as sqlite3VdbeMemHandleBom() does */
+    if( z[0]==0xFE && z[1]==0xFF ){
+      iHi = 0;
+      i = 2;
+    }else if( z[0]==0xFF && z[1]==0xFE ){
+      iHi = 1;
+      i = 2;
+    }
   }
-  return (int)(z-(unsigned char const *)zIn)
-              - (SQLITE_UTF16NATIVE==SQLITE_UTF16LE);
+  while( n<nUtf8 && ALWAYS(i<nByte) ){
+    c = (z[i+iHi]<<8) + z[i+1-iHi];
+    i += 2;
+    if( c<0x80 ){
+      n += 1;
+    }else if( c<0x800 ){
+      n += 2;
+    }else if( c<0xd800 || c>=0xe000 || i>=nByte ){
+      n += 3;
+    }else{
+#ifdef SQLITE_REPLACE_INVALID_UTF
+      u32 c2 = (z[i+iHi]<<8) + z[i+1-iHi];
+      if( c>=0xdc00 || c2<0xdc00 || c2>=0xe000 ){
+        /* This unit alone becomes U+FFFD */
+        n += 3;
+        continue;
+      }
+#endif
+      /* This unit and the next become a single 4-byte character */
+      i += 2;
+      n += 4;
+    }
+  }
+  assert( n==nUtf8 );
+  return i;
 }
 
 #if defined(SQLITE_TEST)
@@ -38041,12 +38373,21 @@ SQLITE_PRIVATE void sqlite3UtfSelfTest(void){
 /* #include "sqliteInt.h" */
 /* #include <stdarg.h> */
 #ifndef SQLITE_OMIT_FLOATING_POINT
-#include <math.h>
 
 /* Work around a bug in older Microsoft compilers
 ** Forum post 2026-04-10T06:33:11z */
 #if !defined(INFINITY) && defined(_MSC_VER)
 # define INFINITY HUGE_VAL
+#endif
+
+/* Work around missing signbit() in older Microsoft compilers
+** See also tag-20261215-01.  Forum post 2026-12-14T11:19:53Z */
+#if (defined(_MSC_VER) && _MSC_VER<1900) || SQLITE_TEST_BUILTIN_SIGNBIT
+SQLITE_PRIVATE int sqlite3Signbit(double x){
+  sqlite3_uint64 y;
+  memcpy(&y, &x, 8);
+  return y>>63;
+}
 #endif
 
 #endif /* SQLITE_OMIT_FLOATING_POINT */
@@ -38236,12 +38577,22 @@ SQLITE_PRIVATE void sqlite3ErrorWithMsg(sqlite3 *db, int err_code, const char *z
 }
 
 /*
+** Increase the error count.  After return, the error count will always be
+** non-zero.  There is no known input that would cause the error count to
+** overflow and hence decrease in size, but the proof of that is difficult.
+** What is guaranteed is that the error count will be non-zero after return.
+*/
+SQLITE_PRIVATE void sqlite3ParseErrorIncr(Parse *pParse){
+  pParse->nErr = (pParse->nErr+2)|1;
+}
+
+/*
 ** Check for interrupts and invoke progress callback.
 */
 SQLITE_PRIVATE void sqlite3ProgressCheck(Parse *p){
   sqlite3 *db = p->db;
   if( AtomicLoad(&db->u1.isInterrupted) ){
-    p->nErr++;
+    sqlite3ParseErrorIncr(p);
     p->rc = SQLITE_INTERRUPT;
   }
 #ifndef SQLITE_OMIT_PROGRESS_CALLBACK
@@ -38250,7 +38601,7 @@ SQLITE_PRIVATE void sqlite3ProgressCheck(Parse *p){
       p->nProgressSteps = 0;
     }else if( (++p->nProgressSteps)>=db->nProgressOps ){
       if( db->xProgress(db->pProgressArg) ){
-        p->nErr++;
+        sqlite3ParseErrorIncr(p);
         p->rc = SQLITE_INTERRUPT;
       }
       p->nProgressSteps = 0;
@@ -38283,11 +38634,11 @@ SQLITE_PRIVATE void sqlite3ErrorMsg(Parse *pParse, const char *zFormat, ...){
   if( db->suppressErr ){
     sqlite3DbFree(db, zMsg);
     if( db->mallocFailed ){
-      pParse->nErr++;
+      sqlite3ParseErrorIncr(pParse);
       pParse->rc = SQLITE_NOMEM;
     }
   }else{
-    pParse->nErr++;
+    sqlite3ParseErrorIncr(pParse);
     sqlite3DbFree(db, pParse->zErrMsg);
     pParse->zErrMsg = zMsg;
     pParse->rc = SQLITE_ERROR;
@@ -38304,7 +38655,7 @@ SQLITE_PRIVATE int sqlite3ErrorToParser(sqlite3 *db, int errCode){
   Parse *pParse;
   if( db==0 || (pParse = db->pParse)==0 ) return errCode;
   pParse->rc = errCode;
-  pParse->nErr++;
+  sqlite3ParseErrorIncr(pParse);
   return errCode;
 }
 
@@ -38958,7 +39309,7 @@ SQLITE_PRIVATE int sqlite3AtoF(const char *zIn, double *pResult){
     mState |= 2;
   }else if( mState==0 ){
     if( sqlite3StrICmp((const char*)z,"Inf")==0 ){
-      *pResult = neg ? -INFINITY : INFINITY;
+      *pResult = neg ? -(double)INFINITY : (double)INFINITY;
       return 0x13;
     }else{
       *pResult = 0.0;
@@ -38987,10 +39338,10 @@ SQLITE_PRIVATE int sqlite3AtoF(const char *zIn, double *pResult){
       z++;
       mState |= 2;
       while( (v = (unsigned)z[0] - '0')<10 ){
-        exp = exp*10 + v + (exp & (0xffULL<<32));
+        if( exp<5000000000LL ) exp = exp*10 + v;
         z++;
       }
-      d += esign*(exp & ((1ULL<<48)-1));
+      d += esign*exp;
     }else{
       z--;  /* Leave z[0] at 'e' or '+' or '-',
             ** so that the return is 0 or -1 */
@@ -39465,7 +39816,22 @@ SQLITE_PRIVATE void sqlite3FpDecode(FpDecode *p, double r, int iRound, int mxRou
     v = (v<<11) | U64_BIT(63);
     e -= 1086;
   }
-  sqlite3Fp2Convert10(v, e, (iRound<=0||iRound>=16)?18:iRound+3, &v, &exp);
+  /* Request a few more digits than will be kept, for accurate rounding.
+  ** sqlite3Fp2Convert10() truncates when asked for fewer than 18 digits
+  ** but rounds when asked for 18.  Ask for 18 only when more than 16
+  ** digits might be kept, which requires the "!" flag.  Otherwise the
+  ** value would be rounded twice. */
+  n = iRound>mxRound ? mxRound : iRound;
+  if( n<=0 ){
+    n = mxRound>16 ? 18 : 17;
+  }else if( n>16 ){
+    n = 18;
+  }else if( n>=14 ){
+    n = 17;
+  }else{
+    n += 3;
+  }
+  sqlite3Fp2Convert10(v, e, n, &v, &exp);
 
   /* Extract significant digits, start at the right-most slot in p->zBuf
   ** and working back to the right.  "i" keeps track of the next slot in
@@ -40524,6 +40890,13 @@ SQLITE_PRIVATE void *sqlite3HashInsert(Hash *pH, const char *pKey, void *data){
     return old_data;
   }
   if( data==0 ) return 0;
+
+  /* Overflowing a symbol hash table is unreachable in practice, as the
+  ** mxHash value defaults to 0xffffffff.  We only check the boundary to
+  ** help out static analyzers.  Lower the boundary to make it reachable
+  ** using SQLITE_TESTCTRL_MXHASH. */
+  if( pH->count>=sqlite3Config.mxHash ) return data;
+
   new_elem = (HashElem*)sqlite3Malloc( sizeof(HashElem) );
   if( new_elem==0 ) return data;
   new_elem->pKey = pKey;
@@ -40785,7 +41158,8 @@ SQLITE_PRIVATE const char *sqlite3OpcodeName(int i){
 ** malfunction and you will get SQLITE_CORRUPT errors.
 */
 /* #include <sqliteInt.h> */
-#if SQLITE_OS_KV || (SQLITE_OS_UNIX && defined(SQLITE_OS_KV_OPTIONAL))
+#if SQLITE_OS_KV \
+ || ((SQLITE_OS_UNIX || SQLITE_OS_OTHER) && defined(SQLITE_OS_KV_OPTIONAL))
 
 /*****************************************************************************
 ** Debugging logic
@@ -41897,7 +42271,7 @@ SQLITE_API int sqlite3_os_end(void){
 }
 #endif /* SQLITE_OS_KV */
 
-#if SQLITE_OS_UNIX && defined(SQLITE_OS_KV_OPTIONAL)
+#if (SQLITE_OS_UNIX || SQLITE_OS_OTHER) && defined(SQLITE_OS_KV_OPTIONAL)
 SQLITE_PRIVATE int sqlite3KvvfsInit(void){
   return sqlite3_vfs_register(&sqlite3OsKvvfsObject, 0);
 }
@@ -42319,7 +42693,9 @@ static int posixOpen(const char *zFile, int flags, int mode){
 
 /* Forward reference */
 static int openDirectory(const char*, int*);
+#if !defined(SQLITE_OMIT_WAL) || SQLITE_MAX_MMAP_SIZE>0
 static int unixGetpagesize(void);
+#endif
 
 /*
 ** Many system calls are accessed through pointer-to-functions so that
@@ -42900,21 +43276,21 @@ static int lockTrace(int fd, int op, struct flock *p){
 ** Retry ftruncate() calls that fail due to EINTR
 **
 ** All calls to ftruncate() within this file should be made through
-** this wrapper.  On the Android platform, bypassing the logic below
-** could lead to a corrupt database.
+** this wrapper.  On platforms where off_t is only 32 bits, bypassing
+** the logic below could lead to a corrupt database.
 */
 static int robust_ftruncate(int h, sqlite3_int64 sz){
   int rc;
-#ifdef __ANDROID__
-  /* On Android, ftruncate() always uses 32-bit offsets, even if
-  ** _FILE_OFFSET_BITS=64 is defined. This means it is unsafe to attempt to
-  ** truncate a file to any size larger than 2GiB. Silently ignore any
-  ** such attempts.  */
-  if( sz>(sqlite3_int64)0x7FFFFFFF ){
+  /* If off_t is only 32 bits, as on 32-bit Android builds that use an
+  ** older NDK, then ftruncate() cannot handle sizes of 2GiB or more.
+  ** Silently ignore such attempts rather than truncate to the wrong size.
+  ** The sizeof() test is a constant, so this costs nothing on other
+  ** platforms. */
+  if( sizeof(off_t)<8 && sz>(sqlite3_int64)0x7FFFFFFF ){
     rc = SQLITE_OK;
-  }else
-#endif
-  do{ rc = osFtruncate(h,sz); }while( rc<0 && errno==EINTR );
+  }else{
+    do{ rc = osFtruncate(h,sz); }while( rc<0 && errno==EINTR );
+  }
   return rc;
 }
 
@@ -44261,14 +44637,22 @@ static int unixClose(sqlite3_file *id){
   */
   assert( pFile->pInode->nLock>0 || pFile->pInode->bProcessLock==0 );
   sqlite3_mutex_enter(pInode->pLockMutex);
-  if( pInode->nLock && pFile->h>=0 ){
-    /* If there are outstanding locks, do not actually close the file just
-    ** yet because that would clear those locks.  Instead, add the file
-    ** descriptor to pInode->pUnused list.  It will be automatically closed
-    ** when the last lock is cleared.  Skip this if the file descriptor
-    ** was already closed by SQLITE_FCNTL_NULL_IO.
-    */
-    setPendingFd(pFile);
+  if( pFile->h>=0 ){       /* h<0 if already closed by SQLITE_FCNTL_NULL_IO */
+    if( pInode->nLock ){
+      /* If there are outstanding locks, do not actually close the file just
+      ** yet because that would clear those locks.  Instead, add the file
+      ** descriptor to pInode->pUnused list.  It will be automatically closed
+      ** when the last lock is cleared.
+      */
+      setPendingFd(pFile);
+    }else{
+      /* Close the file while still holding pLockMutex.  Otherwise another
+      ** connection in this process might take a lock on the same file
+      ** before the close(), and the close() would silently release it.
+      */
+      robust_close(pFile, pFile->h, __LINE__);
+      pFile->h = -1;
+    }
   }
   sqlite3_mutex_leave(pInode->pLockMutex);
   releaseInodeInfo(pFile);
@@ -45300,13 +45684,22 @@ static int afpClose(sqlite3_file *id) {
   if( pFile->pInode ){
     unixInodeInfo *pInode = pFile->pInode;
     sqlite3_mutex_enter(pInode->pLockMutex);
-    if( pInode->nLock ){
-      /* If there are outstanding locks, do not actually close the file just
-      ** yet because that would clear those locks.  Instead, add the file
-      ** descriptor to pInode->aPending.  It will be automatically closed when
-      ** the last lock is cleared.
-      */
-      setPendingFd(pFile);
+    if( pFile->h>=0 ){     /* h<0 if already closed by SQLITE_FCNTL_NULL_IO */
+      if( pInode->nLock ){
+        /* If there are outstanding locks, do not actually close the file
+        ** just yet because that would clear those locks.  Instead, add the
+        ** file descriptor to pInode->pUnused.  It will be automatically
+        ** closed when the last lock is cleared.
+        */
+        setPendingFd(pFile);
+      }else{
+        /* Close the file while still holding pLockMutex.  Otherwise another
+        ** connection in this process might take a lock on the same file
+        ** before the close(), and the close() would silently release it.
+        */
+        robust_close(pFile, pFile->h, __LINE__);
+        pFile->h = -1;
+      }
     }
     sqlite3_mutex_leave(pInode->pLockMutex);
   }
@@ -47638,6 +48031,10 @@ static int unixFetch(sqlite3_file *fd, i64 iOff, int nAmt, void **pp){
       pFd->nFetchOut++;
     }
   }
+#else
+  UNUSED_PARAMETER(fd);
+  UNUSED_PARAMETER(iOff);
+  UNUSED_PARAMETER(nAmt);
 #endif
   return SQLITE_OK;
 }
@@ -51166,42 +51563,42 @@ static struct win_syscall {
 #else
   { "getenv",                   (SYSCALL)0,                      0 },
 #endif
-#define osGetenv ((const char *(*)(const char *))aSyscall[53].pCurrent)
+#define cygGetenv ((const char *(*)(const char *))aSyscall[53].pCurrent)
 
 #ifndef _WIN32
   { "getcwd",                   (SYSCALL)getcwd,                 0 },
 #else
   { "getcwd",                   (SYSCALL)0,                      0 },
 #endif
-#define osGetcwd ((char*(*)(char*,size_t))aSyscall[54].pCurrent)
+#define cygGetcwd ((char*(*)(char*,size_t))aSyscall[54].pCurrent)
 
 #ifndef _WIN32
   { "readlink",                 (SYSCALL)readlink,               0 },
 #else
   { "readlink",                 (SYSCALL)0,                      0 },
 #endif
-#define osReadlink ((ssize_t(*)(const char*,char*,size_t))aSyscall[55].pCurrent)
+#define cygReadlink ((ptrdiff_t(*)(const char*,char*,size_t))aSyscall[55].pCurrent)
 
 #ifndef _WIN32
   { "lstat",                    (SYSCALL)lstat,                  0 },
 #else
   { "lstat",                    (SYSCALL)0,                      0 },
 #endif
-#define osLstat ((int(*)(const char*,struct stat*))aSyscall[56].pCurrent)
+#define cygLstat ((int(*)(const char*,struct stat*))aSyscall[56].pCurrent)
 
 #ifndef _WIN32
   { "__errno",                  (SYSCALL)__errno,                0 },
 #else
   { "__errno",                  (SYSCALL)0,                      0 },
 #endif
-#define osErrno (*((int*(*)(void))aSyscall[57].pCurrent)())
+#define cygErrno (*((int*(*)(void))aSyscall[57].pCurrent)())
 
 #ifndef _WIN32
   { "cygwin_conv_path",         (SYSCALL)cygwin_conv_path,       0 },
 #else
   { "cygwin_conv_path",         (SYSCALL)0,                      0 },
 #endif
-#define osCygwin_conv_path ((size_t(*)(unsigned int, \
+#define cygConvPath ((size_t(*)(unsigned int, \
     const void *, void *, size_t))aSyscall[58].pCurrent)
 
   { "GetDriveTypeW",            (SYSCALL)GetDriveTypeW,          0 },
@@ -53375,12 +53772,12 @@ static LPWSTR winConvertFromUtf8Filename(const char *zFilename){
 #ifdef __CYGWIN__
   int nChar;
 
-  if( osCygwin_conv_path && !(winIsDriveLetterAndColon(zFilename)
+  if( cygConvPath && !(winIsDriveLetterAndColon(zFilename)
       && winIsDirSep(zFilename[2])) ){
     i64 nByte;
     int convertflag = CCP_POSIX_TO_WIN_W;
     if( !strchr(zFilename, '/') ) convertflag |= CCP_RELATIVE;
-    nByte = (i64)osCygwin_conv_path(convertflag,
+    nByte = (i64)cygConvPath(convertflag,
         zFilename, 0, 0);
     if( nByte>0 ){
       zConverted = sqlite3MallocZero(12+(u64)nByte);
@@ -53389,7 +53786,7 @@ static LPWSTR winConvertFromUtf8Filename(const char *zFilename){
       }
       /* Filenames should be prefixed, except when converted
        * full path already starts with "\\?\". */
-      if( osCygwin_conv_path(convertflag, zFilename,
+      if( cygConvPath(convertflag, zFilename,
                            zConverted+4, nByte)==0 ){
         if( (convertflag&CCP_RELATIVE) ){
           memmove(zConverted, zConverted+4, nByte);
@@ -54445,6 +54842,11 @@ static int winFetch(sqlite3_file *fd, i64 iOff, int nAmt, void **pp){
       pFd->nFetchOut++;
     }
   }
+#else
+  UNUSED_PARAMETER(fd);
+  UNUSED_PARAMETER(iOff);
+  UNUSED_PARAMETER(nAmt);
+  UNUSED_PARAMETER(pp);
 #endif
 
   OSTRACE(("FETCH pid=%lu, pFile=%p, pp=%p, *pp=%p, rc=SQLITE_OK\n",
@@ -54488,6 +54890,10 @@ static int winUnfetch(sqlite3_file *fd, i64 iOff, void *p){
   }
 
   assert( pFd->nFetchOut>=0 );
+#else
+  UNUSED_PARAMETER(fd);
+  UNUSED_PARAMETER(iOff);
+  UNUSED_PARAMETER(p);
 #endif
 
   OSTRACE(("UNFETCH pid=%lu, pFile=%p, rc=SQLITE_OK\n",
@@ -54584,7 +54990,7 @@ static int winMakeEndInDirSep(int nBuf, char *zBuf){
       if( winIsDirSep(zBuf[nLen-1]) ){
         return 1;
       }else if( nLen+1<nBuf ){
-        if( !osGetenv ){
+        if( !cygGetenv ){
           zBuf[nLen] = winGetDirSep();
         }else if( winIsDriveLetterAndColon(zBuf) && winIsDirSep(zBuf[2]) ){
           zBuf[nLen] = '\\';
@@ -54669,7 +55075,7 @@ static int winGetTempname(sqlite3_vfs *pVfs, char **pzBuf){
   }
 
 #if defined(__CYGWIN__)
-  else if( osGetenv!=NULL ){
+  else if( cygGetenv!=NULL ){
     static const char *azDirs[] = {
        0, /* getenv("SQLITE_TMPDIR") */
        0, /* getenv("TMPDIR") */
@@ -54685,11 +55091,11 @@ static int winGetTempname(sqlite3_vfs *pVfs, char **pzBuf){
     unsigned int i;
     const char *zDir = 0;
 
-    if( !azDirs[0] ) azDirs[0] = osGetenv("SQLITE_TMPDIR");
-    if( !azDirs[1] ) azDirs[1] = osGetenv("TMPDIR");
-    if( !azDirs[2] ) azDirs[2] = osGetenv("TMP");
-    if( !azDirs[3] ) azDirs[3] = osGetenv("TEMP");
-    if( !azDirs[4] ) azDirs[4] = osGetenv("USERPROFILE");
+    if( !azDirs[0] ) azDirs[0] = cygGetenv("SQLITE_TMPDIR");
+    if( !azDirs[1] ) azDirs[1] = cygGetenv("TMPDIR");
+    if( !azDirs[2] ) azDirs[2] = cygGetenv("TMP");
+    if( !azDirs[3] ) azDirs[3] = cygGetenv("TEMP");
+    if( !azDirs[4] ) azDirs[4] = cygGetenv("USERPROFILE");
     for(i=0; i<sizeof(azDirs)/sizeof(azDirs[0]); zDir=azDirs[i++]){
       LPWSTR zConverted;
       if( zDir==0 ) continue;
@@ -54698,20 +55104,18 @@ static int winGetTempname(sqlite3_vfs *pVfs, char **pzBuf){
       ** it must be converted to a native Win32 path via the Cygwin API
       ** prior to using it.
       */
-      {
-        zConverted = winConvertFromUtf8Filename(zDir);
-        if( !zConverted ){
-          sqlite3_free(zBuf);
-          OSTRACE(("TEMP-FILENAME rc=SQLITE_IOERR_NOMEM\n"));
-          return SQLITE_IOERR_NOMEM_BKPT;
-        }
-        if( winIsDir(zConverted) ){
-          sqlite3_snprintf(nMax, zBuf, "%s", zDir);
-          sqlite3_free(zConverted);
-          break;
-        }
-        sqlite3_free(zConverted);
+      zConverted = winConvertFromUtf8Filename(zDir);
+      if( !zConverted ){
+        sqlite3_free(zBuf);
+        OSTRACE(("TEMP-FILENAME rc=SQLITE_IOERR_NOMEM\n"));
+        return SQLITE_IOERR_NOMEM_BKPT;
       }
+      if( winIsDir(zConverted) ){
+        sqlite3_snprintf(nMax, zBuf, "%s", zDir);
+        sqlite3_free(zConverted);
+        break;
+      }
+      sqlite3_free(zConverted);
     }
   }
 #endif
@@ -55295,7 +55699,7 @@ static void winSimplifyName(char *z){
       if( !z[i+1] || (winIsDirSep(z[i+1]) && (i!=0)) ){
         continue;
       }
-      z[j++] = osGetenv?'/':'\\';
+      z[j++] = cygGetenv?'/':'\\';
     }else{
       z[j++] = z[i];
     }
@@ -55313,8 +55717,8 @@ static int mkFullPathname(
   int nPath = sqlite3Strlen30(zPath);
   int iOff = 0;
   if( zPath[0]!='/' ){
-    if( osGetcwd(zOut, nOut-2)==0 ){
-      return winLogError(SQLITE_CANTOPEN_BKPT, (DWORD)osErrno, "getcwd", zPath);
+    if( cygGetcwd(zOut, nOut-2)==0 ){
+      return winLogError(SQLITE_CANTOPEN_BKPT, (DWORD)cygErrno, "getcwd", zPath);
     }
     iOff = sqlite3Strlen30(zOut);
     zOut[iOff++] = '/';
@@ -55356,7 +55760,7 @@ static int winFullPathnameNoMutex(
   SimulateIOError( return SQLITE_ERROR );
 
 #ifdef __CYGWIN__
-  if( osGetcwd ){
+  if( cygGetcwd ){
     zFull[nFull-1] = '\0';
     if( !winIsDriveLetterAndColon(zRelative) || !winIsDirSep(zRelative[2]) ){
       int rc = SQLITE_OK;
@@ -55371,9 +55775,9 @@ static int winFullPathnameNoMutex(
         /* Call lstat() on path zIn. Set bLink to true if the path
         ** is a symbolic link, or false otherwise.  */
         int bLink = 0;
-        if( osLstat && osReadlink ) {
-          if( osLstat(zIn, &buf)!=0 ){
-            int myErrno = osErrno;
+        if( cygLstat && cygReadlink ) {
+          if( cygLstat(zIn, &buf)!=0 ){
+            int myErrno = cygErrno;
             if( myErrno!=ENOENT ){
               rc = winLogError(SQLITE_CANTOPEN_BKPT, (DWORD)myErrno,
                                "lstat", zIn);
@@ -55391,9 +55795,9 @@ static int winFullPathnameNoMutex(
             }
 
             if( rc==SQLITE_OK ){
-              nByte = osReadlink(zIn, zDel, nFull-1);
-              if( nByte ==(DWORD)-1 ){
-                rc = winLogError(SQLITE_CANTOPEN_BKPT, (DWORD)osErrno,
+              nByte = cygReadlink(zIn, zDel, nFull-1);
+              if( nByte==(int)(DWORD)-1 ){
+                rc = winLogError(SQLITE_CANTOPEN_BKPT, (DWORD)cygErrno,
                                  "readlink", zIn);
               }else{
                 if( zDel[0]!='/' ){
@@ -55487,7 +55891,7 @@ static int winFullPathnameNoMutex(
     }else{
       char *p = zOut+6;
       *p = '\\';
-      if( osGetcwd ){
+      if( cygGetcwd ){
         /* On Cygwin, UNC paths use forward slashes */
         while( *p ){
           if( *p=='\\' ) *p = '/';
@@ -56401,9 +56805,14 @@ static int memdbFetch(
   int iAmt,
   void **pp
 ){
+  /* As in unixFetch(), require at least 256 bytes of content following the
+  ** returned page, since SQLite may slightly overread a corrupt page. */
+  const int nEofBuffer = 256;
   MemStore *p = ((MemFile*)pFile)->pStore;
   memdbEnter(p);
-  if( iOfst+iAmt>p->sz || (p->mFlags & SQLITE_DESERIALIZE_RESIZEABLE)!=0 ){
+  if( iOfst+iAmt+nEofBuffer>p->sz
+   || (p->mFlags & SQLITE_DESERIALIZE_RESIZEABLE)!=0
+  ){
     *pp = 0;
   }else{
     p->nMmap++;
@@ -58788,7 +59197,7 @@ static void pcache1FreePage(PgHdr1 *p){
 ** exists, this function falls back to sqlite3Malloc().
 */
 SQLITE_PRIVATE void *sqlite3PageMalloc(int sz){
-  assert( sz<=65536+8 ); /* These allocations are never very large */
+  assert( sz<=65536+256 ); /* These allocations are never very large */
   return pcache1Alloc(sz);
 }
 
@@ -59288,11 +59697,12 @@ static SQLITE_NOINLINE sqlite3_pcache_page *pcache1FetchStage2(
 **      as purgeable, and if one of the following is true:
 **
 **       (a) The number of pages allocated for the cache is already
-**           PCache1.nMax, or
+**           at least PCache1.nMax-1, or
 **
-**       (b) The number of pages allocated for all purgeable caches is
-**           already equal to or greater than the sum of nMax for all
-**           purgeable caches,
+**       (b) SQLITE_ENABLE_MEMORY_MANAGEMENT is defined and the number
+**           of pages allocated for all purgeable caches is already at
+**           least one less than the sum of nMax for all purgeable
+**           caches, or
 **
 **       (c) The system is under memory pressure and wants to avoid
 **           unnecessary pages cache entry allocations
@@ -59451,7 +59861,14 @@ static void pcache1Rekey(
   pPage->iKey = iNew;
   pPage->pNext = pCache->apHash[hNew];
   pCache->apHash[hNew] = pPage;
-  if( iNew>pCache->iMaxKey ){
+
+  /* If the new key is larger than any the cache has seen since the last
+  ** call to xTruncate, raise iMaxKey accordingly. Except, if the new key
+  ** is the pending-byte page, then the caller is only using iNew as
+  ** a temporary slot while swapping pages, and will call xRekey() to move
+  ** pPage again shortly. In this case do not adjust iMaxKey. Doing so might
+  ** slow down pcache1Truncate() unnecessarily.  */
+  if( iNew>pCache->iMaxKey && iNew!=(((u32)PENDING_BYTE/pCache->szPage) + 1) ){
     pCache->iMaxKey = iNew;
   }
 
@@ -61896,6 +62313,10 @@ static int writeJournalHdr(Pager *pPager){
 ** is set to the value read from the journal header. SQLITE_OK is returned
 ** in this case.
 **
+** If the header is the first in the journal file, *pPageSize is set to the
+** page-size used by the journal. Otherwise, *pPageSize is not modified. This
+** function does not change the page-size of the pager itself.
+**
 ** If the journal header file appears to be corrupted, SQLITE_DONE is
 ** returned and *pNRec and *PDbSize are undefined.  If JOURNAL_HDR_SZ bytes
 ** cannot be read from the journal file an error code is returned.
@@ -61905,7 +62326,8 @@ static int readJournalHdr(
   int isHot,
   i64 journalSize,             /* Size of the open journal file in bytes */
   u32 *pNRec,                  /* OUT: Value read from the nRec field */
-  u32 *pDbSize                 /* OUT: Value of original database size field */
+  u32 *pDbSize,                /* OUT: Value of original database size field */
+  u32 *pPageSize               /* OUT: Page-size (set for first header only) */
 ){
   int rc;                      /* Return code */
   unsigned char aMagic[8];     /* A buffer to hold the magic header */
@@ -61948,6 +62370,9 @@ static int readJournalHdr(
   ){
     return rc;
   }
+  if( *pDbSize>SQLITE_MAX_PGNO ){
+    return SQLITE_DONE;
+  }
 
   if( pPager->journalOff==0 ){
     u32 iPageSize;               /* Page-size field of journal header */
@@ -61984,13 +62409,7 @@ static int readJournalHdr(
       */
       return SQLITE_DONE;
     }
-
-    /* Update the page-size to match the value read from the journal.
-    ** Use a testcase() macro to make sure that malloc failure within
-    ** PagerSetPagesize() is tested.
-    */
-    rc = sqlite3PagerSetPagesize(pPager, &iPageSize, -1);
-    testcase( rc!=SQLITE_OK );
+    *pPageSize = iPageSize;
 
     /* Update the assumed sector-size to match the value used by
     ** the process that created this journal. If this journal was
@@ -63169,7 +63588,9 @@ static int pager_playback(Pager *pPager, int isHot){
   char *zSuper = 0;        /* Name of super-journal file if any */
   int needPagerReset;      /* True to reset page prior to first page rollback */
   int nPlayback = 0;       /* Total number of pages restored from journal */
-  u32 savedPageSize = pPager->pageSize;
+  u32 savedPageSize = pPager->pageSize;        /* Page-size to restore */
+  char *pSavedTmpSpace = pPager->pTmpSpace;    /* pTmpSpace to restore */
+  u32 szJrnlPage = savedPageSize;              /* Page-size of journal */
 
   /* Figure out how many records are in the journal.  Abort early if
   ** the journal is empty.
@@ -63209,7 +63630,7 @@ static int pager_playback(Pager *pPager, int isHot){
     ** it is corrupted, then a process must have failed while writing it.
     ** This indicates nothing more needs to be rolled back.
     */
-    rc = readJournalHdr(pPager, isHot, szJ, &nRec, &mxPg);
+    rc = readJournalHdr(pPager, isHot, szJ, &nRec, &mxPg, &szJrnlPage);
     if( rc!=SQLITE_OK ){
       if( rc==SQLITE_DONE ){
         rc = SQLITE_OK;
@@ -63217,14 +63638,38 @@ static int pager_playback(Pager *pPager, int isHot){
       goto end_playback;
     }
 
+    /* If this is a hot journal with a page-size different from that of the
+    ** pager, switch to the page-size of the journal. This is undone before
+    ** this function returns. So that the old page-size can be restored
+    ** without allocating memory (and so cannot fail), do not use
+    ** sqlite3PagerSetPagesize().  */
+    assert( isHot==0 || sqlite3PcacheRefCount(pPager->pPCache)==0 );
+    if( isHot && szJrnlPage!=(u32)pPager->pageSize ){
+      char *pNew = (char*)sqlite3PageMalloc(szJrnlPage+8);
+      if( pNew==0 ){
+        rc = SQLITE_NOMEM_BKPT;
+        goto end_playback;
+      }
+      assert( pPager->pTmpSpace==pSavedTmpSpace );
+      memset(pNew+szJrnlPage, 0, 8);
+      pager_reset(pPager);
+      pPager->pTmpSpace = pNew;
+      pPager->pageSize = szJrnlPage;
+      pPager->lckPgno = (Pgno)(PENDING_BYTE/szJrnlPage) + 1;
+    }
+
     /* If nRec is 0xffffffff, then this journal was created by a process
     ** working in no-sync mode. This means that the rest of the journal
     ** file consists of pages, there are no more journal headers. Compute
     ** the value of nRec based on this assumption.
+    **
+    ** Such a header is normally the first in the journal, but a corrupt
+    ** hot journal might hold one later, so count only the pages that
+    ** follow this header.
     */
     if( nRec==0xffffffff ){
-      assert( pPager->journalOff==JOURNAL_HDR_SZ(pPager) );
-      nRec = (int)((szJ - JOURNAL_HDR_SZ(pPager))/JOURNAL_PG_SZ(pPager));
+      testcase( pPager->journalOff!=JOURNAL_HDR_SZ(pPager) );
+      nRec = (int)((szJ - pPager->journalOff)/JOURNAL_PG_SZ(pPager));
     }
 
     /* If nRec is 0 and this rollback is of a transaction created by this
@@ -63298,9 +63743,19 @@ static int pager_playback(Pager *pPager, int isHot){
   assert( 0 );
 
 end_playback:
-  if( rc==SQLITE_OK ){
-    rc = sqlite3PagerSetPagesize(pPager, &savedPageSize, -1);
+  /* If the page-size was changed by this function, restore it now. This
+  ** must be done even if an error has occurred, as otherwise the pager and
+  ** b-tree layers would disagree about the page-size if this connection
+  ** were used again. */
+  if( pPager->pTmpSpace!=pSavedTmpSpace ){
+    assert( isHot && pPager->eState==PAGER_OPEN );
+    sqlite3PageFree(pPager->pTmpSpace);
+    pPager->pTmpSpace = pSavedTmpSpace;
+    pPager->pageSize = savedPageSize;
+    pPager->lckPgno = (Pgno)(PENDING_BYTE/savedPageSize) + 1;
+    pPager->dbSize = 0;
   }
+  assert( (u32)pPager->pageSize==savedPageSize );
   /* Following a rollback, the database file should be back in its original
   ** state prior to the start of the transaction, so invoke the
   ** SQLITE_FCNTL_DB_UNCHANGED file-control method to disable the
@@ -63812,7 +64267,7 @@ static int pagerPlaybackSavepoint(Pager *pPager, PagerSavepoint *pSavepoint){
     u32 ii;            /* Loop counter */
     u32 nJRec = 0;     /* Number of Journal Records */
     u32 dummy;
-    rc = readJournalHdr(pPager, 0, szJ, &nJRec, &dummy);
+    rc = readJournalHdr(pPager, 0, szJ, &nJRec, &dummy, &dummy);
     assert( rc!=SQLITE_DONE );
 
     /*
@@ -63889,6 +64344,8 @@ static void pagerFixMaplimit(Pager *pPager){
     }
     sqlite3OsFileControlHint(pPager->fd, SQLITE_FCNTL_MMAP_SIZE, &sz);
   }
+#else
+  UNUSED_PARAMETER(pPager);
 #endif
 }
 
@@ -66008,8 +66465,13 @@ static int getPageMMap(
   /* It is acceptable to use a read-only (mmap) page for any page except
   ** page 1 if there is no write-transaction open or the ACQUIRE_READONLY
   ** flag was specified by the caller. And so long as the db is not a
-  ** temporary or in-memory database.  */
-  const int bMmapOk = (pgno>1
+  ** temporary or in-memory database.
+  **
+  ** The last page of the database is never memory mapped either.  Another
+  ** connection might have truncated the file since it was mapped, so the
+  ** bytes past the last page might no longer be readable, and code that
+  ** reads a few bytes past the end of a page would then crash.  */
+  const int bMmapOk = (pgno>1 && pgno<pPager->dbSize
    && (pPager->eState==PAGER_READER || (flags & PAGER_GET_READONLY))
   );
 
@@ -67891,18 +68353,6 @@ SQLITE_PRIVATE int sqlite3PagerCheckpoint(
   int *pnCkpt                     /* OUT: Final number of checkpointed frames */
 ){
   int rc = SQLITE_OK;
-  if( pPager->pWal==0 && pPager->journalMode==PAGER_JOURNALMODE_WAL ){
-    /* This only happens when a database file is zero bytes in size opened and
-    ** then "PRAGMA journal_mode=WAL" is run and then sqlite3_wal_checkpoint()
-    ** is invoked without any intervening transactions.  We need to start
-    ** a transaction to initialize pWal.  The PRAGMA table_list statement is
-    ** used for this since it starts transactions on every database file,
-    ** including all ATTACHed databases.  This seems expensive for a single
-    ** sqlite3_wal_checkpoint() call, but it happens very rarely.
-    ** https://sqlite.org/forum/forumpost/fd0f19d229156939
-    */
-    sqlite3_exec(db, "PRAGMA table_list",0,0,0);
-  }
   if( pPager->pWal ){
     rc = sqlite3WalCheckpoint(pPager->pWal, db, eMode,
         (eMode<=SQLITE_CHECKPOINT_PASSIVE ? 0 : pPager->xBusyHandler),
@@ -67912,6 +68362,15 @@ SQLITE_PRIVATE int sqlite3PagerCheckpoint(
     );
   }
   return rc;
+}
+
+/*
+** Return true if the pager is in WAL mode but has not yet opened the WAL.
+** This happens when "PRAGMA journal_mode=WAL" has run but no transaction
+** has started since.
+*/
+SQLITE_PRIVATE int sqlite3PagerWalNotOpen(Pager *pPager){
+  return pPager->pWal==0 && pPager->journalMode==PAGER_JOURNALMODE_WAL;
 }
 
 SQLITE_PRIVATE int sqlite3PagerWalCallback(Pager *pPager){
@@ -68043,7 +68502,7 @@ SQLITE_PRIVATE int sqlite3PagerOpenWal(
 ** error (SQLITE_BUSY) is returned and the log connection is not closed.
 ** If successful, the EXCLUSIVE lock is not released before returning.
 */
-SQLITE_PRIVATE int sqlite3PagerCloseWal(Pager *pPager, sqlite3 *db){
+SQLITE_PRIVATE int SQLITE_NOINLINE sqlite3PagerCloseWal(Pager *pPager, sqlite3 *db){
   int rc = SQLITE_OK;
 
   assert( pPager->journalMode==PAGER_JOURNALMODE_WAL );
@@ -68075,6 +68534,18 @@ SQLITE_PRIVATE int sqlite3PagerCloseWal(Pager *pPager, sqlite3 *db){
                            pPager->pageSize, (u8*)pPager->pTmpSpace);
       pPager->pWal = 0;
       pagerFixMaplimit(pPager);
+
+      /* Delete a WAL file kept by SQLITE_FCNTL_PERSIST_WAL.  Otherwise the
+      ** next shared lock finds it and goes back into WAL mode. */
+      if( rc==SQLITE_OK ){
+        sqlite3BeginBenignMalloc();
+        sqlite3OsDelete(pPager->pVfs, pPager->zWal, 0);
+        sqlite3EndBenignMalloc();
+      }
+
+      /* The cache might be older than the last WAL commit, which need not
+      ** change the change counter.  Reset it at the next shared lock. */
+      memset(pPager->dbFileVers, 0xff, sizeof(pPager->dbFileVers));
       if( rc && !pPager->exclusiveMode ) pagerUnlockDb(pPager, SHARED_LOCK);
     }
   }
@@ -69252,6 +69723,7 @@ static int walDecodeFrame(
   int nativeCksum;                /* True for native byte-order checksums */
   u32 *aCksum = pWal->hdr.aFrameCksum;
   u32 pgno;                       /* Page number of the frame */
+  u32 nTruncate;                  /* Value of db size field */
   assert( WAL_FRAME_HDRSIZE==24 );
 
   /* A frame is only valid if the salt values in the frame-header
@@ -69261,10 +69733,12 @@ static int walDecodeFrame(
     return 0;
   }
 
-  /* A frame is only valid if the page number is greater than zero.
-  */
+  /* A frame is only valid if the page number is between 1 and
+  ** SQLITE_MAX_PGNO, inclusive. The "truncate" field must be
+  ** between 0 and SQLITE_MAX_PGNO.  */
   pgno = sqlite3Get4byte(&aFrame[0]);
-  if( pgno==0 ){
+  nTruncate = sqlite3Get4byte(&aFrame[4]);
+  if( pgno==0 || pgno>SQLITE_MAX_PGNO || nTruncate>SQLITE_MAX_PGNO ){
     return 0;
   }
 
@@ -69293,7 +69767,7 @@ static int walDecodeFrame(
   ** and the new database size.
   */
   *piPage = pgno;
-  *pnTruncate = sqlite3Get4byte(&aFrame[4]);
+  *pnTruncate = nTruncate;
   return 1;
 }
 
@@ -70239,17 +70713,17 @@ static int walIteratorInit(Wal *pWal, u32 nBackfill, WalIterator **pp){
   iLastPage = walFramePage(iLast);
   iZero = iFirstPage ? (HASHTABLE_NPAGE_ONE+(iFirstPage-1)*HASHTABLE_NPAGE) : 0;
 
-  if( (iLast-iZero)*sizeof(ht_slot)>pWal->hdr.nPage*sizeof(u32) ){
+  if( (i64)(iLast-iZero)*sizeof(ht_slot)>(i64)pWal->hdr.nPage*sizeof(u32) ){
     /* Algorithm WALITER-2 */
     nSegment = 1;
     eAlg = 2;
-    nByte = SZ_WALITERATOR(nSegment) + pWal->hdr.nPage * sizeof(u32);
+    nByte = SZ_WALITERATOR(nSegment) + (i64)pWal->hdr.nPage*sizeof(u32);
     nExtra = 0;
   }else{
     /* Algorithm WALITER-1 */
     nSegment = iLastPage - iFirstPage + 1;
     eAlg = 1;
-    nByte = SZ_WALITERATOR(nSegment) + (iLast-iZero)*sizeof(ht_slot);
+    nByte = SZ_WALITERATOR(nSegment) + (i64)(iLast-iZero)*sizeof(ht_slot);
     nExtra = sizeof(ht_slot) * (iLast>HASHTABLE_NPAGE?HASHTABLE_NPAGE:iLast);
   }
 
@@ -71161,8 +71635,8 @@ static int walBeginShmUnreliable(Wal *pWal, int *pChanged){
   if( rc!=SQLITE_OK ){
     goto begin_unreliable_shm_out;
   }
-  if( szWal<WAL_HDRSIZE ){
-    /* If the wal file is too small to contain a wal-header and the
+  if( szWal<=WAL_HDRSIZE ){
+    /* If the wal file is too small to contain any frames and the
     ** wal-index header has mxFrame==0, then it must be safe to proceed
     ** reading the database file only. However, the page cache cannot
     ** be trusted, as a read/write connection may have connected, written
@@ -72244,6 +72718,7 @@ typedef struct WalWriter {
   sqlite3_int64 iSyncPoint;    /* Fsync at this offset */
   int syncFlags;               /* Flags for the fsync */
   int szPage;                  /* Size of one page */
+  sqlite3_int64 szFile;        /* Size of the WAL file before any frames */
 } WalWriter;
 
 /*
@@ -72290,7 +72765,16 @@ static int walWriteOneFrame(
   u8 aFrame[WAL_FRAME_HDRSIZE];   /* Buffer to assemble frame-header in */
   pData = pPage->pData;
   walEncodeFrame(p->pWal, pPage->pgno, nTruncate, pData, aFrame);
-  if( iOffset<p->iSyncPoint
+  if( iOffset+WAL_FRAME_HDRSIZE+p->szPage>p->szFile ){
+    /* This frame does not fit within the original file, so there is no
+    ** stale page beneath it.  Write it in order, as writing past the end
+    ** of the file can be very slow on some filesystems.  If the process
+    ** dies between the two writes, the frame is cut short and so is not
+    ** counted by recovery. */
+    rc = walWriteToLog(p, aFrame, sizeof(aFrame), iOffset);
+    if( rc ) return rc;
+    rc = walWriteToLog(p, pData, p->szPage, iOffset+sizeof(aFrame));
+  }else if( iOffset<p->iSyncPoint
    && iOffset+WAL_FRAME_HDRSIZE+p->szPage>=p->iSyncPoint
   ){
     /* This padding frame reaches the sync point.  Write it in order, so
@@ -72465,6 +72949,8 @@ static int walFrames(
   w.iSyncPoint = 0;
   w.syncFlags = sync_flags;
   w.szPage = szPage;
+  rc = sqlite3OsFileSize(pWal->pWalFd, &w.szFile);
+  if( rc ) return rc;
   iOffset = walFrameOffset(iFrame+1, szPage);
   szFrame = szPage + WAL_FRAME_HDRSIZE;
 
@@ -75806,7 +76292,7 @@ static int defragmentPage(MemPage *pPage, int nMaxFrag){
           if( iFree2+sz2 > usableSize ) return SQLITE_CORRUPT_PAGE(pPage);
           memmove(&data[iFree+sz+sz2], &data[iFree+sz], iFree2-(iFree+sz));
           sz += sz2;
-        }else if( iFree+sz>usableSize ){
+        }else if( iFree+sz>usableSize ){  /* TH3: corrupt140 */
           return SQLITE_CORRUPT_PAGE(pPage);
         }
 
@@ -75987,10 +76473,10 @@ static SQLITE_INLINE int allocateSpace(MemPage *pPage, int nByte, int *pIdx){
     if( top==0 && pPage->pBt->usableSize==65536 ){
       top = 65536;
     }else{
-      return SQLITE_CORRUPT_PAGE(pPage);
+      return SQLITE_CORRUPT_PAGE(pPage); /* TH3: corrupt064 */
     }
   }else if( top>(int)pPage->pBt->usableSize ){
-    return SQLITE_CORRUPT_PAGE(pPage);
+    return SQLITE_CORRUPT_PAGE(pPage);  /* TH3: corrupt153 */
   }
 
   /* If there is enough space between gap and top for one more cell pointer,
@@ -76007,7 +76493,7 @@ static SQLITE_INLINE int allocateSpace(MemPage *pPage, int nByte, int *pIdx){
       assert( pSpace+nByte<=data+pPage->pBt->usableSize );
       *pIdx = g2 = (int)(pSpace-data);
       if( g2<=gap ){
-        return SQLITE_CORRUPT_PAGE(pPage);
+        return SQLITE_CORRUPT_PAGE(pPage); /* TH3: corrupt109 */
       }else{
         return SQLITE_OK;
       }
@@ -76086,7 +76572,7 @@ static int freeSpace(MemPage *pPage, int iStart, int iSize){
     while( (iFreeBlk = get2byte(&data[iPtr]))<iStart ){
       if( iFreeBlk<=iPtr ){
         if( iFreeBlk==0 ) break; /* TH3: corrupt082.100 */
-        return SQLITE_CORRUPT_PAGE(pPage);
+        return SQLITE_CORRUPT_PAGE(pPage); /* TH3: corrupt109, 140, 157 */
       }
       iPtr = iFreeBlk;
     }
@@ -76257,6 +76743,12 @@ static int btreeComputeFreeSpace(MemPage *pPage){
   top = get2byteNotZero(&data[hdr+5]);
   iCellFirst = hdr + 8 + pPage->childPtrSize + 2*pPage->nCell;
   iCellLast = usableSize - 4;
+  if( top<iCellFirst && !sqlite3FaultSim(422) /* 1st of 2 */ ){
+    /* Cell content area overlaps the header or cell pointer array.
+    ** Bypass the current corruption test if fault-sim 422 is enabled, to
+    ** aid in testing of corruption detection downstream. */
+    return SQLITE_CORRUPT_PAGE(pPage);
+  }
 
   /* Compute the total free space on the page
   ** EVIDENCE-OF: R-23588-34450 The two-byte integer at offset 1 gives the
@@ -76279,7 +76771,7 @@ static int btreeComputeFreeSpace(MemPage *pPage){
       }
       next = get2byte(&data[pc]);
       size = get2byte(&data[pc+2]);
-      if( size<4 && sqlite3FaultSim(422)==SQLITE_OK ){
+      if( size<4 && !sqlite3FaultSim(422) /* 2nd of 2 */ ){
         /* Minimum freeblock size is 4.  Enable fault-sim 422 to disable this
         ** check to reach interesting error states.  However, disabling this
         ** check can cause assertion faults due to min-heap overflow.  All
@@ -76308,6 +76800,7 @@ static int btreeComputeFreeSpace(MemPage *pPage){
   ** area, according to the page header, lies within the page.
   */
   if( nFree>usableSize || nFree<iCellFirst ){
+    /* TH3: btree71, corrupt003, 004, 011, 015, 016, 019, ... */
     return SQLITE_CORRUPT_PAGE(pPage);
   }
   pPage->nFree = (u16)(nFree - iCellFirst);
@@ -77549,6 +78042,10 @@ static int lockBtree(BtShared *pBt){
                                    pageSize-usableSize);
       return rc;
     }
+    if( nPageFile>SQLITE_MAX_PGNO ){
+      rc = SQLITE_CORRUPT_BKPT;
+      goto page1_init_failed;
+    }
     if( nPage>nPageFile ){
       if( sqlite3WritableSchema(pBt->db)==0 ){
         rc = SQLITE_CORRUPT_BKPT;
@@ -78348,15 +78845,13 @@ SQLITE_PRIVATE int sqlite3BtreeIncrVacuum(Btree *p){
 */
 static int autoVacuumCommit(Btree *p){
   int rc = SQLITE_OK;
-  Pager *pPager;
   BtShared *pBt;
   sqlite3 *db;
   VVA_ONLY( int nRef );
 
   assert( p!=0 );
   pBt = p->pBt;
-  pPager = pBt->pPager;
-  VVA_ONLY( nRef = sqlite3PagerRefcount(pPager); )
+  VVA_ONLY( nRef = sqlite3PagerRefcount(pBt->pPager); )
 
   assert( sqlite3_mutex_held(pBt->mutex) );
   invalidateAllOverflowCache(pBt);
@@ -78418,12 +78913,9 @@ static int autoVacuumCommit(Btree *p){
       pBt->bDoTruncate = 1;
       pBt->nPage = nFin;
     }
-    if( rc!=SQLITE_OK ){
-      sqlite3PagerRollback(pPager);
-    }
   }
 
-  assert( nRef>=sqlite3PagerRefcount(pPager) );
+  assert( nRef>=sqlite3PagerRefcount(pBt->pPager) );
   return rc;
 }
 
@@ -78648,10 +79140,24 @@ SQLITE_PRIVATE int sqlite3BtreeTripAllCursors(Btree *pBtree, int errCode, int wr
 ** state of the database.  Assume pBt->pPage1 is valid.
 */
 static void btreeSetNPage(BtShared *pBt, MemPage *pPage1){
-  int nPage = get4byte(&pPage1->aData[28]);
+  u32 nPage = get4byte(&pPage1->aData[28]);
+  u32 nPageFile = 0;
+
+  /* Use the page count from the header only if it would also be used by
+  ** lockBtree().  Otherwise use the size of the database file.  If the
+  ** file is empty, page 1 was built by newDatabase() and the header is
+  ** correct even though it is larger than the file. */
+  sqlite3PagerPagecount(pBt->pPager, (int*)&nPageFile);
   testcase( nPage==0 );
-  if( nPage==0 ) sqlite3PagerPagecount(pBt->pPager, &nPage);
-  testcase( pBt->nPage!=(u32)nPage );
+  testcase( nPageFile==0 );
+  testcase( nPage>nPageFile );
+  if( nPage==0
+   || memcmp(&pPage1->aData[24], &pPage1->aData[92], 4)!=0
+   || (nPage>nPageFile && nPageFile>0)
+  ){
+    nPage = nPageFile;
+  }
+  testcase( pBt->nPage!=nPage );
   pBt->nPage = nPage;
 }
 
@@ -80267,7 +80773,8 @@ bypass_moveto_root:
   assert( pCur->curIntKey==0 );
   assert( pIdxKey!=0 );
   for(;;){
-    int lwr, upr, idx, c;
+    uptr lwr, upr, idx;  /* Binary search over cells lwr through upr-1 */
+    int c;
     Pgno chldPg;
     MemPage *pPage = pCur->pPage;
     u8 *pCell;                          /* Pointer to current cell in pPage */
@@ -80281,8 +80788,8 @@ bypass_moveto_root:
     assert( pPage->nCell>0 );
     assert( pPage->intKey==0 );
     lwr = 0;
-    upr = pPage->nCell-1;
-    idx = upr>>1; /* idx = (lwr+upr)/2; */
+    upr = pPage->nCell;
+    idx = (upr-1)>>1;  /* idx = (lwr+upr-1)/2 */
     for(;;){
       int nCell;  /* Size of the pCell cell in bytes */
       pCell = findCellPastPtr(pPage, idx);
@@ -80358,7 +80865,7 @@ bypass_moveto_root:
       if( c<0 ){
         lwr = idx+1;
       }else if( c>0 ){
-        upr = idx-1;
+        upr = idx;
       }else{
         assert( c==0 );
         *pRes = 0;
@@ -80367,11 +80874,10 @@ bypass_moveto_root:
         if( pIdxKey->errCode ) rc = SQLITE_CORRUPT_BKPT;
         goto moveto_index_finish;
       }
-      if( lwr>upr ) break;
-      assert( lwr+upr>=0 );
-      idx = (lwr+upr)>>1;  /* idx = (lwr+upr)/2 */
+      if( lwr>=upr ) break;
+      idx = (lwr+upr-1)>>1;  /* idx = (lwr+upr-1)/2 */
     }
-    assert( lwr==upr+1 || (pPage->intKey && !pPage->leaf) );
+    assert( lwr==upr || (pPage->intKey && !pPage->leaf) );
     assert( pPage->isInit );
     if( pPage->leaf ){
       assert( pCur->ix<pCur->pPage->nCell || CORRUPT_DB );
@@ -80443,7 +80949,7 @@ SQLITE_PRIVATE int sqlite3BtreeEof(BtCursor *pCur){
 ** available.
 */
 SQLITE_PRIVATE i64 sqlite3BtreeRowCountEst(BtCursor *pCur){
-  i64 n;
+  double n;
   u8 i;
 
   assert( cursorOwnsBtShared(pCur) );
@@ -80455,11 +80961,11 @@ SQLITE_PRIVATE i64 sqlite3BtreeRowCountEst(BtCursor *pCur){
   if( pCur->eState!=CURSOR_VALID ) return 0;
   if( NEVER(pCur->pPage->leaf==0) ) return -1;
 
-  n = pCur->pPage->nCell;
+  n = (double)pCur->pPage->nCell;
   for(i=0; i<pCur->iPage; i++){
     n *= pCur->apPage[i]->nCell+1;
   }
-  return n;
+  return sqlite3RealToI64(n);
 }
 
 /*
@@ -81284,7 +81790,7 @@ static int fillInCell(
     assert( nSrc<=nPayload );
     testcase( nSrc<nPayload );
     memcpy(pPayload, pSrc, nSrc);
-    memset(pPayload+nSrc, 0, nPayload-nSrc);
+    if( nSrc<nPayload ) memset(pPayload+nSrc, 0, nPayload-nSrc);
     return SQLITE_OK;
   }
 
@@ -81593,7 +82099,7 @@ static int insertCellFast(
   u8 *data;         /* The content of the whole page */
   u8 *pIns;         /* The point in pPage->aCellIdx[] where no cell inserted */
 
-  assert( i>=0 && i<=pPage->nCell+pPage->nOverflow );
+  assert( (i>=0 && i<=pPage->nCell+pPage->nOverflow) || CORRUPT_DB );
   assert( MX_CELL(pPage->pBt)<=10921 );
   assert( pPage->nCell<=MX_CELL(pPage->pBt) || CORRUPT_DB );
   assert( pPage->nOverflow<=ArraySize(pPage->apOvfl) );
@@ -81820,7 +82326,9 @@ static int rebuildPage(
   assert( nCell>0 );
   assert( i<iEnd );
   j = get2byte(&aData[hdr+5]);
-  if( j>(u32)usableSize ){ j = 0; }
+  if( j>(u32)usableSize ){
+    j = 0;  /* TH3: corrupt157 */
+  }
   memcpy(&pTmp[j], &aData[j], usableSize - j);
 
   assert( pCArray->ixNx[NB*2-1]>i );
@@ -81990,6 +82498,7 @@ static int pageFreeArray(
       sz = pCArray->szCell[i];  assert( sz>0 );
       iOfst = (u16)(pCell - aData);
       iAfter = iOfst+sz;
+      if( &aData[iAfter]>pEnd ) return 0;
       for(j=0; j<nFree; j++){
         if( aOfst[j]==iAfter ){
           aOfst[j] = iOfst;
@@ -82008,7 +82517,6 @@ static int pageFreeArray(
         }
         aOfst[nFree] = iOfst;
         aAfter[nFree] = iAfter;
-        if( &aData[iAfter]>pEnd ) return 0;
         nFree++;
       }
       nRet++;
@@ -82070,7 +82578,7 @@ static int editPage(
 
   pData = &aData[get2byteNotZero(&aData[hdr+5])];
   if( pData<pBegin ) goto editpage_fail;
-  if( NEVER(pData>pPg->aDataEnd) ) goto editpage_fail;
+  if( pData>pPg->aDataEnd ) goto editpage_fail;
 
   /* Add cells to the start of the page */
   if( iNew<iOld ){
@@ -82136,7 +82644,9 @@ static int editPage(
   return SQLITE_OK;
  editpage_fail:
   /* Unable to edit this page. Rebuild it from scratch instead. */
-  if( nNew<1 ) return SQLITE_CORRUPT_BKPT;
+  if( nNew<1 ){
+    return SQLITE_CORRUPT_BKPT;  /* TH3: corrupt158 */
+  }
   populateCellCache(pCArray, iNew, nNew);
   return rebuildPage(pCArray, iNew, nNew, pPg);
 }
@@ -82335,10 +82845,15 @@ static void copyNodeContent(MemPage *pFrom, MemPage *pTo, int *pRC){
 
     assert( pFrom->isInit );
     assert( pFrom->nFree>=iToHdr );
-    assert( get2byte(&aFrom[iFromHdr+5]) <= (int)pBt->usableSize );
 
-    /* Copy the b-tree node content from page pFrom to page pTo. */
+    /* Copy the b-tree node content from page pFrom to page pTo.  A
+    ** corrupt header can put the start of the content area past the
+    ** end of the page, even after btreeComputeFreeSpace() checked it. */
     iData = get2byteNotZero(&aFrom[iFromHdr+5]);
+    if( iData>(int)pBt->usableSize ){
+      *pRC = SQLITE_CORRUPT_PAGE(pFrom); /* TH3: btree89.1xx and .2xx */
+      return;
+    }
     memcpy(&aTo[iData], &aFrom[iData], pBt->usableSize-iData);
     memcpy(&aTo[iToHdr], &aFrom[iFromHdr], pFrom->cellOffset + 2*pFrom->nCell);
 
@@ -82362,6 +82877,37 @@ static void copyNodeContent(MemPage *pFrom, MemPage *pTo, int *pRC){
       *pRC = setChildPtrmaps(pTo);
     }
   }
+}
+
+/*
+** Store in apCell[] pointers to the N cells whose 2-byte offsets are in
+** the cell pointer array that starts at piCell, on the page aData[].
+** Return a pointer to the first cell pointer not used.
+**
+** This is a hot spot in balance_nonroot(), so do four cells at a time.
+*/
+static u8 *balanceLoadCells(
+  u8 **apCell,          /* Write cell pointers here */
+  u8 *piCell,           /* First entry of the cell pointer array to read */
+  int N,                /* Number of cells */
+  u8 *aData,            /* The page */
+  u16 maskPage          /* Mask applied to each cell offset */
+){
+  while( N>=4 ){
+    apCell[0] = aData + (maskPage & get2byteAligned(piCell));
+    apCell[1] = aData + (maskPage & get2byteAligned(piCell+2));
+    apCell[2] = aData + (maskPage & get2byteAligned(piCell+4));
+    apCell[3] = aData + (maskPage & get2byteAligned(piCell+6));
+    apCell += 4;
+    piCell += 8;
+    N -= 4;
+  }
+  while( N>0 ){
+    *(apCell++) = aData + (maskPage & get2byteAligned(piCell));
+    piCell += 2;
+    N--;
+  }
+  return piCell;
 }
 
 /*
@@ -82393,12 +82939,13 @@ static void copyNodeContent(MemPage *pFrom, MemPage *pTo, int *pRC){
 ** be rolled back.
 **
 ** The third argument to this function, aOvflSpace, is a pointer to a
-** buffer big enough to hold one page. If while inserting cells into the parent
-** page (pParent) the parent page becomes overfull, this buffer is
-** used to store the parent's overflow cells. Because this function inserts
-** a maximum of four divider cells into the parent page, and the maximum
-** size of a cell stored within an internal node is always less than 1/4
-** of the page-size, the aOvflSpace[] buffer is guaranteed to be large
+** buffer big enough to hold one page plus 256 bytes. If while inserting
+** cells into the parent page (pParent) the parent page becomes overfull,
+** this buffer is used to store the parent's overflow cells. This function
+** inserts a maximum of four divider cells into the parent page, and the
+** maximum size of a cell stored within an internal node is maxLocal+23
+** bytes.  With large pages, four such cells can be up to 244 bytes larger
+** than a page, so the aOvflSpace[] buffer is guaranteed to be large
 ** enough for all overflow cells.
 **
 ** If aOvflSpace is set to a null pointer, this function returns
@@ -82407,7 +82954,7 @@ static void copyNodeContent(MemPage *pFrom, MemPage *pTo, int *pRC){
 static int balance_nonroot(
   MemPage *pParent,               /* Parent page of siblings being balanced */
   int iParentIdx,                 /* Index of "the page" in pParent */
-  u8 *aOvflSpace,                 /* page-size bytes of space for parent ovfl */
+  u8 *aOvflSpace,                 /* page-size+256 bytes for parent ovfl */
   int isRoot,                     /* True if pParent is a root-page */
   int bBulk                       /* True if this call is part of a bulk load */
 ){
@@ -82490,6 +83037,11 @@ static int balance_nonroot(
   }else{
     pRight = findCell(pParent, i+nxDiv-pParent->nOverflow);
   }
+  if( pRight+4 > pParent->aData+pBt->usableSize ){ /* tag-20261217-01 */
+    rc = SQLITE_CORRUPT_PAGE(pParent);
+    memset(apOld, 0, nOld*sizeof(apOld[0]));
+    goto balance_cleanup;
+  }
   pgno = get4byte(pRight);
   while( 1 ){
     if( rc==SQLITE_OK ){
@@ -82516,6 +83068,11 @@ static int balance_nonroot(
       pParent->nOverflow = 0;
     }else{
       apDiv[i] = findCell(pParent, i+nxDiv-pParent->nOverflow);
+      if( apDiv[i]+4 > pParent->aData+pBt->usableSize ){ /* tag-20261217-02 */
+        rc = SQLITE_CORRUPT_PAGE(pParent);
+        memset(apOld, 0, (i+1)*sizeof(apOld[0]));
+        goto balance_cleanup;
+      }
       pgno = get4byte(apDiv[i]);
       szNew[i] = pParent->xCellSize(pParent, apDiv[i]);
 
@@ -82594,7 +83151,6 @@ static int balance_nonroot(
     u16 maskPage = pOld->maskPage;
     u8 *piCell = aData + pOld->cellOffset;
     u8 *piEnd;
-    u8 **ppCell;
     VVA_ONLY( int nCellAtStart = b.nCell; )
 
     /* Verify that all sibling pages are of the same "type" (table-leaf,
@@ -82629,10 +83185,9 @@ static int balance_nonroot(
         goto balance_cleanup;
       }
       limit = pOld->aiOvfl[0];
-      for(j=0; j<limit; j++){
-        b.apCell[b.nCell+j] = aData + (maskPage & get2byteAligned(piCell));
-        piCell += 2;
-      }
+      assert( b.nCell+limit<=nMaxCells );
+      piCell = balanceLoadCells(&b.apCell[b.nCell], piCell, limit,
+                                aData, maskPage);
       b.nCell += limit;
       for(k=0; k<pOld->nOverflow; k++){
         assert( k==0 || pOld->aiOvfl[k-1]+1==pOld->aiOvfl[k] );/* NOTE 1 */
@@ -82642,13 +83197,10 @@ static int balance_nonroot(
     }
     piEnd = aData + pOld->cellOffset + 2*pOld->nCell;
     /* Collect cell pointers before updating the cell count. */
-    ppCell = &b.apCell[b.nCell];
-    while( piCell<piEnd ){
-      assert( ppCell<&b.apCell[nMaxCells] );
-      *ppCell++ = aData + (maskPage & get2byteAligned(piCell));
-      piCell += 2;
-    }
-    b.nCell = (int)(ppCell - b.apCell);
+    j = (int)(piEnd - piCell)/2;
+    assert( b.nCell+j<=nMaxCells );
+    balanceLoadCells(&b.apCell[b.nCell], piCell, j, aData, maskPage);
+    b.nCell += j;
     assert( (b.nCell-nCellAtStart)==(pOld->nCell+pOld->nOverflow) );
 
     cntOld[i] = b.nCell;
@@ -83039,7 +83591,7 @@ static int balance_nonroot(
     }
     iOvflSpace += sz;
     assert( sz<=pBt->maxLocal+23 );
-    assert( iOvflSpace <= (int)pBt->pageSize );
+    assert( iOvflSpace <= (int)pBt->pageSize+256 );
     assert( b.ixNx[NB*2-1]>j );
     for(k=0; b.ixNx[k]<=j; k++){}
     pSrcEnd = b.apEnd[k];
@@ -83345,6 +83897,25 @@ static int balance(BtCursor *pCur){
       if( rc==SQLITE_OK && pParent->nFree<0 ){
         rc = btreeComputeFreeSpace(pParent);
       }
+      if( rc==SQLITE_OK && pParent->nOverflow==0 ){
+        /* Make sure cell iIdx of the parent still points to pPage.  It
+        ** might not if a corrupt database lets another b-tree share and
+        ** change the parent page. */
+        u8 *pChild;
+        if( iIdx>pParent->nCell ){
+          pChild = 0;
+        }else if( iIdx==pParent->nCell ){
+          pChild = &pParent->aData[pParent->hdrOffset+8];
+        }else{
+          pChild = findCell(pParent, iIdx);
+        }
+        if( pChild==0
+         || pChild+4 > pParent->aData+pCur->pBt->usableSize
+         || get4byte(pChild)!=pPage->pgno
+        ){
+          rc = SQLITE_CORRUPT_PAGE(pParent);
+        }
+      }
       if( rc==SQLITE_OK ){
 #ifndef SQLITE_OMIT_QUICKBALANCE
         if( pPage->intKeyLeaf
@@ -83389,7 +83960,7 @@ static int balance(BtCursor *pCur){
           ** copied either into the body of a database page or into the new
           ** pSpace buffer passed to the latter call to balance_nonroot().
           */
-          u8 *pSpace = sqlite3PageMalloc(pCur->pBt->pageSize);
+          u8 *pSpace = sqlite3PageMalloc(pCur->pBt->pageSize+256);
           rc = balance_nonroot(pParent, iIdx, pSpace, iPage==1,
                                pCur->hints&BTREE_BULKLOAD);
           if( pFree ){
@@ -83417,6 +83988,9 @@ static int balance(BtCursor *pCur){
     }
   }while( rc==SQLITE_OK );
 
+  if( rc!=SQLITE_OK ){
+    pCur->pPage->nOverflow = 0;
+  }
   if( pFree ){
     sqlite3PageFree(pFree);
   }
@@ -83581,7 +84155,7 @@ static int btreeOverwriteCell(BtCursor *pCur, const BtreePayload *pX){
 SQLITE_PRIVATE int sqlite3BtreeInsert(
   BtCursor *pCur,                /* Insert data into the table of this cursor */
   const BtreePayload *pX,        /* Content of the row to be inserted */
-  int flags,                     /* True if this is likely an append */
+  int flags,                     /* See tag-20270102a for flag definitions */
   int seekResult                 /* Result of prior IndexMoveto() call */
 ){
   int rc;
@@ -83629,6 +84203,7 @@ SQLITE_PRIVATE int sqlite3BtreeInsert(
     rc = moveToRoot(pCur);
     if( rc && rc!=SQLITE_EMPTY ) return rc;
     loc = 0;  /* Indicate the the cursor is not in a known position */
+    flags |= BTREE_MOVED;
   }
 
   assert( cursorOwnsBtShared(pCur) );
@@ -83701,8 +84276,15 @@ SQLITE_PRIVATE int sqlite3BtreeInsert(
     ** overwritten, or if a new cell is being inserted, if the cursor is
     ** not pointing to an immediately adjacent cell, then move the cursor
     ** so that it does.
+    **
+    ** BTREE_SAVEPOSITION does not help if the cursor has moved off of the
+    ** entry since the caller positioned it.  That can happen if SQL run
+    ** by an application-defined function changed this b-tree.
     */
-    if( loc==0 && (flags & BTREE_SAVEPOSITION)==0 ){
+    if( loc==0
+     && ((flags & (BTREE_SAVEPOSITION|BTREE_MOVED))!=BTREE_SAVEPOSITION
+         || pCur->eState!=CURSOR_VALID)
+    ){
       if( pX->nMem ){
         UnpackedRecord r;
         r.pKeyInfo = pCur->pKeyInfo;
@@ -83874,6 +84456,7 @@ SQLITE_PRIVATE int sqlite3BtreeInsert(
           memcpy(pCur->pKey, pX->pKey, pX->nKey);
         }
       }
+      pCur->skipNext = 0;
       pCur->eState = CURSOR_REQUIRESEEK;
       pCur->nKey = pX->nKey;
     }
@@ -83940,7 +84523,10 @@ SQLITE_PRIVATE int sqlite3BtreeTransferRow(BtCursor *pDest, BtCursor *pSrc, i64 
     }
 
     if( nRem>nIn ){
-      if( aIn+nIn+4>pSrc->pPage->aDataEnd ){
+      assert( pSrc->pBt->usableSize>4 );
+      if( aIn+nIn+4>pSrc->pPage->aDataEnd
+       || (nRem-nIn)/(pSrc->pBt->usableSize-4)>=btreePagecount(pSrc->pBt)
+      ){
         return SQLITE_CORRUPT_PAGE(pSrc->pPage);
       }
       ovflIn = get4byte(&pSrc->info.pPayload[nIn]);
@@ -84053,7 +84639,7 @@ SQLITE_PRIVATE int sqlite3BtreeDelete(BtCursor *pCur, u8 flags){
     return SQLITE_CORRUPT_PAGE(pPage);
   }
   if( pCell<&pPage->aCellIdx[pPage->nCell] ){
-    return SQLITE_CORRUPT_PAGE(pPage);
+    return SQLITE_CORRUPT_PAGE(pPage);  /* TH3: corrupt151, 152 */
   }
 
   /* If the BTREE_SAVEPOSITION bit is on, then the cursor position must
@@ -84146,6 +84732,11 @@ SQLITE_PRIVATE int sqlite3BtreeDelete(BtCursor *pCur, u8 flags){
     pCell = findCell(pLeaf, pLeaf->nCell-1);
     if( pCell<&pLeaf->aData[4] ) return SQLITE_CORRUPT_PAGE(pLeaf);
     nCell = pLeaf->xCellSize(pLeaf, pCell);
+    testcase( pCell + nCell == pLeaf->aDataEnd );
+    if( pCell + nCell > pLeaf->aDataEnd ){
+      /* Cell extends past end of page */
+      return SQLITE_CORRUPT_PAGE(pLeaf);
+    }
     assert( MX_CELL_SIZE(pBt) >= nCell );
     pTmp = pBt->pTmpSpace;
     assert( pTmp!=0 );
@@ -84207,12 +84798,15 @@ SQLITE_PRIVATE int sqlite3BtreeDelete(BtCursor *pCur, u8 flags){
       ** of the cell that was just removed. But pCur->ix now points to a
       ** different cell in the b-tree. So zero info.nSize here so that if
       ** saveCursorPosition() is called on this cursor it does not trust
-      ** the contents of pCur->info.  */
+      ** the contents of pCur->info.  The overflow page cache also describes
+      ** the removed cell, so invalidate it too.  */
       pCur->info.nSize = 0;
+      pCur->curFlags &= ~(BTCF_ValidNKey|BTCF_ValidOvfl);
     }else{
       rc = moveToRoot(pCur);
       if( bPreserve ){
         btreeReleaseAllCursorPages(pCur);
+        pCur->skipNext = 0;
         pCur->eState = CURSOR_REQUIRESEEK;
       }
       if( rc==SQLITE_EMPTY ) rc = SQLITE_OK;
@@ -85562,7 +86156,17 @@ SQLITE_PRIVATE int sqlite3BtreeCheckpoint(Btree *p, int eMode, int *pnLog, int *
     if( pBt->inTransaction!=TRANS_NONE ){
       rc = SQLITE_LOCKED;
     }else{
-      rc = sqlite3PagerCheckpoint(pBt->pPager, p->db, eMode, pnLog, pnCkpt);
+      if( sqlite3PagerWalNotOpen(pBt->pPager) ){
+        /* Start and end a read transaction to open the WAL.  This is
+        ** needed only if no transaction has started since the switch
+        ** into WAL mode.  https://sqlite.org/forum/forumpost/fd0f19d229156939
+        */
+        rc = sqlite3BtreeBeginTrans(p, 0, 0);
+        if( rc==SQLITE_OK ) rc = sqlite3BtreeCommit(p);
+      }
+      if( rc==SQLITE_OK ){
+        rc = sqlite3PagerCheckpoint(pBt->pPager, p->db, eMode, pnLog, pnCkpt);
+      }
     }
     sqlite3BtreeLeave(p);
   }
@@ -86638,7 +87242,6 @@ copy_finished:
 */
 /* #include "sqliteInt.h" */
 /* #include "vdbeInt.h" */
-/* #include <math.h> */
 
 /* True if X is a power of two.  0 is considered a power of two here.
 ** In other words, return true if X has at most one bit set.
@@ -87303,8 +87906,12 @@ static SQLITE_NOINLINE int sqlite3MemRealValueRCSlowPath(
   int rc = SQLITE_OK;
   *pValue = 0.0;
   if( pMem->enc==SQLITE_UTF8 ){
-    char *zCopy = sqlite3DbStrNDup(pMem->db, pMem->z, pMem->n);
+    /* Avoid sqlite3DbStrNDup() here because it requires a db pointer, and
+    ** sometimes pMem->db is NULL.  */
+    char *zCopy = sqlite3DbMallocRaw(pMem->db, pMem->n + 1);
     if( zCopy ){
+      memcpy(zCopy, pMem->z, pMem->n);
+      zCopy[pMem->n] = '\0';
       rc = sqlite3AtoF(zCopy, pValue);
       sqlite3DbFree(pMem->db, zCopy);
     }
@@ -87347,8 +87954,7 @@ static SQLITE_NOINLINE int sqlite3MemRealValueRCSlowPath(
 ** Invoke sqlite3AtoF() on the text value of pMem.  Write the
 ** translation of the text input into *pValue.
 **
-** The caller must ensure that pMem->db!=0 and that pMem is in
-** mode MEM_Str or MEM_Blob.
+** The caller must ensure that pMem is in mode MEM_Str or MEM_Blob.
 **
 ** Result code invariants:
 **
@@ -87429,23 +88035,27 @@ SQLITE_PRIVATE int sqlite3VdbeBooleanValue(Mem *pMem, int ifNull){
 ** has no fractional part and if the value can be exactly expressed
 ** as a signed 64-bit integer.
 **
-** The bFromText parameter is true if the MEM was originally text.
-** If the value was originally text then this routine will not convert
-** -9223372036854775808.0 into -9223372036854775808 because if the value
-** was originally text, it would have been converted into an integer
-** already, and since it was not, that means that the original text
-** content had the last four significant digits greater than "5808"
-** and the hence the text value was not really -9223372036854775808.0
-** but rather some nearby value that happens to have the same IEEE 754
-** representation. We don't want text '-9223372036854775900.0' to get
-** converted into -9223372036854775808.
+** If the INTAFF_FROMTEXT bit of eFlags is set, that means the MEM was
+** originally text.  If the value was originally text then this routine will
+** not convert -9223372036854775808.0 into -9223372036854775808 because if
+** the value was originally text, it would have been converted into an
+** integer already, and since it was not, that means that the original text
+** content had the last four significant digits greater than "5808" and the
+** hence the text value was not really -9223372036854775808.0 but rather some
+** nearby value that happens to have the same IEEE 754 representation.  We
+** don't want text '-9223372036854775900.0' to get converted into
+** -9223372036854775808.
 **
-** But if bFromText is false, then the value started out as REAL and
+** But if INTAFF_FROMTEXT is clear, then the value started out as REAL and
 ** so it is ok to convert -9223372036854775808.0 into -9223372036854775808
 ** in that case, because -9223372036854775808.0 is the exact value of
 ** the underlying IEEE 754 representation.
+**
+** If the INTAFF_KEEPNEGZERO bit of eFlags is set, then -0.0 is left as
+** a REAL so that its sign is preserved.  REAL affinity uses this.  Other
+** affinities convert -0.0 into integer 0.
 */
-SQLITE_PRIVATE void sqlite3VdbeIntegerAffinity(Mem *pMem, int bFromText){
+SQLITE_PRIVATE void sqlite3VdbeIntegerAffinity(Mem *pMem, int eFlags){
   assert( pMem!=0 );
   assert( pMem->flags & (MEM_Real|MEM_IntReal) );
   assert( !sqlite3VdbeMemIsRowSet(pMem) );
@@ -87462,14 +88072,12 @@ SQLITE_PRIVATE void sqlite3VdbeIntegerAffinity(Mem *pMem, int bFromText){
     **    (1) the round-trip conversion real->int->real is a no-op, and
     **    (2) The integer is neither the largest nor the smallest
     **        possible integer (ticket #3922)
-    **
-    ** The second and third terms in the following conditional enforces
-    ** the second condition under the assumption that addition overflow causes
-    ** values to wrap around.
+    **    (3) The KEEPNEGZERO flag is set and the value is not -0.0
     */
-    if( pMem->u.r==ix && ix<LARGEST_INT64
-     && (!bFromText || ix>SMALLEST_INT64)
-     && (ix || !signbit(pMem->u.r))
+    if( pMem->u.r==ix                                                   /* 1 */
+     && ix<LARGEST_INT64                                                /* 2a */
+     && ((eFlags & INTAFF_FROMTEXT)==0 || ix>SMALLEST_INT64)            /* 2b */
+     && (ix || (eFlags & INTAFF_KEEPNEGZERO)==0 || !signbit(pMem->u.r)) /* 3 */
     ){
       pMem->u.i = ix;
       MemSetTypeFlag(pMem, MEM_Int);
@@ -87573,6 +88181,7 @@ SQLITE_PRIVATE int sqlite3VdbeMemNumerify(Mem *pMem){
 ** used (for example) to implement the SQL "cast()" operator.
 */
 SQLITE_PRIVATE int sqlite3VdbeMemCast(Mem *pMem, u8 aff, u8 encoding){
+  pMem->flags &= ~MEM_FromBind;      /* A CAST is not a bound parameter */
   if( pMem->flags & MEM_Null ) return SQLITE_OK;
   switch( aff ){
     case SQLITE_AFF_BLOB: {   /* Really a cast to BLOB */
@@ -87605,7 +88214,14 @@ SQLITE_PRIVATE int sqlite3VdbeMemCast(Mem *pMem, u8 aff, u8 encoding){
       sqlite3ValueApplyAffinity(pMem, SQLITE_AFF_TEXT, encoding);
       assert( pMem->flags & MEM_Str || pMem->db->mallocFailed );
       pMem->flags &= ~(MEM_Int|MEM_Real|MEM_IntReal|MEM_Blob|MEM_Zero);
-      if( encoding!=SQLITE_UTF8 ) pMem->n &= ~1;
+      if( encoding!=SQLITE_UTF8
+       && (pMem->flags & MEM_Str)!=0
+       && (pMem->n & 1)!=0
+      ){
+        /* Drop the final byte of an odd-length UTF16 string. */
+        pMem->n--;
+        pMem->flags &= ~MEM_Term;
+      }
       rc = sqlite3VdbeChangeEncoding(pMem, encoding);
       if( rc ) return rc;
       sqlite3VdbeMemZeroTerminateIfAble(pMem);
@@ -88426,7 +89042,7 @@ static int valueFromFunction(
     rc = sqlite3VdbeChangeEncoding(pVal, enc);
     if( NEVER(rc==SQLITE_OK && sqlite3VdbeMemTooBig(pVal)) ){
       rc = SQLITE_TOOBIG;
-      pCtx->pParse->nErr++;
+      sqlite3ParseErrorIncr(pCtx->pParse);
     }
   }
 
@@ -88530,15 +89146,16 @@ static int valueFromExpr(
       i64 iVal;
       if( op==TK_INTEGER && 0==sqlite3DecOrHexToI64(pExpr->u.zToken, &iVal) ){
         sqlite3VdbeMemSetInt64(pVal, iVal*negInt);
+      }else if( op==TK_FLOAT ){
+        /* Convert the token directly.  Its text might be longer than
+        ** SQLITE_LIMIT_LENGTH allows for a string. */
+        sqlite3AtoF(pExpr->u.zToken, &pVal->u.r);
+        if( negInt<0 ) pVal->u.r = -pVal->u.r;
+        pVal->flags = MEM_Real;
       }else{
         zVal = sqlite3MPrintf(db, "%s%s", zNeg, pExpr->u.zToken);
         if( zVal==0 ) goto no_mem;
         sqlite3ValueSetStr(pVal, -1, zVal, SQLITE_UTF8, SQLITE_DYNAMIC);
-        if( op==TK_FLOAT ){
-          assert( pVal && pVal->z && pVal->flags==(MEM_Str|MEM_Term) );
-          sqlite3AtoF(pVal->z, &pVal->u.r);
-          pVal->flags = MEM_Real;
-        }
       }
     }
     if( affinity==SQLITE_AFF_BLOB ){
@@ -89022,10 +89639,6 @@ SQLITE_PRIVATE void sqlite3VdbeError(Vdbe *p, const char *zFormat, ...){
 SQLITE_PRIVATE void sqlite3VdbeSetSql(Vdbe *p, const char *z, int n, u8 prepFlags){
   if( p==0 ) return;
   p->prepFlags = prepFlags;
-  if( (prepFlags & SQLITE_PREPARE_SAVESQL)==0 ){
-    p->expmask = 0;
-    p->smimask = 0;
-  }
   assert( p->zSql==0 );
   p->zSql = sqlite3DbStrNDup(p->db, z, n);
 }
@@ -89566,6 +90179,16 @@ SQLITE_PRIVATE void sqlite3VdbeEndCoroutine(Vdbe *v, int regYield){
 **                         the equivalent positive value.
 */
 SQLITE_PRIVATE int sqlite3VdbeMakeLabel(Parse *pParse){
+#if defined(SQLITE_EXTRA_BOUNDS_CHECKING)
+  /* This is probably unreachable, even with enlarged limits, but that is
+  ** difficult for static analyzers (or humans) to prove without this branch.
+  ** There is a measurable performance impact by incorporating this boundary
+  ** check, however, so it is off by default. */
+  if( pParse->nLabel <= -0x40000000 ){
+    sqlite3ErrorMsg(pParse, "too many labels");
+    return pParse->nLabel;
+  }
+#endif
   return --pParse->nLabel;
 }
 
@@ -89581,7 +90204,7 @@ static SQLITE_NOINLINE void resizeResolveLabel(Parse *p, Vdbe *v, int j){
   if( p->aLabel==0 ){
     p->nLabelAlloc = 0;
   }else{
-#ifdef SQLITE_DEBUG
+#if defined(SQLITE_EXTRA_BOUNDS_CHECKING)
     int i;
     for(i=p->nLabelAlloc; i<nNewSize; i++) p->aLabel[i] = -1;
 #endif
@@ -89924,6 +90547,14 @@ static void resolveP2Values(Vdbe *p, int *pMaxVtabArgs){
             assert( (sqlite3OpcodeProperty[pOp->opcode] & OPFLG_JUMP)!=0 );
             assert( ADDR(pOp->p2)<-pParse->nLabel );
             assert( aLabel!=0 );  /* True because of tag-20230419-1 */
+#if defined(SQLITE_EXTRA_BOUNDS_CHECKING)
+            /* This is not possible.  See the assert() a few lines back.  But
+            ** static analyzers are often unable or unwilling to prove it. */
+            if( ADDR(pOp->p2) >= pParse->nLabelAlloc ){
+              pOp->p2 = -1;
+              break;
+            }
+#endif
             pOp->p2 = aLabel[ADDR(pOp->p2)];
           }
 
@@ -89944,6 +90575,9 @@ static void resolveP2Values(Vdbe *p, int *pMaxVtabArgs){
       assert( (sqlite3OpcodeProperty[pOp->opcode]&OPFLG_JUMP)==0 || pOp->p2>=0);
     }
     assert( pOp>p->aOp );
+#if defined(SQLITE_EXTRA_BOUNDS_CHECKING)
+    if( pOp==p->aOp ) break; /* op 0 is OP_Init, and the loop ends there */
+#endif
     pOp--;
   }
 resolve_p2_values_loop_exit:
@@ -90970,8 +91604,9 @@ SQLITE_PRIVATE char *sqlite3VdbeDisplayP4(sqlite3 *db, Op *pOp){
     }
 #ifndef SQLITE_OMIT_VIRTUALTABLE
     case P4_VTAB: {
-      sqlite3_vtab *pVtab = pOp->p4.pVtab->pVtab;
-      sqlite3_str_appendf(&x, "vtab:%p", pVtab);
+      assert( pOp->p4.pVtab!=0 );
+      assert( pOp->p4.pVtab->pMod!=0 );
+      sqlite3_str_appendf(&x, "vtab:%s", pOp->p4.pVtab->pMod->zName);
       break;
     }
 #endif
@@ -91156,6 +91791,24 @@ static void initMemArray(Mem *p, int N, sqlite3 *db, u16 flags){
       p->pScopyFrom = 0;
       p->bScopy = 0;
 #endif
+      p++;
+    }while( (--N)>0 );
+  }
+}
+
+/*
+** Initialize the N bind parameters in p[] to NULL.  This is similar to
+** initMemArray(p,N,db,MEM_Null) except that the subset of fields that
+** needs to be initialized is slightly different.
+*/
+static void initVarArray(Mem *p, int N, sqlite3 *db){
+  assert( db!=0 );
+  if( N>0 ){
+    do{
+      p->flags = MEM_Null;
+      p->db = db;
+      p->szMalloc = 0;
+      p->uTemp = 0;
       p++;
     }while( (--N)>0 );
   }
@@ -91447,6 +92100,11 @@ SQLITE_PRIVATE int sqlite3VdbeList(
       p->rc = SQLITE_INTERRUPT;
       rc = SQLITE_ERROR;
       sqlite3VdbeError(p, sqlite3ErrStr(p->rc));
+    }else if( p->expired==1 ){
+      /* The schema was reset, so P4 might point to freed objects */
+      p->rc = SQLITE_SCHEMA;
+      rc = SQLITE_ERROR;
+      sqlite3VdbeError(p, sqlite3ErrStr(p->rc));
     }else{
       char *zP4 = sqlite3VdbeDisplayP4(db, pOp);
       if( p->explain==2 ){
@@ -91731,7 +92389,11 @@ SQLITE_PRIVATE void sqlite3VdbeMakeReady(
   }else{
     p->nCursor = nCursor;
     p->nVar = (ynVar)nVar;
-    initMemArray(p->aVar, nVar, db, MEM_Null);
+    initVarArray(p->aVar, nVar, db);
+    if( pParse->nVarRep>0 && (pParse->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 ){
+      int nRep = pParse->nVarRep<nVar ? pParse->nVarRep : nVar;
+      for(n=0; n<nRep; n++) p->aVar[n].uTemp = pParse->aVarRep[n];
+    }
     p->nMem = nMem;
     initMemArray(p->aMem, nMem, db, MEM_Undefined);
     memset(p->apCsr, 0, nCursor*sizeof(VdbeCursor*));
@@ -92203,8 +92865,12 @@ static void checkActiveVdbeCnt(sqlite3 *db){
 #endif
 
 /*
-** Return a bitmask of all schemas referenced by active VDBEs, other
-** than pExcept.
+** Return a bitmask of all schemas referenced by VDBEs, other than
+** pExcept, that are currently running inside of sqlite3VdbeExec().
+**
+** A VDBE that has merely paused, such as after returning SQLITE_ROW,
+** does not count.  If its schema is reset, it is expired, and opcodes
+** that use schema objects check for expiry before doing so.
 */
 SQLITE_PRIVATE void sqlite3VdbeSchemaInUse(sqlite3 *db, Vdbe *pExcept, yDbMask *pM){
   Vdbe *p;
@@ -92212,7 +92878,7 @@ SQLITE_PRIVATE void sqlite3VdbeSchemaInUse(sqlite3 *db, Vdbe *pExcept, yDbMask *
   DbMaskZero(m);
   for(p=db->pVdbe; p; p=p->pVNext){
     if( p==pExcept ) continue;
-    if( p->eVdbeState!=VDBE_RUN_STATE ) continue;
+    if( !p->bInExec ) continue;
     DbMaskUnion(m,p->btreeMask);
   }
   memcpy(pM, &m, sizeof(m));
@@ -92347,6 +93013,11 @@ SQLITE_PRIVATE int sqlite3VdbeHalt(Vdbe *p){
   ** occur after some changes have already been made by the statement, for
   ** example when the key for a second index is too big.  So roll back the
   ** statement transaction if there is one, or else the complete transaction.
+  **
+  ** SQLITE_CORRUPT is a special error for a statement that writes.  The
+  ** write might have stopped part way through changing a b-tree, leaving
+  ** pages that later writes cannot safely use.  SQLITE_CORRUPT_VTAB is
+  ** not special, as it is reported by a virtual table, not the b-tree.
   */
 
   assert( p->eVdbeState==VDBE_RUN_STATE );
@@ -92373,7 +93044,9 @@ SQLITE_PRIVATE int sqlite3VdbeHalt(Vdbe *p){
                     || mrc==SQLITE_IOERR
                     || mrc==SQLITE_INTERRUPT
                     || mrc==SQLITE_FULL
-                    || mrc==SQLITE_TOOBIG;
+                    || mrc==SQLITE_TOOBIG
+                    || (mrc==SQLITE_CORRUPT && !p->readOnly
+                        && p->rc!=SQLITE_CORRUPT_VTAB);
     }else{
       mrc = isSpecialError = 0;
     }
@@ -92391,7 +93064,8 @@ SQLITE_PRIVATE int sqlite3VdbeHalt(Vdbe *p){
       ** the pager to a consistent state.
       */
       if( !p->readOnly || (mrc!=SQLITE_INTERRUPT && mrc!=SQLITE_TOOBIG) ){
-        if( (mrc==SQLITE_NOMEM || mrc==SQLITE_FULL || mrc==SQLITE_TOOBIG)
+        if( (mrc==SQLITE_NOMEM || mrc==SQLITE_FULL || mrc==SQLITE_TOOBIG
+             || mrc==SQLITE_CORRUPT)
          && p->usesStmtJournal
         ){
           eStatementOp = SAVEPOINT_ROLLBACK;
@@ -92464,7 +93138,10 @@ SQLITE_PRIVATE int sqlite3VdbeHalt(Vdbe *p){
     }else if( eStatementOp==0 ){
       if( p->rc==SQLITE_OK || p->errorAction==OE_Fail ){
         eStatementOp = SAVEPOINT_RELEASE;
-      }else if( p->errorAction==OE_Abort ){
+      }else if( p->errorAction==OE_Abort || sqlite3VtabInSync(db) ){
+        /* Roll back only this statement if this is OR ABORT, or if the
+        ** transaction is already ending inside a virtual table xSync,
+        ** xCommit, or xRollback method. */
         eStatementOp = SAVEPOINT_ROLLBACK;
       }else{
         sqlite3RollbackAll(db, SQLITE_ABORT_ROLLBACK);
@@ -92530,13 +93207,6 @@ SQLITE_PRIVATE int sqlite3VdbeHalt(Vdbe *p){
   */
   if( db->autoCommit ){
     sqlite3ConnectionUnlocked(db);
-  }
-
-  /* Do any pending schema resets that were deferred because multiple
-  ** VDBEs where active at the same time.
-  */
-  if( db->bPendingSchemaReset && db->nVdbeActive==0 ){
-    sqlite3ResetOneSchema(db, -1, 0);
   }
 
   assert( db->nVdbeActive>0 || db->autoCommit==0 || db->nStatement==0 );
@@ -94044,14 +94714,18 @@ static int vdbeRecordCompareString(
   assert( pPKey2->aMem[0].z == pPKey2->u.z );
   vdbeAssertFieldCountWithinLimits(nKey1, pKey1, pPKey2->pKeyInfo);
   serial_type = (signed char)(aKey1[1]);
-
-vrcs_restart:
-  if( serial_type<12 ){
-    if( serial_type<0 ){
-      sqlite3GetVarint32(&aKey1[1], (u32*)&serial_type);
-      if( serial_type>=12 ) goto vrcs_restart;
-      assert( CORRUPT_DB );
+  if( serial_type<0 ){
+    /* Decode a two-byte serial type here.  Pass anything larger to the
+    ** general routine.  Not taking the address of serial_type keeps this
+    ** routine cheap to call. */
+    if( aKey1[2]>=0x80 ){
+      return sqlite3VdbeRecordCompareWithSkip(nKey1, pKey1, pPKey2, 0);
     }
+    serial_type = ((aKey1[1]&0x7f)<<7) | aKey1[2];
+    assert( serial_type>=12 || CORRUPT_DB );
+  }
+
+  if( serial_type<12 ){
     res = pPKey2->r1;      /* (pKey1/nKey1) is a number or a null */
   }else if( !(serial_type & 0x01) ){
     res = pPKey2->r2;      /* (pKey1/nKey1) is a blob */
@@ -94353,6 +95027,24 @@ SQLITE_PRIVATE void sqlite3ExpirePreparedStatements(sqlite3 *db, int iCode){
 }
 
 /*
+** Expire (urgently) every prepared statement that is currently running
+** inside sqlite3VdbeExec() and that might write.  This is called when
+** the transaction is rolled back by an SQL statement that is nested
+** inside another, for example one run by an SQL function or a virtual
+** table method.  The outer writers may not open new b-tree cursors after
+** that, since their write transaction is gone.  OP_OpenRead and
+** OP_OpenWrite check the expired flag and fail with SQLITE_ABORT_ROLLBACK.
+** Outer statements that only read are left alone, since the b-trees keep
+** a read transaction open for them.
+*/
+SQLITE_PRIVATE void sqlite3ExpireRunningStatements(sqlite3 *db){
+  Vdbe *p;
+  for(p = db->pVdbe; p; p=p->pVNext){
+    if( p->bInExec && p->readOnly==0 ) p->expired = 1;
+  }
+}
+
+/*
 ** Expire (urgently, with iCode 0) every prepared statement that is using
 ** a particular schema (iDb).
 */
@@ -94410,32 +95102,45 @@ SQLITE_PRIVATE sqlite3_value *sqlite3VdbeGetBoundValue(Vdbe *v, int iVar, u8 aff
 }
 
 /*
-** Configure SQL variable iVar so that binding a new value to it signals
-** to sqlite3_reoptimize() that re-preparing the statement may result
-** in a better query plan. If parameter bSmallint is true, then the
-** statement is only re-prepared if the new value is integer value 0 or 1.
+** Configure SQL variable iVar so that binding a new value to it causes
+** the statement to be reprepared.
 **
-** The v->expmask bit is always set.  expmask means that a reprepare is
-** possible.  The v->smimask bit is only set if we want to restrict
-** reprepare when the value changes from (0,1) to something else, or from
-** something else to (0,1).
+** The flags are collected in pParse->aVarRep[] while the statement
+** is being coded, and sqlite3VdbeMakeReady() copies those flags into the
+** Mem.uTemp field of each entry in Vdbe.aVar[].
+**
+**   bSmallint == 0   ->  trigger a reprepare on any binding change
+**
+**   bSmallint == 1   ->  trigger a reprepare if the value of a binding
+**                        changes between small-integer (0 or 1) and
+**                        any other non-small-integer value.
+**
+**   bSmallint == 2   ->  only reprepare if the value of the variable
+**                        changed between small-integer and something else
+**                        relative to the previous reprepare.
 */
 SQLITE_PRIVATE void sqlite3VdbeReprepareOnBind(Vdbe *v, int iVar, int bSmallint){
-  u32 m;
+  Parse *pParse = v->pParse;
+  u8 m;
   assert( iVar>0 );
+  assert( bSmallint>=0 && bSmallint<=2 );
   assert( (v->db->flags & SQLITE_EnableQPSG)==0
        || (v->db->mDbFlags & DBFLAG_InternalFunc)!=0 );
-
-  m = (iVar>=32) ? 0x80000000 : ((u32)1 << (iVar-1));
-  if( bSmallint ){
-    if( (v->expmask & m)==0 ) v->smimask |= m;
-  }else{
-    v->smimask &= ~m;
+  if( iVar>pParse->nVarRep ){
+    int nNew = iVar<8 ? 8 : iVar*2;
+    u8 *aNew = sqlite3DbRealloc(v->db, pParse->aVarRep, nNew);
+    if( aNew==0 ) return;
+    memset(&aNew[pParse->nVarRep], 0, nNew - pParse->nVarRep);
+    pParse->aVarRep = aNew;
+    pParse->nVarRep = nNew;
   }
-  v->expmask |= m;
-
-  /* smimask is always a subset of expmask */
-  assert( (v->smimask & v->expmask) == v->smimask );
+  m = pParse->aVarRep[iVar-1];
+  if( bSmallint==0 ){
+    m = VAR_REPREP_ANY;
+  }else if( m==0 ){
+    m = VAR_REPREP_SMALL | (bSmallint==2 ? VAR_REPREP_WAS01 : 0);
+  }
+  pParse->aVarRep[iVar-1] = m;
 }
 
 /*
@@ -95003,12 +95708,13 @@ SQLITE_API int sqlite3_reset(sqlite3_stmt *pStmt){
 
 /*
 ** Set all the parameters in the compiled SQL statement to NULL.
+**
+** If any parameter has VAR_REPREP_ANY, then expire the statement as well.
 */
 SQLITE_API int sqlite3_clear_bindings(sqlite3_stmt *pStmt){
   int i;
   int rc = SQLITE_OK;
   Vdbe *p = (Vdbe*)pStmt;
-  u32 maskSmallInt = 0;  /* Bitmask of bindings with value 0 or 1 */
 #if SQLITE_THREADSAFE
   sqlite3_mutex *mutex;
 #endif
@@ -95024,15 +95730,10 @@ SQLITE_API int sqlite3_clear_bindings(sqlite3_stmt *pStmt){
   sqlite3_mutex_enter(mutex);
   for(i=0; i<p->nVar; i++){
     Mem *pVar = &p->aVar[i];
-    if( (pVar->flags & MEM_Int)!=0 && pVar->u.i>=0 && pVar->u.i<=1 ){
-      maskSmallInt |= i>=31 ? 0x80000000 : ((u32)1)<<i;
-    }
+    assert( (p->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || pVar->uTemp==0 );
+    if( pVar->uTemp & VAR_REPREP_ANY ) p->expired = 1;
     sqlite3VdbeMemRelease(pVar);
     pVar->flags = MEM_Null;
-  }
-  assert( (p->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || p->expmask==0 );
-  if( (p->expmask&~p->smimask)!=0 || (p->smimask&maskSmallInt)!=0 ){
-    p->expired = 1;
   }
   sqlite3_mutex_leave(mutex);
   return rc;
@@ -95521,6 +96222,10 @@ SQLITE_API void sqlite3_result_value(sqlite3_context *pCtx, sqlite3_value *pValu
   pOut = pCtx->pOut;
   assert( sqlite3_mutex_held(pCtx->pOut->db->mutex) );
   sqlite3VdbeMemCopy(pOut, pValue);
+  if( (pOut->flags & (MEM_Null|MEM_Term))==(MEM_Null|MEM_Term) ){
+    /* Do not duplicate pointer values */
+    pOut->flags &= ~(MEM_Term|MEM_Subtype);
+  }
   sqlite3VdbeChangeEncoding(pOut, pCtx->enc);
   if( sqlite3VdbeMemTooBig(pOut) ){
     sqlite3_result_error_toobig(pCtx);
@@ -95742,6 +96447,7 @@ static int sqlite3Step(Vdbe *p){
       if( p->readOnly==0 ) db->nVdbeWrite++;
       if( p->bIsReader ) db->nVdbeRead++;
       p->pc = 0;
+      p->enc = ENC(db);
       p->eVdbeState = VDBE_RUN_STATE;
     }else
 
@@ -95785,9 +96491,19 @@ static int sqlite3Step(Vdbe *p){
   }else
 #endif /* SQLITE_OMIT_EXPLAIN */
   {
+    u8 bNoVtab = (p->prepFlags & SQLITE_PREPARE_NO_VTAB)!=0;
     db->nVdbeExec++;
+    db->nNoVtabExec += bNoVtab;
+    p->bInExec = 1;
     rc = sqlite3VdbeExec(p);
+    p->bInExec = 0;
+    db->nNoVtabExec -= bNoVtab;
     db->nVdbeExec--;
+  }
+
+  /* Do any schema reset that was deferred while bytecode was running */
+  if( db->bPendingSchemaReset && db->nVdbeExec==0 ){
+    sqlite3ResetOneSchema(db, -1, 0);
   }
 
   if( rc==SQLITE_ROW ){
@@ -95847,6 +96563,10 @@ SQLITE_API int sqlite3_step(sqlite3_stmt *pStmt){
   }
   db = v->db;
   sqlite3_mutex_enter(db->mutex);
+
+  /* A statement that has already returned rows cannot be restarted */
+  if( v->pResultRow ) cnt = SQLITE_MAX_SCHEMA_RETRY;
+
   while( (rc = sqlite3Step(v))==SQLITE_SCHEMA
          && cnt++ < SQLITE_MAX_SCHEMA_RETRY ){
     int savedPc = v->pc;
@@ -96598,8 +97318,8 @@ static int vdbeUnbind(Vdbe *p, unsigned int i){
 
   pVar = &p->aVar[i];
 
-  /* If the bit corresponding to this variable in Vdbe.expmask is set, then
-  ** binding a new value to this variable invalidates the current query plan.
+  /* If the uTemp field of this variable is not zero, then binding a new
+  ** value to it might invalidate the current query plan.
   **
   ** IMPLEMENTATION-OF: R-57496-20354 If the specific value bound to a host
   ** parameter in the WHERE clause might influence the choice of query plan
@@ -96607,15 +97327,11 @@ static int vdbeUnbind(Vdbe *p, unsigned int i){
   ** as if there had been a schema change, on the first sqlite3_step() call
   ** following any change to the bindings of that parameter.
   */
-  assert( (p->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || p->expmask==0 );
-  assert( (p->expmask & p->smimask)==p->smimask );
-  if( p->expmask!=0 && (p->expmask & (i>=31 ? 0x80000000 : (u32)1<<i))!=0 ){
-    /* If the p->smimask bit is also set, then only expire the statement if
-    ** the value being clobbered was integer value 0 or 1. */
-    if( (p->smimask==0)
-     || (p->smimask & (i>=31 ? 0x80000000 : (u32)1<<i))==0
-     || ((pVar->flags & MEM_Int)!=0 && pVar->u.i>=0 && pVar->u.i<=1)
-    ){
+  assert( (p->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || pVar->uTemp==0 );
+  if( pVar->uTemp ){
+    /* The new value is not an integer, so with VAR_REPREP_SMALL, expire
+    ** only if the statement was prepared with integer 0 or 1. */
+    if( pVar->uTemp & (VAR_REPREP_ANY|VAR_REPREP_WAS01) ){
       p->expired = 1;
     }
   }
@@ -96740,20 +97456,17 @@ SQLITE_API int sqlite3_bind_int64(sqlite3_stmt *pStmt, int i, sqlite_int64 iValu
     return SQLITE_RANGE;
   }
   pVar = &p->aVar[i];
-  if( p->expmask!=0 ){
-    u32 expireMask = i>=32 ? 0x80000000 : (u32)1 << i;
-    assert( (p->expmask & p->smimask)==p->smimask );
-    if( (p->expmask & expireMask)!=0 ){
-      if( (p->smimask & expireMask)!=0 ){
-        /* If the smimask bit is set, only expire the prepared statement
-        ** if the value is changing to or from (0,1) and something else */
-        int sm1 = (pVar->flags & MEM_Int)!=0 && pVar->u.i>=0 && pVar->u.i<=1;
-        int sm2 = iValue>=0 && iValue<=1;
-        if( sm1!=sm2 ){
-          p->expired = 1;
-        }
-      }else if( (pVar->flags & MEM_Int)==0 || iValue!=pVar->u.i ){
-        /* Always expire if the smimask bit is clear */
+  assert( (p->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || pVar->uTemp==0 );
+  if( pVar->uTemp ){
+    if( pVar->uTemp & VAR_REPREP_ANY ){
+      if( (pVar->flags & MEM_Int)==0 || iValue!=pVar->u.i ){
+        p->expired = 1;
+      }
+    }else{
+      /* With VAR_REPREP_SMALL, expire only if the new value is integer 0
+      ** or 1 and the value at prepare time was not, or the reverse. */
+      int bWas01 = (pVar->uTemp & VAR_REPREP_WAS01)!=0;
+      if( (iValue>=0 && iValue<=1)!=bWas01 ){
         p->expired = 1;
       }
     }
@@ -96940,7 +97653,9 @@ SQLITE_PRIVATE int sqlite3TransferBindings(sqlite3_stmt *pFromStmt, sqlite3_stmt
   assert( pTo->nVar==pFrom->nVar );
   sqlite3_mutex_enter(pTo->db->mutex);
   for(i=0; i<pFrom->nVar; i++){
+    u32 uTemp = pTo->aVar[i].uTemp;   /* Keep the VAR_REPREP_* flags */
     sqlite3VdbeMemMove(&pTo->aVar[i], &pFrom->aVar[i]);
+    pTo->aVar[i].uTemp = uTemp;
   }
   sqlite3_mutex_leave(pTo->db->mutex);
   return SQLITE_OK;
@@ -96962,16 +97677,13 @@ SQLITE_PRIVATE int sqlite3TransferBindings(sqlite3_stmt *pFromStmt, sqlite3_stmt
 SQLITE_API int sqlite3_transfer_bindings(sqlite3_stmt *pFromStmt, sqlite3_stmt *pToStmt){
   Vdbe *pFrom = (Vdbe*)pFromStmt;
   Vdbe *pTo = (Vdbe*)pToStmt;
+  int i;
   if( pFrom->nVar!=pTo->nVar ){
     return SQLITE_ERROR;
   }
-  assert( (pTo->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || pTo->expmask==0 );
-  if( pTo->expmask ){
-    pTo->expired = 1;
-  }
-  assert( (pFrom->prepFlags & SQLITE_PREPARE_SAVESQL)!=0 || pFrom->expmask==0 );
-  if( pFrom->expmask ){
-    pFrom->expired = 1;
+  for(i=0; i<pTo->nVar; i++){
+    if( pTo->aVar[i].uTemp ) pTo->expired = 1;
+    if( pFrom->aVar[i].uTemp ) pFrom->expired = 1;
   }
   return sqlite3TransferBindings(pFromStmt, pToStmt);
 }
@@ -98267,12 +98979,14 @@ static int alsoAnInt(Mem *pRec, double rValue, i64 *piValue){
 ** looks like a number, convert it into a number.  If it does not
 ** look like a number, leave it alone.
 **
-** If the bTryForInt flag is true, then extra effort is made to give
+** If bTryForInt is non-zero, then extra effort is made to give
 ** an integer representation.  Strings that look like floating point
 ** values but which have no fractional component (example: '48.00')
-** will have a MEM_Int representation when bTryForInt is true.
+** will have a MEM_Int representation when bTryForInt is non-zero.
+** A non-zero bTryForInt is passed as the flags argument to
+** sqlite3VdbeIntegerAffinity() and should include INTAFF_FROMTEXT.
 **
-** If bTryForInt is false, then if the input string contains a decimal
+** If bTryForInt is zero, then if the input string contains a decimal
 ** point or exponential notation, the result is only MEM_Real, even
 ** if there is an exact integer representation of the quantity.
 */
@@ -98288,7 +99002,7 @@ static void applyNumericAffinity(Mem *pRec, int bTryForInt){
   }else{
     pRec->u.r = rValue;
     pRec->flags |= MEM_Real;
-    if( bTryForInt ) sqlite3VdbeIntegerAffinity(pRec, 1);
+    if( bTryForInt ) sqlite3VdbeIntegerAffinity(pRec, bTryForInt);
   }
   /* TEXT->NUMERIC is many->one.  Hence, it is important to invalidate the
   ** string representation after computing a numeric equivalent, because the
@@ -98329,10 +99043,14 @@ static void applyAffinity(
     assert( affinity==SQLITE_AFF_INTEGER || affinity==SQLITE_AFF_REAL
              || affinity==SQLITE_AFF_NUMERIC || affinity==SQLITE_AFF_FLEXNUM );
     if( (pRec->flags & MEM_Int)==0 ){ /*OPTIMIZATION-IF-FALSE*/
+      /* Only REAL affinity preserves the sign of -0.0 */
+      int eFlags = affinity==SQLITE_AFF_REAL ? INTAFF_KEEPNEGZERO : 0;
       if( (pRec->flags & (MEM_Real|MEM_IntReal))==0 ){
-        if( pRec->flags & MEM_Str ) applyNumericAffinity(pRec,1);
+        if( pRec->flags & MEM_Str ){
+          applyNumericAffinity(pRec, INTAFF_FROMTEXT|eFlags);
+        }
       }else if( affinity<=SQLITE_AFF_REAL ){
-        sqlite3VdbeIntegerAffinity(pRec, 0);
+        sqlite3VdbeIntegerAffinity(pRec, eFlags);
       }
     }
   }else if( affinity==SQLITE_AFF_TEXT ){
@@ -98841,7 +99559,7 @@ SQLITE_PRIVATE int sqlite3VdbeExec(
   int rc = SQLITE_OK;        /* Value to return */
   sqlite3 *db = p->db;       /* The database */
   u8 resetSchemaOnFault = 0; /* Reset schema after an error if positive */
-  u8 encoding = ENC(db);     /* The database encoding */
+  u8 encoding = p->enc;      /* Text encoding when the statement started */
   int iCompare = 0;          /* Result of last comparison */
   u64 nVmStep = 0;           /* Number of virtual machine steps */
 #ifndef SQLITE_OMIT_PROGRESS_CALLBACK
@@ -99241,6 +99959,16 @@ case OP_HaltIfNull: {      /* in3 */
   /* no break */ deliberate_fall_through
 }
 
+/* Not a real opcode.  Including case 255 in the switch means that the
+** jump table for the switch covers every u8 value, so the compiler can
+** omit the range check on each opcode, resulting in a significant
+** performance increase for opcode dispatch.
+*/
+case 255: {
+  /* Fall through into OP_Halt */
+  /* no break */ deliberate_fall_through
+}
+
 /* Opcode:  Halt P1 P2 P3 P4 P5
 **
 ** Exit immediately.  All open cursors, etc are closed
@@ -99549,7 +100277,7 @@ case OP_Blob: {                /* out2 */
     sqlite3VdbeMemSetZeroBlob(pOut, pOp->p1);
     if( sqlite3VdbeMemExpandBlob(pOut) ) goto no_mem;
   }else{
-    sqlite3VdbeMemSetStr(pOut, pOp->p4.z, pOp->p1, 0, 0);
+    if( sqlite3VdbeMemSetStr(pOut, pOp->p4.z, pOp->p1, 0, 0) ) goto too_big;
   }
   pOut->enc = encoding;
   UPDATE_MAX_BLOBSIZE(pOut);
@@ -101133,16 +101861,20 @@ op_column_restart:
       zEndHdr = zData + aOffset[0];
       testcase( zHdr>=zEndHdr );
       do{
-        if( (pC->aType[i] = t = zHdr[0])<0x80 ){
+        u8 c = zHdr[0];
+        if( c<0x80 ){
+          pC->aType[i] = c;
           zHdr++;
-          offset64 += sqlite3VdbeOneByteSerialTypeLen(t);
+          offset64 += sqlite3VdbeOneByteSerialTypeLen(c);
         }else{
-          zHdr += sqlite3GetVarint32(zHdr, &t);
-          pC->aType[i] = t;
-          offset64 += sqlite3VdbeSerialTypeLen(t);
+          zHdr += sqlite3GetVarint32(zHdr, &pC->aType[i]);
+          offset64 += sqlite3VdbeSerialTypeLen(pC->aType[i]);
         }
         aOffset[++i] = (u32)(offset64 & 0xffffffff);
-      }while( (u32)i<=p2 && zHdr<zEndHdr );
+        /* Testing the two exit conditions separately, rather than with
+        ** "&&" in the while(), lets compilers generate faster code */
+        if( zHdr>=zEndHdr ) break;
+      }while( (u32)i<=p2 );
 
       /* The record is corrupt if any of the following are true:
       ** (1) the bytes of the header extend past the declared header size
@@ -101164,8 +101896,6 @@ op_column_restart:
       pC->nHdrParsed = i;
       pC->iHdrOffset = (u32)(zHdr - zData);
       if( pC->aRow==0 ) sqlite3VdbeMemRelease(&sMem);
-    }else{
-      t = 0;
     }
 
     /* If after trying to extract new entries from the header, nHdrParsed is
@@ -101182,9 +101912,8 @@ op_column_restart:
       }
       goto op_column_out;
     }
-  }else{
-    t = pC->aType[p2];
   }
+  t = pC->aType[p2];
 
   /* Extract the content for the p2+1-th column.  Control can only
   ** reach this point if aOffset[p2], aOffset[p2+1], and pC->aType[p2] are
@@ -101199,14 +101928,15 @@ op_column_restart:
     sqlite3VdbeMemSetNull(pDest);
   }
   assert( t==pC->aType[p2] );
-  if( pC->szRow>=aOffset[p2+1] ){
+  aOffset += p2;  /* aOffset[0] and aOffset[1] now bound column p2 */
+  if( pC->szRow>=aOffset[1] ){
     /* This is the common case where the desired content fits on the original
     ** page - where the content is not on an overflow page.
     **
     ** The big switch() is an in-line variant of sqlite3VdbeSerialGet() that
     ** has been optimized for the OP_Column opcode.
     */
-    zData = pC->aRow + aOffset[p2];
+    zData = pC->aRow + aOffset[0];
     switch( t ){
       case 0:
       case 11:
@@ -101271,18 +102001,23 @@ op_column_restart:
         ** sqlite3VdbeDeephemeralize().
         */
         static const u16 aFlag[] = { MEM_Blob, MEM_Str|MEM_Term };
+        char *z;
         pDest->n = len = (t-12)/2;
         pDest->enc = encoding;
-        if( pDest->szMalloc < len+2 ){
+        if( pDest->szMalloc < len+4 ){
           if( len>db->aLimit[SQLITE_LIMIT_LENGTH] ) goto too_big;
           pDest->flags = MEM_Null;
-          if( sqlite3VdbeMemGrow(pDest, len+2, 0) ) goto no_mem;
+          if( sqlite3VdbeMemGrow(pDest, len+4, 0) ) goto no_mem;
         }else{
           pDest->z = pDest->zMalloc;
         }
-        memcpy(pDest->z, zData, len);
-        pDest->z[len] = 0;
-        pDest->z[len+1] = 0;
+        z = pDest->z;
+        memcpy(z, zData, len);
+        /* Add zero bytes, as vdbeMemAddTerminator() does, so that a UTF16
+        ** string is terminated even if len is odd.  An odd len happens only
+        ** with a corrupt database file.  Four bytes are written, rather
+        ** than three, because a single 4-byte store is faster. */
+        memset(&z[len], 0, 4);
         pDest->flags = aFlag[t&1];
       }
     } /* End of switch */
@@ -101313,7 +102048,7 @@ op_column_restart:
       */
       sqlite3VdbeSerialGet((u8*)sqlite3CtypeMap, t, pDest);
     }else{
-      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[p2],
+      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[0],
                 p->cacheCtr, colCacheCtr, pDest);
       if( rc ){
         if( rc==SQLITE_NOMEM ) goto no_mem;
@@ -101947,6 +102682,15 @@ case OP_Savepoint: {
   p1 = pOp->p1;
   zName = pOp->p4.z;
 
+  /* A virtual table xSync, xCommit, or xRollback method may not start
+  ** or end a savepoint, since the transaction is already ending. */
+  if( sqlite3VtabInSync(db) ){
+    sqlite3VdbeError(p, "cannot use savepoints while a virtual table "
+                        "transaction is ending");
+    rc = SQLITE_LOCKED;
+    goto abort_due_to_error;
+  }
+
   /* Assert that the p1 parameter is valid. Also that if there is no open
   ** transaction, then there cannot be any savepoints.
   */
@@ -102259,7 +103003,12 @@ case OP_Transaction: {
 
       rc = sqlite3VtabSavepoint(db, SAVEPOINT_BEGIN, p->iStatement-1);
       if( rc==SQLITE_OK ){
-        rc = sqlite3BtreeBeginStmt(pBt, p->iStatement);
+        if( sqlite3BtreeTxnState(pBt)!=SQLITE_TXN_WRITE ){
+          /* An xSavepoint method rolled back the transaction */
+          rc = SQLITE_ABORT_ROLLBACK;
+        }else{
+          rc = sqlite3BtreeBeginStmt(pBt, p->iStatement);
+        }
       }
 
       /* Store the current value of the database handles deferred constraint
@@ -103635,7 +104384,7 @@ case OP_SeekRowid: {        /* jump0, in3, ncycle */
     ** parts of the prepared statement. */
     Mem x = pIn3[0];
     if( (x.flags & (MEM_Str|MEM_Int|MEM_Real|MEM_IntReal))==MEM_Str ){
-      applyNumericAffinity(&x, 1);
+      applyNumericAffinity(&x, INTAFF_FROMTEXT);
     }
     if( x.flags & MEM_Int ){
       iKey = x.u.i;
@@ -105121,7 +105870,7 @@ case OP_Destroy: {     /* out2 */
   assert( pOp->p1>1 );
   pOut = out2Prerelease(p, pOp);
   pOut->flags = MEM_Null;
-  if( db->nVdbeRead > db->nVDestroy+1 ){
+  if( db->nVdbeRead > db->nVDestroy+1 && !sqlite3FaultSim(900) ){
     rc = SQLITE_LOCKED;
     p->errorAction = OE_Abort;
     goto abort_due_to_error;
@@ -105364,8 +106113,12 @@ case OP_ParseSchema: {
 
   iDb = pOp->p1;
   assert( iDb>=0 && iDb<db->nDb );
+  /* The schema might have been reset by SQL that a virtual table method
+  ** ran while this statement was running.  That is harmless when the
+  ** whole schema is about to be reloaded (P4 is NULL). */
   assert( DbHasProperty(db, iDb, DB_SchemaLoaded)
            || db->mallocFailed
+           || pOp->p4.z==0
            || (CORRUPT_DB && (db->flags & SQLITE_NoSchemaError)!=0) );
 
   /* ParseSchema is never invoked on a read-only database */
@@ -105374,6 +106127,8 @@ case OP_ParseSchema: {
 #ifndef SQLITE_OMIT_ALTERTABLE
   if( pOp->p4.z==0 ){
     assert( pOp->p5!=0 );
+    /* Do not free a schema that a virtual table constructor is using */
+    if( db->nSchemaLock ) goto abort_due_to_schema_busy;
     sqlite3ExpireStmtsUsingSchema(db, iDb, p);
     sqlite3SchemaClear(db->aDb[iDb].pSchema);
     db->mDbFlags &= ~DBFLAG_SchemaKnownOk;
@@ -106406,6 +107161,7 @@ case OP_JournalMode: {    /* out2 */
 */
 case OP_Vacuum: {
   assert( p->readOnly==0 );
+  if( db->pParse ) goto abort_due_to_schema_busy;
   rc = sqlite3RunVacuum(&p->zErrMsg, db, pOp->p1,
                         pOp->p2 ? &aMem[pOp->p2] : 0);
   if( rc ) goto abort_due_to_error;
@@ -106542,6 +107298,14 @@ case OP_TableLock: {
 */
 case OP_VBegin: {
   VTable *pVTab;
+  if( db->nNoVtabExec>0 ){
+    /* A virtual table is running one of its own SQLITE_PREPARE_NO_VTAB
+    ** statements, and some function or trigger it started has come back
+    ** here.  The virtual table might not be in a state to be used. */
+    sqlite3VdbeError(p, "unsafe use of a virtual table");
+    rc = SQLITE_ERROR;
+    goto abort_due_to_error;
+  }
   pVTab = pOp->p4.pVtab;
   rc = sqlite3VtabBegin(db, pVTab);
   if( pVTab ) sqlite3VtabImportErrmsg(p, pVTab->pVtab);
@@ -106610,6 +107374,12 @@ case OP_VOpen: {             /* ncycle */
   const sqlite3_module *pModule;
 
   assert( p->bIsReader );
+  if( db->nNoVtabExec>0 ){
+    /* See the comment on the same test in OP_VBegin */
+    sqlite3VdbeError(p, "unsafe use of a virtual table");
+    rc = SQLITE_ERROR;
+    goto abort_due_to_error;
+  }
   pCur = p->apCsr[pOp->p1];
   if( pCur!=0
    && ALWAYS( pCur->eCurType==CURTYPE_VTAB )
@@ -106625,9 +107395,14 @@ case OP_VOpen: {             /* ncycle */
     goto abort_due_to_error;
   }
   pModule = pVtab->pModule;
+  /* Count the new cursor now, so that xOpen cannot drop the table */
+  pVtab->nRef++;
   rc = pModule->xOpen(pVtab, &pVCur);
   sqlite3VtabImportErrmsg(p, pVtab);
-  if( rc ) goto abort_due_to_error;
+  if( rc ){
+    pVtab->nRef--;
+    goto abort_due_to_error;
+  }
 
   /* Initialize sqlite3_vtab_cursor base class */
   pVCur->pVtab = pVtab;
@@ -106636,9 +107411,9 @@ case OP_VOpen: {             /* ncycle */
   pCur = allocateCursor(p, pOp->p1, 0, CURTYPE_VTAB);
   if( pCur ){
     pCur->uc.pVCur = pVCur;
-    pVtab->nRef++;
   }else{
     assert( db->mallocFailed );
+    pVtab->nRef--;
     pModule->xClose(pVCur);
     goto no_mem;
   }
@@ -106658,6 +107433,7 @@ case OP_VOpen: {             /* ncycle */
 */
 case OP_VCheck: {             /* out2 */
   Table *pTab;
+  VTable *pVTable;
   sqlite3_vtab *pVtab;
   const sqlite3_module *pModule;
   char *zErr = 0;
@@ -106669,18 +107445,23 @@ case OP_VCheck: {             /* out2 */
   assert( pTab!=0 );
   assert( pTab->nTabRef>0 );
   assert( IsVirtual(pTab) );
-  if( pTab->u.vtab.p==0 ) break;
-  pVtab = pTab->u.vtab.p->pVtab;
+  /* Use the VTable that belongs to this connection. In shared-cache mode
+  ** the pTab->u.vtab.p list may also contain those of other connections. */
+  pVTable = sqlite3GetVTable(db, pTab);
+  if( pVTable==0 ) break;
+  pVtab = pVTable->pVtab;
   assert( pVtab!=0 );
   pModule = pVtab->pModule;
   assert( pModule!=0 );
   assert( pModule->iVersion>=4 );
   assert( pModule->xIntegrity!=0 );
-  sqlite3VtabLock(pTab->u.vtab.p);
+  sqlite3VtabLock(pVTable);
   assert( pOp->p1>=0 && pOp->p1<db->nDb );
+  pVtab->nRef++;  /* Do not let xIntegrity drop the table */
   rc = pModule->xIntegrity(pVtab, db->aDb[pOp->p1].zDbSName, pTab->zName,
                            pOp->p3, &zErr);
-  sqlite3VtabUnlock(pTab->u.vtab.p);
+  pVtab->nRef--;
+  sqlite3VtabUnlock(pVTable);
   if( rc ){
     sqlite3_free(zErr);
     goto abort_due_to_error;
@@ -106918,7 +107699,9 @@ case OP_VRename: {
   testcase( pName->enc==SQLITE_UTF16LE );
   rc = sqlite3VdbeChangeEncoding(pName, SQLITE_UTF8);
   if( rc ) goto abort_due_to_error;
+  pVtab->nRef++;  /* Do not let xRename drop the table */
   rc = pVtab->pModule->xRename(pVtab, pName->z);
+  pVtab->nRef--;
   if( isLegacy==0 ) db->flags &= ~(u64)SQLITE_LegacyAlter;
   sqlite3VtabImportErrmsg(p, pVtab);
   p->expired = 0;
@@ -106950,7 +107733,8 @@ case OP_VRename: {
 **
 ** P1 is a boolean flag. If it is set to true and the xUpdate call
 ** is successful, then the value returned by sqlite3_last_insert_rowid()
-** is set to the value of the rowid for the row just inserted.
+** is set to the value of the rowid for the row just inserted.  If
+** argv[1] was NULL, then the new rowid is also written into register P3+1.
 **
 ** P5 is the error actions (OE_Replace, OE_Fail, OE_Ignore, etc) to
 ** apply in the case of a constraint failure on an insert or update.
@@ -106976,6 +107760,12 @@ case OP_VUpdate: {
     goto abort_due_to_error;
   }
   pModule = pVtab->pModule;
+  if( pModule->xBegin && !sqlite3VtabInTrans(db, pOp->p4.pVtab) ){
+    /* The transaction was rolled back, perhaps by a nested statement,
+    ** after OP_VBegin ran.  Do not write outside of a transaction. */
+    rc = SQLITE_ABORT_ROLLBACK;
+    goto abort_due_to_error;
+  }
   nArg = pOp->p2;
   assert( pOp->p4type==P4_VTAB );
   if( ALWAYS(pModule->xUpdate) ){
@@ -106990,12 +107780,23 @@ case OP_VUpdate: {
       pX++;
     }
     db->vtabOnConflict = pOp->p5;
+    pVtab->nRef++;  /* Do not let xUpdate drop the table */
     rc = pModule->xUpdate(pVtab, nArg, apArg, &rowid);
+    pVtab->nRef--;
     db->vtabOnConflict = vtabOnConflict;
     sqlite3VtabImportErrmsg(p, pVtab);
+    for(i=0; i<nArg; i++){
+      /* xUpdate might have changed the text encoding of an argument, but
+      ** RETURNING reads these registers afterwards */
+      if( sqlite3VdbeChangeEncoding(apArg[i], encoding) ) goto no_mem;
+    }
     if( rc==SQLITE_OK && pOp->p1 ){
       assert( nArg>1 && apArg[0] && (apArg[0]->flags&MEM_Null) );
       db->lastRowid = rowid;
+      if( apArg[1]->flags & MEM_Null ){
+        /* Store the rowid chosen by xUpdate where RETURNING can see it */
+        sqlite3VdbeMemSetInt64(apArg[1], rowid);
+      }
     }
     if( (rc&0xff)==SQLITE_CONSTRAINT && pOp->p4.pVtab->bConstraint ){
       if( pOp->p5==OE_Ignore ){
@@ -107209,6 +108010,7 @@ case OP_FilterAdd: {
   pIn1 = &aMem[pOp->p1];
   assert( pIn1->flags & MEM_Blob );
   assert( pIn1->n>0 );
+  assert( pIn1->n<=10000000 );  /* Bloom filters never exceed 10MB */
   h = filterHash(aMem, pOp);
 #ifdef SQLITE_DEBUG
   if( db->flags&SQLITE_VdbeTrace ){
@@ -107216,10 +108018,11 @@ case OP_FilterAdd: {
     for(ii=pOp->p3; ii<pOp->p3+pOp->p4.i; ii++){
       registerTrace(ii, &aMem[ii]);
     }
-    printf("hash: %llu modulo %d -> %u\n", h, pIn1->n, (int)(h%pIn1->n));
+    printf("hash: %llu modulo %llu -> %llu\n", h, ((u64)pIn1->n)*8,
+           h%(((u64)pIn1->n)*8));
   }
 #endif
-  h %= (pIn1->n*8);
+  h %= ((u64)pIn1->n)*8;
   pIn1->z[h/8] |= 1<<(h&7);
   break;
 }
@@ -107245,6 +108048,7 @@ case OP_Filter: {          /* jump */
   pIn1 = &aMem[pOp->p1];
   assert( (pIn1->flags & MEM_Blob)!=0 );
   assert( pIn1->n >= 1 );
+  assert( pIn1->n<=10000000 );  /* Bloom filters never exceed 10MB */
   h = filterHash(aMem, pOp);
 #ifdef SQLITE_DEBUG
   if( db->flags&SQLITE_VdbeTrace ){
@@ -107252,10 +108056,11 @@ case OP_Filter: {          /* jump */
     for(ii=pOp->p3; ii<pOp->p3+pOp->p4.i; ii++){
       registerTrace(ii, &aMem[ii]);
     }
-    printf("hash: %llu modulo %d -> %u\n", h, pIn1->n, (int)(h%pIn1->n));
+    printf("hash: %llu modulo %llu -> %llu\n", h, ((u64)pIn1->n)*8,
+           h%(((u64)pIn1->n)*8));
   }
 #endif
-  h %= (pIn1->n*8);
+  h %= ((u64)pIn1->n)*8;
   if( (pIn1->z[h/8] & (1<<(h&7)))==0 ){
     VdbeBranchTaken(1, 2);
     p->aCounter[SQLITE_STMTSTATUS_FILTER_HIT]++;
@@ -107312,6 +108117,23 @@ case OP_Init: {          /* jump0 */
 
   /* OP_Init is always instruction 0 */
   assert( pOp==p->aOp || pOp->opcode==OP_Trace );
+
+#if SQLITE_MAX_RECURSION>0
+  /* Refuse to start the statement if that would exceed the recursion
+  ** limit.  The check is here, rather than in sqlite3_step(), so that
+  ** it runs once per statement and not once per row.  The limit is
+  ** never less than mxRecursion, so the limit only needs to be checked
+  ** when the highwater mark is about to increase. */
+  assert( db->mxRecursion<=db->aLimit[SQLITE_LIMIT_RECURSION] );
+  if( db->nVdbeExec+db->nPrepare>db->mxRecursion ){
+    if( db->nVdbeExec+db->nPrepare>db->aLimit[SQLITE_LIMIT_RECURSION] ){
+      sqlite3VdbeError(p, "recursion limit exceeded");
+      rc = SQLITE_ERROR;
+      goto abort_due_to_error;
+    }
+    db->mxRecursion = db->nVdbeExec+db->nPrepare;
+  }
+#endif
 
 #ifndef SQLITE_OMIT_TRACE
   if( (db->mTrace & (SQLITE_TRACE_STMT|SQLITE_TRACE_LEGACY))!=0
@@ -108180,23 +109002,28 @@ static int blobReadWrite(
       ** using the incremental-blob API, this works. For the sessions module
       ** anyhow.
       */
-      if( sqlite3BtreeCursorIsValidNN(p->pCsr)==0 ){
-        /* If the cursor is not currently valid, try to reseek it. This
-        ** always either fails or finds the correct row - the cursor will
-        ** have been marked permanently CURSOR_INVALID if the open row has
-        ** been deleted.  */
-        int bDiff = 0;
-        rc = sqlite3BtreeCursorRestore(p->pCsr, &bDiff);
-        assert( bDiff==0 || sqlite3BtreeCursorIsValidNN(p->pCsr)==0 );
-      }
-      if( sqlite3BtreeCursorIsValidNN(p->pCsr) ){
-        sqlite3_int64 iKey;
-        iKey = sqlite3BtreeIntegerKey(p->pCsr);
-        assert( v->apCsr[0]!=0 );
-        assert( v->apCsr[0]->eCurType==CURTYPE_BTREE );
-        sqlite3VdbePreUpdateHook(
-            v, v->apCsr[0], SQLITE_DELETE, p->zDb, p->pTab, iKey, -1, p->iCol
-        );
+      if( v->expired==1 ){
+        /* The schema has been reset, so p->pTab may no longer exist */
+        rc = SQLITE_ABORT;
+      }else{
+        if( sqlite3BtreeCursorIsValidNN(p->pCsr)==0 ){
+          /* If the cursor is not currently valid, try to reseek it. This
+          ** always either fails or finds the correct row - the cursor will
+          ** have been marked permanently CURSOR_INVALID if the open row has
+          ** been deleted.  */
+          int bDiff = 0;
+          rc = sqlite3BtreeCursorRestore(p->pCsr, &bDiff);
+          assert( bDiff==0 || sqlite3BtreeCursorIsValidNN(p->pCsr)==0 );
+        }
+        if( sqlite3BtreeCursorIsValidNN(p->pCsr) ){
+          sqlite3_int64 iKey;
+          iKey = sqlite3BtreeIntegerKey(p->pCsr);
+          assert( v->apCsr[0]!=0 );
+          assert( v->apCsr[0]->eCurType==CURTYPE_BTREE );
+          sqlite3VdbePreUpdateHook(
+              v, v->apCsr[0], SQLITE_DELETE, p->zDb, p->pTab, iKey, -1, p->iCol
+          );
+        }
       }
     }
     if( rc==SQLITE_OK ){
@@ -110258,17 +111085,21 @@ SQLITE_PRIVATE int sqlite3VdbeSorterWrite(
 
   assert( pCsr->eCurType==CURTYPE_SORTER );
   pSorter = pCsr->uc.pSorter;
-  getVarint32NR((const u8*)&pVal->z[1], t);
-  if( t>0 && t<10 ){
-    if( t==7 ){
-      pSorter->typeMask &= SORTER_TYPE_REAL;
-    }else{
-      pSorter->typeMask &= (SORTER_TYPE_INTEGER|SORTER_TYPE_REAL);
-    }
-  }else if( t>10 && (t & 0x01) ){
-    pSorter->typeMask &= SORTER_TYPE_TEXT;
-  }else{
+  if( pVal->z[0] & 0x80 ){
     pSorter->typeMask = 0;
+  }else{
+    getVarint32NR((const u8*)&pVal->z[1],t);
+    if( t>0 && t<10 ){
+      if( t==7 ){
+        pSorter->typeMask &= SORTER_TYPE_REAL;
+      }else{
+        pSorter->typeMask &= (SORTER_TYPE_INTEGER|SORTER_TYPE_REAL);
+      }
+    }else if( t>10 && (t & 0x01) ){
+      pSorter->typeMask &= SORTER_TYPE_TEXT;
+    }else{
+      pSorter->typeMask = 0;
+    }
   }
 
   assert( pSorter );
@@ -112501,6 +113332,17 @@ static void incrAggFunctionDepth(Expr *pExpr, int N){
 static void resolveSetOneExprSubtypeArg(Expr*, int);
 static void resolveSetExprSubtypeArg(ExprList*, int);
 
+#if SQLITE_MAX_EXPR_DEPTH>0
+/*
+** Walker callback used by resolveAlias() to count SELECT statements.
+*/
+static int resolveCountSelect(Walker *pWalker, Select *NotUsed){
+  UNUSED_PARAMETER(NotUsed);
+  pWalker->u.n++;
+  return WRC_Continue;
+}
+#endif
+
 /*
 ** Turn the pExpr expression into an alias for the iCol-th column of the
 ** result set in pEList.
@@ -112538,6 +113380,23 @@ static void resolveAlias(
   assert( !ExprHasProperty(pExpr, EP_Reduced|EP_TokenOnly) );
   if( pExpr->pAggInfo ) return;
   db = pParse->db;
+#if SQLITE_MAX_EXPR_DEPTH>0
+  if( ExprHasProperty(pOrig, EP_Subquery) ){
+    /* Each alias expansion copies the subqueries of pOrig, and nested
+    ** aliases can make the number of copies grow exponentially.  Limit
+    ** the total number of copies. */
+    Walker w;
+    memset(&w, 0, sizeof(w));
+    w.xExprCallback = sqlite3ExprWalkNoop;
+    w.xSelectCallback = resolveCountSelect;
+    sqlite3WalkExpr(&w, pOrig);
+    pParse->nAliasSel += w.u.n;
+    if( pParse->nAliasSel>db->aLimit[SQLITE_LIMIT_EXPR_DEPTH] ){
+      sqlite3ErrorMsg(pParse, "too many subqueries copied by aliases");
+      return;
+    }
+  }
+#endif
   bSubtArg = ExprHasProperty(pExpr, EP_SubtArg);
   pDup = sqlite3ExprDup(db, pOrig, 0);
   if( db->mallocFailed ){
@@ -113319,8 +114178,12 @@ lookupname_end:
         assert( pExpr->x.pList==pFJMatch );
         assert( pFJMatch->nExpr>0 );
         for(i=0; i<pFJMatch->nExpr; i++){
-          assert( pFJMatch->a[i].pExpr->op==TK_COLUMN );
-          sqlite3AuthRead(pParse,pFJMatch->a[i].pExpr,pSchema,pNC->pSrcList);
+          Expr *pE = pFJMatch->a[i].pExpr;
+          assert( pE->op==TK_COLUMN );
+          assert( pE->y.pTab!=0 );
+          /* Use the schema of the table that this term reads, which may
+          ** differ from pSchema, the schema of the last match. */
+          sqlite3AuthRead(pParse, pE, pE->y.pTab->pSchema, pNC->pSrcList);
         }
       }else if( pExpr->op==TK_COLUMN || pExpr->op==TK_TRIGGER ){
         sqlite3AuthRead(pParse, pExpr, pSchema, pNC->pSrcList);
@@ -114515,6 +115378,7 @@ static int resolveSelectStep(Walker *pWalker, Select *p){
         if( pOuterNC ){
           assert( pItem->fg.isCorrelated==0 && pOuterNC->nRef>=nRef );
           pItem->fg.isCorrelated = (pOuterNC->nRef>nRef);
+          if( pItem->fg.isCorrelated ) pParse->bCorrelFrom = 1;
         }
       }
     }
@@ -115082,9 +115946,14 @@ SQLITE_PRIVATE int sqlite3ExprDataType(const Expr *pExpr){
 */
 SQLITE_PRIVATE int sqlite3ExprTextMayBeNumeric(const Expr *pExpr){
   if( sqlite3ExprDataType(pExpr) & 0x01 ) return 1;
-  pExpr = sqlite3ExprSkipCollate((Expr*)pExpr);
-  if( pExpr->op==TK_COLUMN ){
+  while( pExpr->op==TK_COLLATE || pExpr->op==TK_IF_NULL_ROW ){
+    pExpr = pExpr->pLeft;
+  }
+  if( pExpr->op==TK_COLUMN
+   || (pExpr->op==TK_AGG_COLUMN && pExpr->y.pTab!=0)
+  ){
     assert( ExprUseYTab(pExpr) && pExpr->y.pTab!=0 );
+    assert( pExpr->iColumn<pExpr->y.pTab->nCol );
     /* A rowid is numeric, so sqlite3ExprDataType() has already returned. */
     if( ALWAYS(pExpr->iColumn>=0)
      && (pExpr->y.pTab->aCol[pExpr->iColumn].colFlags & COLFLAG_NOTTEXT)!=0
@@ -115114,7 +115983,7 @@ SQLITE_PRIVATE Expr *sqlite3ExprAddCollateToken(
     assert( pExpr!=0 );
     if( pNew ){
       pNew->pLeft = pExpr;
-      pNew->flags |= EP_Collate|EP_Skip;
+      pNew->flags |= EP_Collate|EP_Skip|(pExpr->flags & EP_Propagate);
 #if SQLITE_MAX_EXPR_DEPTH>0
       pNew->nHeight = pExpr->nHeight+1;
       sqlite3ExprCheckHeight(pParse, pNew->nHeight);
@@ -115189,12 +116058,18 @@ SQLITE_PRIVATE CollSeq *sqlite3ExprCollSeq(Parse *pParse, const Expr *pExpr){
   while( p ){
     int op = p->op;
     if( op==TK_REGISTER ) op = p->op2;
-    if( (op==TK_AGG_COLUMN && p->y.pTab!=0)
+    if( op==TK_AGG_COLUMN && p->y.pTab==0 ){
+      /* An indexed expression read from an index.  Use the operator of
+      ** the original expression.  See aggregateIdxEprRefToColCallback(). */
+      op = p->op2;
+    }          /* This term --v-- helps the code run faster (gcc-13.3.0 -Os) */
+    if( (op==TK_AGG_COLUMN && ALWAYS(p->y.pTab!=0))
      || op==TK_COLUMN || op==TK_TRIGGER
     ){
       int j;
       assert( ExprUseYTab(p) );
       assert( p->y.pTab!=0 );
+      assert( p->iColumn<p->y.pTab->nCol );
       if( (j = p->iColumn)>=0 ){
         const char *zColl = sqlite3ColumnColl(&p->y.pTab->aCol[j]);
         pColl = sqlite3FindCollSeq(db, ENC(db), zColl, 0);
@@ -115224,9 +116099,9 @@ SQLITE_PRIVATE CollSeq *sqlite3ExprCollSeq(Parse *pParse, const Expr *pExpr){
         Expr *pNext  = p->pRight;
         /* The Expr.x union is never used at the same time as Expr.pRight */
         assert( !ExprUseXList(p) || p->x.pList==0 || p->pRight==0 );
-        if( ExprUseXList(p) && p->x.pList!=0 && !db->mallocFailed ){
+        if( ALWAYS(ExprUseXList(p)) && p->x.pList!=0 && !db->mallocFailed ){
           int i;
-          for(i=0; i<p->x.pList->nExpr; i++){
+          for(i=0; ALWAYS(i<p->x.pList->nExpr); i++){
             if( ExprHasProperty(p->x.pList->a[i].pExpr, EP_Collate) ){
               pNext = p->x.pList->a[i].pExpr;
               break;
@@ -116168,9 +117043,9 @@ static SQLITE_NOINLINE Expr *exprSandbox(Parse *pParse, Expr *pOrig){
   if( pOrig->x.pList==0 ) goto sandbox_violation;
   a = pOrig->x.pList->a;
   if( pOrig->x.pList->nExpr!=3
-   || sqlite3ExprCompare(pParse, a[0].pExpr, a[2].pExpr, 0)!=0
    || sqlite3ExprIsConstant(pParse, a[0].pExpr)==0
    || sqlite3ExprIsConstantOrFunction(a[0].pExpr, 0)==0
+   || sqlite3ExprCompare(pParse, a[0].pExpr, a[2].pExpr, 0)!=0
    || sqlite3ExprContainsSubquery(pMid = a[1].pExpr)
   ){
     goto sandbox_violation;
@@ -116568,8 +117443,8 @@ static int exprStructSize(const Expr *p){
 ** of dupedExprStructSize() contain multiple assert() statements that attempt
 ** to enforce this constraint.
 */
-static int dupedExprStructSize(const Expr *p, int flags){
-  int nSize;
+static u32 dupedExprStructSize(const Expr *p, int flags){
+  u32 nSize;
   assert( flags==EXPRDUP_REDUCE || flags==0 ); /* Only one flag value allowed */
   assert( EXPR_FULLSIZE<=0xfff );
   assert( (0xfff & (EP_Reduced|EP_TokenOnly))==0 );
@@ -116591,11 +117466,12 @@ static int dupedExprStructSize(const Expr *p, int flags){
 
 /*
 ** This function returns the space in bytes required to store the copy
-** of the Expr structure and a copy of the Expr.u.zToken string (if that
+** of the Expr structure (just the one Expr itself, excluding its
+** children) and a copy of the Expr.u.zToken string (if that
 ** string is defined.)
 */
-static int dupedExprNodeSize(const Expr *p, int flags){
-  int nByte = dupedExprStructSize(p, flags) & 0xfff;
+static u64 dupedExprNodeSize(const Expr *p, int flags){
+  u64 nByte = dupedExprStructSize(p, flags) & 0xfff;
   if( !ExprHasProperty(p, EP_IntValue) && p->u.zToken ){
     nByte += sqlite3Strlen30NN(p->u.zToken)+1;
   }
@@ -118176,6 +119052,7 @@ SQLITE_PRIVATE int sqlite3ExprIsInteger(const Expr *p, int *pValue, Parse *pPars
         ){
           *pValue = (int)vv;
           rc = 1;
+          if( bRSI && vv<=1 ) bRSI = 2;
         }
         sqlite3ValueFree(pVal);
       }
@@ -118652,11 +119529,17 @@ SQLITE_PRIVATE int sqlite3FindInIndex(
   ** and the RHS is not constant or has two or fewer terms,
   ** then it is not worth creating an ephemeral table to evaluate
   ** the IN operator so return IN_INDEX_NOOP.
+  **
+  ** Also return IN_INDEX_NOOP if the LHS has TEXT affinity but might be
+  ** a number, as can the USING column of a FULL JOIN.  The ephemeral table
+  ** would compare such a number as text, but the == operator does not.
   */
   if( eType==0
    && (inFlags & IN_INDEX_NOOP_OK)
    && ExprUseXList(pX)
-   && (!sqlite3InRhsIsConstant(pParse,pX) || pX->x.pList->nExpr<=2)
+   && (!sqlite3InRhsIsConstant(pParse,pX) || pX->x.pList->nExpr<=2
+       || (sqlite3ExprAffinity(pX->pLeft)==SQLITE_AFF_TEXT
+           && sqlite3ExprTextMayBeNumeric(pX->pLeft)))
   ){
     pParse->nTab--;  /* Back out the allocation of the unused cursor */
     iTab = -1;       /* Cursor is not allocated */
@@ -119105,6 +119988,7 @@ SQLITE_PRIVATE int sqlite3CodeSubselect(Parse *pParse, Expr *pExpr){
   SelectDest dest;            /* How to deal with SELECT result */
   int nReg;                   /* Registers to allocate */
   Expr *pLimit;               /* New limit expression */
+  Select *pX;                 /* For searching the compound for DISTINCT */
 #ifdef SQLITE_ENABLE_STMT_SCANSTATUS
   int addrExplain;            /* Address of OP_Explain instruction */
 #endif
@@ -119168,7 +120052,12 @@ SQLITE_PRIVATE int sqlite3CodeSubselect(Parse *pParse, Expr *pExpr){
   pParse->nMem += nReg;
   if( pExpr->op==TK_SELECT ){
     dest.eDest = SRT_Mem;
-    if( (pSel->selFlags&SF_Distinct) && pSel->pLimit && pSel->pLimit->pRight ){
+    pX = 0;
+    if( pSel->pLimit && pSel->pLimit->pRight ){
+      /* Look for DISTINCT on any arm of a compound SELECT */
+      for(pX=pSel; pX && (pX->selFlags&SF_Distinct)==0; pX=pX->pPrior){}
+    }
+    if( pX ){
       /* If there is both a DISTINCT and an OFFSET clause, then allocate
       ** a separate dest.iSdst array for sqlite3Select() and other
       ** routines to populate. In this case results will be copied over
@@ -119437,9 +120326,10 @@ static void sqlite3ExprCodeIN(
     */
     if( nVector==1 ){
       char aff = zAff[0];
-      if( aff>=SQLITE_AFF_TEXT && aff!=sqlite3ExprAffinity(pLeft) ){
-        /* The OP_Affinity below may change the value. In this case, create a
-        ** copy of rLhs to run OP_Affinity on, in case the original register
+      if( aff>=SQLITE_AFF_TEXT ){
+        /* The OP_Affinity below may change the value, even if pLeft has the
+        ** same affinity, as with the USING column of a FULL JOIN.  So run
+        ** OP_Affinity on a copy of rLhs, in case the original register
         ** is used again (e.g. if it is TK_AGG_COLUMN).  */
         int rTmp = sqlite3GetTempReg(pParse);
         sqlite3VdbeAddOp3(v, OP_Copy, rLhs, rTmp, 0);
@@ -119695,25 +120585,35 @@ SQLITE_PRIVATE void sqlite3ExprCodeGeneratedColumn(
 ){
   int iAddr;
   Vdbe *v = pParse->pVdbe;
-  int nErr = pParse->nErr;
+  u32 nErr = pParse->nErr;
+  u8 bClrSubtype = pParse->bClrSubtype;
+  Expr *pExpr = sqlite3ColumnExpr(pTab,pCol);
+#if SQLITE_MAX_EXPR_DEPTH>0
+  int nDepth = 1 + (ALWAYS(pExpr!=0) ? pExpr->nHeight : 0);
+#endif
   assert( v!=0 );
   assert( pParse->iSelfTab!=0 );
 #if SQLITE_MAX_EXPR_DEPTH>0
   /* Limit the depth of generated columns that depend on other generated
-  ** columns, to avoid a stack overflow. */
-  if( pParse->nNestSel >= pParse->db->aLimit[SQLITE_LIMIT_EXPR_DEPTH] ){
+  ** columns, to avoid a stack overflow.  Each column counts for the
+  ** height of its expression, since coding it recurses that deep. */
+  if( pParse->nNestSel+nDepth > pParse->db->aLimit[SQLITE_LIMIT_EXPR_DEPTH] ){
     sqlite3ErrorMsg(pParse, "generated columns nested too deep");
     pParse->db->errByteOffset = -1;
     return;
   }
-  pParse->nNestSel++;
+  pParse->nNestSel += nDepth;
 #endif
   if( pParse->iSelfTab>0 ){
     iAddr = sqlite3VdbeAddOp3(v, OP_IfNullRow, pParse->iSelfTab-1, 0, regOut);
   }else{
     iAddr = 0;
   }
-  sqlite3ExprCodeCopy(pParse, sqlite3ColumnExpr(pTab,pCol), regOut);
+  /* If the generated column is a copy of some other column of a new row, it
+  ** must not inherit a subtype that will not be there when it is read back. */
+  pParse->bClrSubtype = (pParse->iSelfTab<0);
+  sqlite3ExprCodeCopy(pParse, pExpr, regOut);
+  pParse->bClrSubtype = bClrSubtype;
   if( (pCol->colFlags & COLFLAG_VIRTUAL)!=0
    && (pTab->tabFlags & TF_Strict)!=0
   ){
@@ -119726,7 +120626,7 @@ SQLITE_PRIVATE void sqlite3ExprCodeGeneratedColumn(
   if( iAddr ) sqlite3VdbeJumpHere(v, iAddr);
   if( pParse->nErr>nErr ) pParse->db->errByteOffset = -1;
 #if SQLITE_MAX_EXPR_DEPTH>0
-  pParse->nNestSel--;
+  pParse->nNestSel -= nDepth;
   assert( pParse->nNestSel>=0 );
 #endif
 }
@@ -119746,6 +120646,7 @@ SQLITE_PRIVATE void sqlite3ExprCodeGetColumnOfTable(
   assert( v!=0 );
   assert( pTab!=0 );
   assert( iCol!=XN_EXPR );
+  assert( iCol<pTab->nCol );
   if( iCol<0 || iCol==pTab->iPKey ){
     sqlite3VdbeAddOp2(v, OP_Rowid, iTabCur, regOut);
     VdbeComment((v, "%s.rowid", pTab->zName));
@@ -119829,7 +120730,8 @@ SQLITE_PRIVATE void sqlite3ExprToRegister(Expr *pExpr, int iReg){
   if( p->op==TK_REGISTER ){
     assert( p->iTable==iReg );
   }else{
-    p->op2 = p->op;
+    /* An indexed expression keeps the operator it already saved */
+    if( p->op!=TK_AGG_COLUMN || p->y.pTab!=0 ) p->op2 = p->op;
     p->op = TK_REGISTER;
     p->iTable = iReg;
     ExprClearProperty(p, EP_Skip);
@@ -120034,6 +120936,39 @@ static int exprNodeCanReturnSubtype(Walker *pWalker, Expr *pExpr){
    || pExpr->op==TK_COLLATE || pExpr->op==TK_CAST
   ){
     return WRC_Continue;
+  }
+#ifndef SQLITE_OMIT_GENERATED_COLUMNS
+  if( (pExpr->op==TK_COLUMN || pExpr->op==TK_AGG_COLUMN)
+   && ALWAYS(ExprUseYTab(pExpr))
+   && pExpr->y.pTab!=0
+   && pExpr->iColumn>=0
+   && !IsVirtual(pExpr->y.pTab)
+   && ALWAYS(pExpr->iColumn<pExpr->y.pTab->nCol)
+  ){
+    Table *pTab = pExpr->y.pTab;
+    Column *pCol = &pTab->aCol[pExpr->iColumn];
+    if( (pCol->colFlags & COLFLAG_VIRTUAL)
+     && !(pCol->colFlags & COLFLAG_BUSY)
+    ){
+      pCol->colFlags |= COLFLAG_BUSY;
+      if( sqlite3ExprCanReturnSubtype(pWalker->pParse,
+                                      sqlite3ColumnExpr(pTab,pCol)) ){
+        pWalker->eCode = 1;
+      }
+      pCol->colFlags &= ~COLFLAG_BUSY;
+      if( pWalker->eCode ) return WRC_Abort;
+    }
+    return WRC_Prune;
+  }
+#endif
+  if( pExpr->op==TK_SUBTYPE ){
+    /* A TK_SUBTYPE with a non-NULL pRight may return a subtype. */
+    if( ALWAYS(pExpr->pRight) ){
+      pWalker->eCode = 1;
+      return WRC_Abort;
+    }else{
+      return WRC_Prune;
+    }
   }
   if( pExpr->op!=TK_FUNCTION && pExpr->op!=TK_AGG_FUNCTION ){
     return WRC_Prune;
@@ -120424,9 +121359,17 @@ expr_code_doover:
               sqlite3ExprCodeGeneratedColumn(pParse, pTab, pCol, iSrc);
             }
             pCol->colFlags &= ~(COLFLAG_BUSY|COLFLAG_NOTAVAIL);
+            if( pParse->bClrSubtype && (pCol->colFlags & COLFLAG_STORED)!=0 ){
+              sqlite3VdbeAddOp1(v, OP_ClrSubtype, iSrc);
+            }
+            /* The subtype of a VIRTUAL column is not cleared, as the same
+            ** subtype is generated when the column is read back. */
             return iSrc;
-          }else
+          }
 #endif /* SQLITE_OMIT_GENERATED_COLUMNS */
+          if( pParse->bClrSubtype ){
+            sqlite3VdbeAddOp1(v, OP_ClrSubtype, iSrc);
+          }
           if( pCol->affinity==SQLITE_AFF_REAL ){
             sqlite3VdbeAddOp2(v, OP_SCopy, iSrc, target);
             sqlite3VdbeAddOp1(v, OP_RealAffinity, target);
@@ -120447,9 +121390,22 @@ expr_code_doover:
       }
       assert( ExprUseYTab(pExpr) );
       assert( pExpr->y.pTab!=0 );
-      iReg = sqlite3ExprCodeGetColumn(pParse, pExpr->y.pTab,
-                               pExpr->iColumn, iTab, target,
-                               pExpr->op2);
+
+      {
+        IndexedExpr *pSaved = pParse->pIdxEpr;
+        if( ExprHasProperty(pExpr, EP_SubtArg)
+         && sqlite3ExprCanReturnSubtype(pParse, pExpr)
+        ){
+          /* This must be a VIRTUAL column. If it might have a subtype, and
+          ** it matters in this context, temporarily set pIdxEpr==0 to
+          ** ensure that the value is not read from an index (in which case
+          ** it would not have the subtype).  */
+          pParse->pIdxEpr = 0;
+        }
+        iReg = sqlite3ExprCodeGetColumn(pParse, pExpr->y.pTab,
+            pExpr->iColumn, iTab, target, pExpr->op2);
+        pParse->pIdxEpr = pSaved;
+      }
       return iReg;
     }
     case TK_INTEGER: {
@@ -120753,6 +121709,7 @@ expr_code_doover:
         }
       }
       if( pFarg ){
+        u8 bClrSubtypeSave = pParse->bClrSubtype;
         if( constMask ){
           r1 = pParse->nMem+1;
           pParse->nMem += nFarg;
@@ -120782,7 +121739,13 @@ expr_code_doover:
           }
         }
 
+        if( pParse->iSelfTab<0 && (pDef->funcFlags & SQLITE_SUBTYPE)!=0 ){
+          /* This function can see the subtypes of its arguments. Ensure that
+          ** any new row values used by the arguments do not have subtypes. */
+          pParse->bClrSubtype = 1;
+        }
         sqlite3ExprCodeExprList(pParse, pFarg, r1, 0, SQLITE_ECEL_FACTOR);
+        pParse->bClrSubtype = bClrSubtypeSave;
       }else{
         r1 = 0;
       }
@@ -120967,6 +121930,23 @@ expr_code_doover:
 
     case TK_VECTOR: {
       sqlite3ErrorMsg(pParse, "row value misused");
+      break;
+    }
+
+    /* TK_SUBTYPE nodes are generated only by the window-function rewrite
+    ** in window.c. If pRight is NULL, return the subtype of pLeft as an
+    ** integer (NULL for no subtype). Otherwise, return the value of pLeft
+    ** with its subtype set to the integer (or NULL) value of pRight. */
+    case TK_SUBTYPE: {
+      if( pExpr->pRight==0 ){
+        r1 = sqlite3ExprCodeTemp(pParse, pExpr->pLeft, &regFree1);
+        sqlite3VdbeAddOp2(v, OP_GetSubtype, r1, target);
+      }else{
+        sqlite3ExprCode(pParse, pExpr->pLeft, target);
+        r2 = sqlite3ExprCodeTemp(pParse, pExpr->pRight, &regFree2);
+        sqlite3VdbeAddOp2(v, OP_SetSubtype, r2, target);
+      }
+      inReg = target;
       break;
     }
 
@@ -121916,8 +122896,8 @@ static SQLITE_NOINLINE int exprCompareVariable(
 **
 ** If pParse is not NULL and SQLITE_EnableQPSG is off then TK_VARIABLE
 ** terms in pA with bindings in pParse->pReprepare can be matched against
-** literals in pB.  The pParse->pVdbe->expmask bitmask is updated for
-** each variable referenced.
+** literals in pB.  Each variable referenced is marked so that a new
+** binding causes a reprepare.  See sqlite3VdbeReprepareOnBind().
 */
 SQLITE_PRIVATE int sqlite3ExprCompare(
   const Parse *pParse,
@@ -122194,8 +123174,8 @@ static int sqlite3ExprIsIIF(sqlite3 *db, const Expr *pExpr){
 ** Expr.iTable<0 then assume a table number given by iTab.
 **
 ** If pParse is not NULL, then the values of bound variables in pE1 are
-** compared against literal values in pE2 and pParse->pVdbe->expmask is
-** modified to record which bound variables are referenced.  If pParse
+** compared against literal values in pE2, and each bound variable that
+** is referenced is marked for reprepare-on-bind.  If pParse
 ** is NULL, then false will be returned if pE1 contains any bound variables.
 **
 ** When in doubt, return false.  Returning true might give a performance
@@ -122703,6 +123683,13 @@ static void findOrCreateAggInfoColumn(
      && pCol->iColumn==pExpr->iColumn
      && pExpr->op!=TK_IF_NULL_ROW
     ){
+      /* If this instance of the column is an argument to a function
+      ** that takes subtypes, set the flag on pCol->pCExpr as well. This
+      ** is so that it doesn't read the column from an index if the
+      ** column is actually a VIRTUAL column.  tag-20261218-01 */
+      if( pCol->pCExpr ){
+        pCol->pCExpr->flags |= (pExpr->flags & EP_SubtArg);
+      }
       goto fix_up_expr;
     }
   }
@@ -122815,7 +123802,11 @@ static int analyzeAggregate(Walker *pWalker, Expr *pExpr){
       tmp.iTable = pIEpr->iIdxCur;
       tmp.iColumn = pIEpr->iIdxCol;
       findOrCreateAggInfoColumn(pParse, pAggInfo, &tmp);
-      if( pParse->nErr ){ return WRC_Abort; }
+      if( pParse->nErr ){
+        assert( tmp.pAggInfo==0 || pAggInfo->aCol[tmp.iAgg].pCExpr==&tmp );
+        if( tmp.pAggInfo ) pAggInfo->aCol[tmp.iAgg].pCExpr = 0;
+        return WRC_Abort;
+      }
       assert( pAggInfo->aCol!=0 );
       assert( tmp.iAgg<pAggInfo->nColumn );
       pAggInfo->aCol[tmp.iAgg].pCExpr = pExpr;
@@ -123319,7 +124310,7 @@ SQLITE_PRIVATE void sqlite3AlterRenameTable(
 
   /* figure out how many UTF-8 characters are in zName */
   zTabName = pTab->zName;
-  nTabName = sqlite3Utf8CharLen(zTabName, -1);
+  nTabName = sqlite3Utf8CharLen(zTabName);
 
   /* Rewrite all CREATE TABLE, INDEX, TRIGGER or VIEW statements in
   ** the schema to use the new table name, and update the tbl_name and
@@ -126116,7 +127107,8 @@ static int alterFindCol(Parse *pParse, Table *pTab, Token *pCol, int *piCol){
     const char *zDb = db->aDb[sqlite3SchemaToIndex(db, pTab->pSchema)].zDbSName;
     const char *zCol = pTab->aCol[iCol].zCnName;
     if( sqlite3AuthCheck(pParse, SQLITE_ALTER_TABLE, zDb, pTab->zName, zCol) ){
-      pTab = 0;
+      iCol = -1;
+      rc = SQLITE_AUTH;
     }
   }
 #endif
@@ -126437,10 +127429,8 @@ static void checkTypeFunc(
   sqlite3_stmt *pStmt = 0;
   char *zSql;
   int rc;
-
 #ifndef SQLITE_OMIT_AUTHORIZATION
   sqlite3_xauth xAuth = db->xAuth;
-  db->xAuth = 0;
 #endif
 
   (void)NotUsed;
@@ -126452,6 +127442,9 @@ static void checkTypeFunc(
     sqlite3_result_error_nomem(ctx);
     return;
   }
+#ifndef SQLITE_OMIT_AUTHORIZATION
+  db->xAuth = 0;
+#endif
   rc = sqlite3_prepare_v2(db, zSql, -1, &pStmt, 0);
   sqlite3DbFree(db, zSql);
   if( rc==SQLITE_OK ){
@@ -128093,9 +129086,9 @@ static int analysisLoader(void *pData, int argc, char **argv, char **NotUsed){
   const char *z;
 
   assert( argc==3 );
-  UNUSED_PARAMETER2(NotUsed, argc);
+  UNUSED_PARAMETER(NotUsed);
 
-  if( argv==0 || argv[0]==0 || argv[2]==0 ){
+  if( NEVER(argc<3) || argv==0 || argv[0]==0 || argv[2]==0 ){
     return 0;
   }
   pTable = sqlite3FindTable(pInfo->db, argv[0], pInfo->zDatabase);
@@ -128623,6 +129616,13 @@ static void attachFunc(
   if( zFile==0 ) zFile = "";
   if( zName==0 ) zName = "";
 
+  /* The statement being prepared might hold pointers into db->aDb[] */
+  if( db->pParse ){
+    zErrDyn = sqlite3MPrintf(db, "cannot ATTACH database while another "
+                                 "statement is being prepared");
+    goto attach_error;
+  }
+
 #ifndef SQLITE_OMIT_DESERIALIZE
 # define REOPEN_AS_MEMDB(db)  (db->init.reopenMemdb)
 #else
@@ -128839,6 +129839,11 @@ static void detachFunc(
   UNUSED_PARAMETER(NotUsed);
 
   if( zName==0 ) zName = "";
+  if( db->pParse ){
+    sqlite3_snprintf(sizeof(zErr),zErr, "cannot DETACH database while "
+                                        "another statement is being prepared");
+    goto detach_error;
+  }
   for(i=0; i<db->nDb; i++){
     pDb = &db->aDb[i];
     if( pDb->pBt==0 ) continue;
@@ -129383,6 +130388,11 @@ static int SQLITE_NOINLINE realAuthCheck(
   testcase( pParse->zAuthContext==0 );
 
   rc = db->xAuth(db->pAuthArg,code,zArg1,zArg2,zArg3,pParse->zAuthContext);
+  if( rc==SQLITE_IGNORE && code==SQLITE_SELECT ){
+    /* There is no way to leave out just part of a query, so treat
+    ** SQLITE_IGNORE on a SELECT as SQLITE_DENY. */
+    rc = SQLITE_DENY;
+  }
   if( rc==SQLITE_DENY ){
     sqlite3ErrorMsg(pParse, "not authorized");
     pParse->rc = SQLITE_AUTH;
@@ -129717,6 +130727,16 @@ SQLITE_PRIVATE void sqlite3FinishCoding(Parse *pParse){
   assert( v!=0 || pParse->nErr );
   assert( db->mallocFailed==0 || pParse->nErr );
   if( pParse->nErr==0 ){
+#if defined(SQLITE_EXTRA_BOUNDS_CHECKING)
+    if( (u64)pParse->nMem+(u64)pParse->nTab+pParse->nMaxArg >= 0x7fffff00 ){
+      pParse->rc = SQLITE_ERROR;
+      return;
+    }
+    if( (u32)pParse->nVar >= (1u<<(sizeof(ynVar)*8-1)) ){
+      pParse->rc = SQLITE_ERROR;
+      return;
+    }
+#endif /* SQLITE_EXTRA_BOUNDS_CHECKING */
     /* A minimum of one cursor is required if autoincrement is used
     *  See ticket [a696379c1f08866] */
     assert( pParse->usesAinc==0 || pParse->nTab>0 );
@@ -129758,7 +130778,7 @@ SQLITE_PRIVATE void sqlite3NestedParse(Parse *pParse, const char *zFormat, ...){
     ** exceeds SQLITE_LIMIT_LENGTH.  In the latter case, we need to set
     ** an error */
     if( !db->mallocFailed ) pParse->rc = SQLITE_TOOBIG;
-    pParse->nErr++;
+    sqlite3ParseErrorIncr(pParse);
     return;
   }
   pParse->nested++;
@@ -130119,16 +131139,22 @@ SQLITE_PRIVATE void sqlite3ResetAllSchemasOfConnection(sqlite3 *db){
         sqlite3SchemaClear(pDb->pSchema);
       }else{
         DbSetProperty(db, i, DB_ResetWanted);
+        db->bPendingSchemaReset = 1;
       }
     }
   }
   sqlite3ExpirePreparedStatements(db, 0);
   db->mDbFlags &= ~(DBFLAG_SchemaChange|DBFLAG_SchemaKnownOk);
-  sqlite3VtabUnlockList(db);
-  sqlite3BtreeLeaveAll(db);
   if( db->nSchemaLock==0 ){
     sqlite3CollapseDatabaseArray(db);
   }
+  /* Run xDisconnect only after the aDb[] array is consistent again, as
+  ** xDisconnect might run SQL that reads the schema.  If a statement is
+  ** still running, perhaps halting after a rollback, leave the xDisconnect
+  ** calls for the next sqlite3_prepare(), since SQL run now could start a
+  ** new transaction that nothing would commit or roll back. */
+  if( db->nVdbeActive==0 ) sqlite3VtabUnlockList(db);
+  sqlite3BtreeLeaveAll(db);
 }
 
 /*
@@ -130728,6 +131754,9 @@ static void sqlite3ForceNotReadOnly(Parse *pParse){
 ** when the "TEMP" or "TEMPORARY" keyword occurs in between
 ** CREATE and TABLE.
 **
+** pModule is the name of the module for a CREATE VIRTUAL TABLE statement,
+** or NULL for any other kind of table.
+**
 ** The new table record is initialized and put in pParse->pNewTable.
 ** As more of the CREATE TABLE statement is parsed, additional action
 ** routines will be called to add more information to this record.
@@ -130740,9 +131769,10 @@ SQLITE_PRIVATE void sqlite3StartTable(
   Token *pName2,   /* Second part of the name of the table or view */
   int isTemp,      /* True if this is a TEMP table */
   int isView,      /* True if this is a VIEW */
-  int isVirtual,   /* True if this is a VIRTUAL table */
+  Token *pModule,  /* Module name if this is a VIRTUAL table, or NULL */
   int noErr        /* Do nothing if table already exists */
 ){
+  int isVirtual = pModule!=0;  /* True if this is a VIRTUAL table */
   Table *pTable;
   char *zName = 0; /* The name of the new table */
   sqlite3 *db = pParse->db;
@@ -130795,7 +131825,13 @@ SQLITE_PRIVATE void sqlite3StartTable(
     if( sqlite3AuthCheck(pParse, SQLITE_INSERT, SCHEMA_TABLE(isTemp), 0, zDb) ){
       goto begin_table_error;
     }
-    if( !isVirtual && sqlite3AuthCheck(pParse, (int)aCode[isTemp+2*isView],
+    if( isVirtual ){
+      /* A virtual table also needs permission for its module */
+      char *zMod = sqlite3NameFromToken(db, pModule);
+      int rc = sqlite3AuthCheck(pParse, SQLITE_CREATE_VTABLE, zName, zMod, zDb);
+      sqlite3DbFree(db, zMod);
+      if( rc ) goto begin_table_error;
+    }else if( sqlite3AuthCheck(pParse, (int)aCode[isTemp+2*isView],
                                        zName, 0, zDb) ){
       goto begin_table_error;
     }
@@ -130813,11 +131849,10 @@ SQLITE_PRIVATE void sqlite3StartTable(
     char *zDb = db->aDb[iDb].zDbSName;
     pTable = sqlite3FindTable(db, zName, zDb);
     if( pTable ){
-      if( !noErr ){
+      if( !noErr || db->init.busy ){
         sqlite3ErrorMsg(pParse, "%s %T already exists",
                         (IsView(pTable)? "view" : "table"), pName);
       }else{
-        assert( !db->init.busy || CORRUPT_DB );
         sqlite3CodeVerifySchema(pParse, iDb);
         sqlite3ForceNotReadOnly(pParse);
       }
@@ -130833,7 +131868,7 @@ SQLITE_PRIVATE void sqlite3StartTable(
   if( pTable==0 ){
     assert( db->mallocFailed );
     pParse->rc = SQLITE_NOMEM_BKPT;
-    pParse->nErr++;
+    sqlite3ParseErrorIncr(pParse);
     goto begin_table_error;
   }
   pTable->zName = zName;
@@ -131121,10 +132156,12 @@ SQLITE_PRIVATE void sqlite3AddColumn(Parse *pParse, Token sName, Token sType){
     pCol->affinity = sqlite3AffinityType(zType, pCol);
     pCol->colFlags |= COLFLAG_HASTYPE;
   }
+#if SQLITE_TABLE_COLUMN_HASH_SZ
   if( p->nCol<=0xff ){
     u8 h = pCol->hName % sizeof(p->aHx);
     p->aHx[h] = p->nCol;
   }
+#endif
   p->nCol++;
   p->nNVCol++;
   assert( pParse->isCreate );
@@ -131708,12 +132745,11 @@ static char *createTableStmt(sqlite3 *db, Table *p){
     testcase( pCol->affinity==SQLITE_AFF_NUMERIC );
     testcase( pCol->affinity==SQLITE_AFF_INTEGER );
     testcase( pCol->affinity==SQLITE_AFF_REAL );
-    testcase( pCol->affinity==SQLITE_AFF_FLEXNUM );
+    assert( pCol->affinity!=SQLITE_AFF_FLEXNUM );
 
     zType = azType[pCol->affinity - SQLITE_AFF_BLOB];
     len = sqlite3Strlen30(zType);
     assert( pCol->affinity==SQLITE_AFF_BLOB
-            || pCol->affinity==SQLITE_AFF_FLEXNUM
             || pCol->affinity==sqlite3AffinityType(zType, 0) );
     assert( k+len<n );
     memcpy(&zStmt[k], zType, len);
@@ -132228,6 +133264,14 @@ SQLITE_PRIVATE void sqlite3EndTable(
     p->tabFlags |= TF_Shadow;
   }
 
+  /* VACUUM never generates CREATE TABLE AS SELECT.  This statement must
+  ** come from a corrupt sqlite_schema entry. */
+  if( pSelect && (db->mDbFlags & DBFLAG_Vacuum)!=0 ){
+    pParse->nErr++;
+    pParse->rc = SQLITE_CORRUPT_BKPT;
+    return;
+  }
+
   /* If the db->init.busy is 1 it means we are reading the SQL off the
   ** "sqlite_schema" or "sqlite_temp_schema" table on the disk.
   ** So do not write to the disk again.  Extract the root page number
@@ -132414,10 +133458,11 @@ SQLITE_PRIVATE void sqlite3EndTable(
       int addrInsLoop;    /* Top of the loop for inserting rows */
       Table *pSelTab;     /* A table that describes the SELECT results */
       int iCsr;           /* Write cursor on the new table */
+      int i;              /* Loop counter */
 
       if( IN_SPECIAL_PARSE ){
         pParse->rc = SQLITE_ERROR;
-        pParse->nErr++;
+        sqlite3ParseErrorIncr(pParse);
         return;
       }
       iCsr = pParse->nTab++;
@@ -132439,6 +133484,11 @@ SQLITE_PRIVATE void sqlite3EndTable(
       pSelTab->nCol = 0;
       pSelTab->aCol = 0;
       sqlite3DeleteTable(db, pSelTab);
+      for(i=0; i<p->nCol; i++){
+        if( p->aCol[i].affinity==SQLITE_AFF_FLEXNUM ){
+          p->aCol[i].affinity = SQLITE_AFF_NUMERIC; /* Bug 20261225114814 */
+        }
+      }
       sqlite3SelectDestInit(&dest, SRT_Coroutine, regYield);
       sqlite3Select(pParse, pSelect, &dest);
       if( pParse->nErr ) return;
@@ -132777,7 +133827,7 @@ static SQLITE_NOINLINE int viewGetColumnNames(Parse *pParse, Table *pTable){
     sqlite3DeleteColumnNames(db, pTable);
   }
 #endif /* SQLITE_OMIT_VIEW */
-  return nErr + pParse->nErr;
+  return nErr>0 || pParse->nErr>0;
 }
 SQLITE_PRIVATE int sqlite3ViewGetColumnNames(Parse *pParse, Table *pTable){
   assert( pTable!=0 );
@@ -133625,6 +134675,10 @@ SQLITE_PRIVATE void sqlite3CreateIndex(
   pDb = &db->aDb[iDb];
 
   assert( pTab!=0 );
+  if( pTblName!=0 && sqlite3StrICmp(pTab->zName, SCHEMA_TABLE(iDb))==0 ){
+    sqlite3ErrorMsg(pParse, "table %s may not be indexed", pTab->zName);
+    goto exit_create_index;
+  }
   if( db->init.busy==0 ){
     if( (sqlite3StrNICmp(pTab->zName, "sqlite_", 7)==0 && pTblName!=0)
      || ((pTab->tabFlags & TF_Shadow)!=0 && sqlite3ReadOnlyShadowTables(db))
@@ -133675,17 +134729,6 @@ SQLITE_PRIVATE void sqlite3CreateIndex(
           goto exit_create_index;
         }
       }
-      if( sqlite3FindIndex(db, zName, pDb->zDbSName)!=0 ){
-        if( !ifNotExist ){
-          sqlite3ErrorMsg(pParse, "index %s already exists", zName);
-        }else if( db->init.busy ){
-          sqlite3ErrorMsg(pParse,"");  /* corruptSchema() will do the error */
-        }else{
-          sqlite3CodeVerifySchema(pParse, iDb);
-          sqlite3ForceNotReadOnly(pParse);
-        }
-        goto exit_create_index;
-      }
     }
   }else{
     int n;
@@ -133702,6 +134745,19 @@ SQLITE_PRIVATE void sqlite3CreateIndex(
     ** "sqlite3_butoindex..." in order to make the names distinct.
     ** The "vtab_err.test" test demonstrates the need of this statement. */
     if( IN_SPECIAL_PARSE ) zName[7]++;
+  }
+
+  /* Check that no index of this name exists already. */
+  if( !IN_RENAME_OBJECT && sqlite3FindIndex(db, zName, pDb->zDbSName)!=0 ){
+    if( !ifNotExist ){
+      sqlite3ErrorMsg(pParse, "index %s already exists", zName);
+    }else if( db->init.busy ){
+      sqlite3ErrorMsg(pParse,"");  /* corruptSchema() will do the error */
+    }else{
+      sqlite3CodeVerifySchema(pParse, iDb);
+      sqlite3ForceNotReadOnly(pParse);
+    }
+    goto exit_create_index;
   }
 
   /* Check for authorization to create an index.
@@ -134916,7 +135972,7 @@ SQLITE_PRIVATE void sqlite3Savepoint(Parse *pParse, int op, Token *pName){
 */
 SQLITE_PRIVATE int sqlite3OpenTempDatabase(Parse *pParse){
   sqlite3 *db = pParse->db;
-  if( db->aDb[1].pBt==0 && !pParse->explain ){
+  if( db->aDb[1].pBt==0 ){
     int rc;
     Btree *pBt;
     static const int flags =
@@ -135920,6 +136976,12 @@ SQLITE_PRIVATE void sqlite3SchemaClear(void *p){
   sqlite3HashInit(&pSchema->tblHash);
   for(pElem=sqliteHashFirst(&temp1); pElem; pElem=sqliteHashNext(pElem)){
     Table *pTab = sqliteHashData(pElem);
+    /* The Table object may outlive this call if there are other references
+    ** to it. Disconnect any VTable objects now, as once the table has been
+    ** removed from the schema, sqlite3_close() cannot find them. */
+    if( IsVirtual(pTab) ){
+      sqlite3VtabDisconnectAll(pTab);
+    }
     sqlite3DeleteTable(&xdb, pTab);
   }
   sqlite3HashClear(&temp1);
@@ -136029,8 +137091,8 @@ SQLITE_PRIVATE void sqlite3CodeChangeCount(Vdbe *v, int regCounter, const char *
 **      been specified
 **
 **   4) The table is a shadow table, the database connection is in
-**      defensive mode, and the current sqlite3_prepare()
-**      is for a top-level SQL statement.
+**      defensive mode, and either a trigger is being coded or the
+**      current sqlite3_prepare() is for a top-level SQL statement.
 */
 static int vtabIsReadOnly(Parse *pParse, Table *pTab){
   assert( IsVirtual(pTab) );
@@ -136064,6 +137126,11 @@ static int tabIsReadOnly(Parse *pParse, Table *pTab){
     return sqlite3WritableSchema(db)==0 && pParse->nested==0;
   }
   assert( pTab->tabFlags & TF_Shadow );
+  if( pParse->pToplevel!=0 && (db->flags & SQLITE_Defensive)!=0 ){
+    /* A trigger may not write to a shadow table in defensive mode, even
+    ** when it fires from within SQL run by the virtual table itself. */
+    return 1;
+  }
   return sqlite3ReadOnlyShadowTables(db);
 }
 
@@ -136837,6 +137904,23 @@ SQLITE_PRIVATE void sqlite3GenerateRowDelete(
 }
 
 /*
+** Return true if foreign key checks for an UPDATE of pTab might scan the
+** indexes of pTab itself, after the old index entries are deleted but
+** before the new ones are inserted.  This happens if pTab has a foreign
+** key that refers to pTab.  An UPDATE must then delete every old index
+** entry, even one that it would insert again unchanged, since otherwise
+** the scan could find an entry for a row that is deleted or out of date.
+*/
+static int fkScansSelf(Parse *pParse, Table *pTab){
+  FKey *p;
+  if( (pParse->db->flags & SQLITE_ForeignKeys)==0 ) return 0;
+  for(p=sqlite3FkReferences(pTab); p; p=p->pNextTo){
+    if( p->pFrom==pTab ) return 1;
+  }
+  return 0;
+}
+
+/*
 ** This routine generates VDBE code that causes the deletion of all
 ** index entries associated with a single row of a single table, pTab
 **
@@ -136881,7 +137965,8 @@ SQLITE_PRIVATE void sqlite3GenerateRowIndexDelete(
     VdbeModuleComment((v, "GenRowIdxDel for %s", pIdx->zName));
     r1 = sqlite3GenerateIndexKey(pParse, pIdx, iDataCur, 0, 1,
         &iPartIdxLabel, pPrior, r1);
-    if( pIdx->bHasExpr && aRegIdx ){
+    if( pIdx->bHasExpr && aRegIdx && !fkScansSelf(pParse, pTab) ){
+      /* An UPDATE can keep an entry that it would insert again unchanged */
       p3 = aRegIdx[i];
     }
     sqlite3VdbeAddOp3(v, OP_IdxDelete, iIdxCur+i, r1, p3);
@@ -137014,9 +138099,6 @@ SQLITE_PRIVATE void sqlite3ResolvePartIdxLabel(Parse *pParse, int iLabel){
 /* #include "sqliteInt.h" */
 /* #include <stdlib.h> */
 /* #include <assert.h> */
-#ifndef SQLITE_OMIT_FLOATING_POINT
-/* #include <math.h> */
-#endif
 /* #include "vdbeInt.h" */
 
 /*
@@ -137340,6 +138422,45 @@ static SQLITE_INLINE int containsNulOrNonAscii(u64 word){
 }
 
 /*
+** Advance z over as many as n characters of UTF-8 text and return the
+** result.  Stop early at a NUL.  zEnd is one byte past the end of the
+** text.
+*/
+static SQLITE_INLINE const unsigned char *substrSkipChars(
+  const unsigned char *z,       /* Start of the text */
+  const unsigned char *zEnd,    /* One byte past the end of the text */
+  i64 n                         /* Number of characters to skip */
+){
+  if( n>0 && zEnd-z>=8 ){
+    /* In the common case where the string is mostly ASCII, skip 8 bytes
+    ** at a time using the containsNulOrNonAscii() trick.  Odd characters
+    ** that don't fit into a group of 8, or that contain multi-byte characters,
+    ** are handled in the one-by-one loop further below */
+    const unsigned char *zLast = zEnd - 8;  /* Last start for a full word */
+    do{
+      u64 word;
+      memcpy(&word, z, sizeof(word));
+      /* Handle NUL and multi-byte UTF-8 with the loop below. */
+      if( containsNulOrNonAscii(word) ) break;
+      if( n<=8 ) return z + n;
+      z += 8;
+      n -= 8;
+    }while( z<=zLast );
+  }
+  for( ; n>0; n--){
+                  /*  vvvvvv----  See tag-20260418-01 */
+    if( (u8)(z[0]-1)<(0x80-1) ){
+      z++;
+    }else if( z[0]==0 ){
+      break;
+    }else{
+      do{ z++; }while( (z[0]&0xc0)==0x80 );
+    }
+  }
+  return z;
+}
+
+/*
 ** Implementation of the substr() function.
 **
 ** substr(x,p1,p2)  returns p2 characters of x[] beginning with p1.
@@ -137429,40 +138550,9 @@ static void substrFunc(
   }
   assert( p1>=0 && p2>=0 );
   if( p0type!=SQLITE_BLOB ){
-    if( p1>=8 ){
-      /* Skip 8 characters at a time while all 8 bytes are in 0x01..0x7f */
-      const unsigned char *zEnd = z + sqlite3_value_bytes(argv[0]);
-      while( p1>=8 && zEnd-z>=8 ){
-        u64 word;
-        memcpy(&word, z, sizeof(word));
-        /* Handle NUL and UTF-8 with the scalar loop below. */
-        if( containsNulOrNonAscii(word) ){
-          break;
-        }
-        z += 8;
-        p1 -= 8;
-      }
-    }
-    for( ; p1>0; p1--){
-                    /*  vvvvvv----  See tag-20260418-01 */
-      if( (u8)(z[0]-1)<(0x80-1) ){
-        z++;
-      }else if( z[0]==0 ){
-        break;
-      }else{
-        do{ z++; }while( (z[0]&0xc0)==0x80 );
-      }
-    }
-    for(z2=z; p2>0; p2--){
-                     /*  vvvvvv----  See tag-20260418-01 */
-      if( (u8)(z2[0]-1)<(0x80-1) ){
-        z2++;
-      }else if( z2[0]==0 ){
-        break;
-      }else{
-        do{ z2++; }while( (z2[0]&0xc0)==0x80 );
-      }
-    }
+    const unsigned char *zEnd = z + sqlite3_value_bytes(argv[0]);
+    z = substrSkipChars(z, zEnd, p1);
+    z2 = substrSkipChars(z, zEnd, p2);
     sqlite3_result_text64(context, (char*)z, z2-z, SQLITE_TRANSIENT,
                           SQLITE_UTF8);
   }else{
@@ -137499,6 +138589,15 @@ static void roundFunc(sqlite3_context *context, int argc, sqlite3_value **argv){
   */
   if( r<-4503599627370496.0 || r>+4503599627370496.0 ){
     /* The value has no fractional part so there is nothing to round */
+  }else if( n==0 ){
+    i64 i = (i64)r;
+    double f = r - (double)i;
+    if( f>=0.5 ){
+      i++;
+    }else if( f<=-0.5 ){
+      i--;
+    }
+    r = (double)i;
   }else{
     zBuf = sqlite3_mprintf("%#!.*f",(int)n,r);
     if( zBuf==0 ){
@@ -137994,7 +139093,7 @@ static void likeFunc(
     */
     const unsigned char *zEsc = sqlite3_value_text(argv[2]);
     if( zEsc==0 ) return;
-    if( sqlite3Utf8CharLen((char*)zEsc, -1)!=1 ){
+    if( sqlite3Utf8CharLen((char*)zEsc)!=1 ){
       sqlite3_result_error(context,
           "ESCAPE expression must be a single character", -1);
       return;
@@ -138719,6 +139818,12 @@ static void concatFuncCore(
   sqlite3 *db = sqlite3_context_db_handle(context);
   for(i=0; i<argc; i++){
     if( sqlite3_value_type(argv[i])!=SQLITE_NULL ){
+      /* Convert to text before measuring, as the length of a BLOB can
+      ** change when it is converted from UTF-16. */
+      if( sqlite3_value_text(argv[i])==0 ){
+        sqlite3_result_error_nomem(context);
+        return;
+      }
       n += sqlite3_value_bytes(argv[i]);
       nNotNull++;
     }
@@ -138739,9 +139844,9 @@ static void concatFuncCore(
   j = 0;
   for(i=0; i<argc; i++){
     if( sqlite3_value_type(argv[i])!=SQLITE_NULL ){
-      int k = sqlite3_value_bytes(argv[i]);
       const char *v = (const char*)sqlite3_value_text(argv[i]);
-      if( v!=0 ){
+      int k = sqlite3_value_bytes(argv[i]);
+      if( ALWAYS(v!=0) ){
         if( bNotNull && nSep>0 ){
           memcpy(&z[j], zSep, nSep);
           j += nSep;
@@ -138781,8 +139886,8 @@ static void concatwsFunc(
   int argc,
   sqlite3_value **argv
 ){
-  int nSep = sqlite3_value_bytes(argv[0]);
   const char *zSep = (const char*)sqlite3_value_text(argv[0]);
+  int nSep = sqlite3_value_bytes(argv[0]);
   if( zSep==0 ) return;
   concatFuncCore(context, argc-1, argv+1, nSep, zSep);
 }
@@ -138925,10 +140030,10 @@ typedef struct SumCtx SumCtx;
 struct SumCtx {
   double rSum;      /* Running sum as as a double */
   double rErr;      /* Error term for Kahan-Babushka-Neumaier summation */
-  i64 iSum;         /* Running sum as a signed integer */
-  i64 cnt;          /* Number of elements summed */
-  u8 approx;        /* True if any non-integer value was input to the sum */
-  u8 ovrfl;         /* Integer overflow seen */
+  i64 iLo;          /* Sum of integer inputs is iHi*2^64 + iLo */
+  i64 iHi;          /* Net number of times iLo has overflowed */
+  i64 nAll;         /* Number of elements summed */
+  i64 nNonInt;      /* Number of non-integer values in the sum */
 };
 
 /*
@@ -138986,14 +140091,93 @@ static void kahanBabuskaNeumaierInit(
 }
 
 /*
+** The exact sum of all integer inputs is iHi*2^64 + iLo, where iLo is
+** a signed 64-bit integer.  This sum cannot overflow because there are
+** fewer than 2^31 inputs.  These routines add iVal to that sum and
+** subtract iVal from it.  The fast path is an ordinary 64-bit add.
+*/
+static void sumAddInt128(SumCtx *p, i64 iVal){
+  i64 x = p->iLo;
+  if( sqlite3AddInt64(&x, iVal) ){
+    x = (i64)((u64)p->iLo + (u64)iVal);
+    p->iHi += iVal>0 ? 1 : -1;
+  }
+  p->iLo = x;
+}
+#ifndef SQLITE_OMIT_WINDOWFUNC
+static void sumSubInt128(SumCtx *p, i64 iVal){
+  i64 x = p->iLo;
+  if( sqlite3SubInt64(&x, iVal) ){
+    x = (i64)((u64)p->iLo - (u64)iVal);
+    p->iHi -= iVal>0 ? 1 : -1;
+  }
+  p->iLo = x;
+}
+#endif
+
+/*
+** Return the double that is nearest to the sum of integer inputs, for
+** the case where that sum does not fit in an i64.  Convert the sum to
+** a 128-bit two's-complement value and take its magnitude.  Then shift
+** the magnitude right until it fits in a u64, keeping any bits shifted
+** out as a sticky low-order bit, so that the conversion to double
+** rounds correctly.
+*/
+static double sumInt128ToDouble(SumCtx *p){
+  u64 h = (u64)p->iHi - (p->iLo<0);
+  u64 l = (u64)p->iLo;
+  int neg = (i64)h<0;
+  double r;
+  if( neg ){
+    l = ~l + 1;
+    h = ~h + (l==0);
+  }
+  r = 1.0;
+  while( h ){
+    l = (l>>1) | (h<<63) | (l&1);
+    h >>= 1;
+    r *= 2.0;
+  }
+  r *= (double)l;
+  return neg ? -r : r;
+}
+
+/*
+** Initialize the Kahan-Babuska-Neumaier sum from the sum of integer
+** inputs.  This happens when the first non-integer value is added.
+*/
+static void sumInitApprox(SumCtx *p){
+  kahanBabuskaNeumaierInit(p, p->iLo);
+  if( p->iHi ){
+    kahanBabuskaNeumaierStep(p, (double)p->iHi * 18446744073709551616.0);
+  }
+}
+
+/*
+** Return the sum of all inputs as a double.
+*/
+static double sumAsDouble(SumCtx *p){
+  double r;
+  if( p->nNonInt ){
+    r = p->rSum;
+    if( !sqlite3IsOverflow(p->rErr) ) r += p->rErr;
+  }else if( p->iHi==0 ){
+    r = (double)p->iLo;
+  }else{
+    r = sumInt128ToDouble(p);
+  }
+  return r;
+}
+
+/*
 ** Routines used to compute the sum, average, and total.
 **
 ** The SUM() function follows the (broken) SQL standard which means
 ** that it returns NULL if it sums over no inputs.  TOTAL returns
 ** 0.0 in that case.  In addition, TOTAL always returns a float where
-** SUM might return an integer if it never encounters a floating point
-** value.  TOTAL never fails, but SUM might throw an exception if
-** it overflows an integer.
+** SUM might return an integer if all inputs are integers.  If all
+** inputs are integers but the sum does not fit in a 64-bit signed
+** integer, then SUM returns the nearest floating point value.
 */
 static void sumStep(sqlite3_context *context, int argc, sqlite3_value **argv){
   SumCtx *p;
@@ -139003,57 +140187,19 @@ static void sumStep(sqlite3_context *context, int argc, sqlite3_value **argv){
   p = sqlite3_aggregate_context(context, sizeof(*p));
   type = sqlite3_value_numeric_type(argv[0]);
   if( p && type!=SQLITE_NULL ){
-    p->cnt++;
-    if( p->approx==0 ){
-      if( type!=SQLITE_INTEGER ){
-        kahanBabuskaNeumaierInit(p, p->iSum);
-        p->approx = 1;
-        kahanBabuskaNeumaierStep(p, sqlite3_value_double(argv[0]));
-      }else{
-        i64 x = p->iSum;
-        if( sqlite3AddInt64(&x, sqlite3_value_int64(argv[0]))==0 ){
-          p->iSum = x;
-        }else{
-          i64 iVal = sqlite3_value_int64(argv[0]);
-          p->ovrfl = 1;
-          kahanBabuskaNeumaierInit(p, p->iSum);
-          p->approx = 1;
-          kahanBabuskaNeumaierStepInt64(p, iVal);
-          p->iSum = (i64)((u64)p->iSum + (u64)iVal);
-        }
-      }
+    p->nAll++;
+    if( type==SQLITE_INTEGER ){
+      i64 iVal = sqlite3_value_int64(argv[0]);
+      sumAddInt128(p, iVal);
+      if( p->nNonInt ) kahanBabuskaNeumaierStepInt64(p, iVal);
     }else{
-      if( type==SQLITE_INTEGER ){
-        i64 iVal = sqlite3_value_int64(argv[0]);
-        kahanBabuskaNeumaierStepInt64(p, iVal);
-        if( p->ovrfl ) p->iSum = (i64)((u64)p->iSum + (u64)iVal);
-      }else{
-        p->ovrfl = 0;
-        kahanBabuskaNeumaierStep(p, sqlite3_value_double(argv[0]));
-      }
+      if( p->nNonInt==0 ) sumInitApprox(p);
+      p->nNonInt++;
+      kahanBabuskaNeumaierStep(p, sqlite3_value_double(argv[0]));
     }
   }
 }
 #ifndef SQLITE_OMIT_WINDOWFUNC
-/*
-** If p->ovrfl is set, then the sum so far consisted of integers only and
-** overflowed an i64 at some point.  In that case p->iSum holds the exact
-** value of the sum modulo 2^64, and the Kahan-Babuska-Neumaier accumulator
-** holds an approximation of the true sum that is accurate to far less than
-** 2^63.  If the approximation shows that the true sum is once again within
-** the range of an i64, then it is equal to p->iSum, so return to exact
-** integer arithmetic.  This happens in window frames when an xInverse
-** call removes a row after the xStep call for a new row caused a transient
-** overflow.
-*/
-static void sumRecoverFromOverflow(SumCtx *p){
-  double d = (p->rSum + p->rErr - (double)p->iSum)/18446744073709551616.0;
-  if( d>-0.5 && d<0.5 ){
-    p->approx = 0;
-    p->ovrfl = 0;
-  }
-}
-
 static void sumInverse(sqlite3_context *context, int argc, sqlite3_value**argv){
   SumCtx *p;
   int type;
@@ -139064,31 +140210,24 @@ static void sumInverse(sqlite3_context *context, int argc, sqlite3_value**argv){
   /* p is always non-NULL because sumStep() will have been called first
   ** to initialize it */
   if( ALWAYS(p) && type!=SQLITE_NULL ){
-    assert( p->cnt>0 );
-    p->cnt--;
-    if( !p->approx ){
-      i64 x = p->iSum;
-      if( sqlite3SubInt64(&x, sqlite3_value_int64(argv[0]))==0 ){
-        p->iSum = x;
-        return;
-      }
-      p->ovrfl = 1;
-      p->approx = 1;
-      kahanBabuskaNeumaierInit(p, p->iSum);
-    }
+    assert( p->nAll>0 );
+    p->nAll--;
     if( type==SQLITE_INTEGER ){
       i64 iVal = sqlite3_value_int64(argv[0]);
-      if( iVal!=SMALLEST_INT64 ){
-        kahanBabuskaNeumaierStepInt64(p, -iVal);
-      }else{
-        kahanBabuskaNeumaierStepInt64(p, LARGEST_INT64);
-        kahanBabuskaNeumaierStepInt64(p, 1);
-      }
-      if( p->ovrfl ){
-        p->iSum = (i64)((u64)p->iSum - (u64)iVal);
-        sumRecoverFromOverflow(p);
+      sumSubInt128(p, iVal);
+      if( p->nNonInt ){
+        if( iVal!=SMALLEST_INT64 ){
+          kahanBabuskaNeumaierStepInt64(p, -iVal);
+        }else{
+          kahanBabuskaNeumaierStepInt64(p, LARGEST_INT64);
+          kahanBabuskaNeumaierStepInt64(p, 1);
+        }
       }
     }else{
+      /* Once the last non-integer value is removed, the result comes
+      ** from the exact integer sum again. */
+      assert( p->nNonInt>0 );
+      p->nNonInt--;
       kahanBabuskaNeumaierStep(p, -sqlite3_value_double(argv[0]));
     }
   }
@@ -139099,46 +140238,26 @@ static void sumInverse(sqlite3_context *context, int argc, sqlite3_value**argv){
 static void sumFinalize(sqlite3_context *context){
   SumCtx *p;
   p = sqlite3_aggregate_context(context, 0);
-  if( p && p->cnt>0 ){
-    if( p->approx ){
-      if( p->ovrfl ){
-        sqlite3_result_error(context,"integer overflow",-1);
-      }else if( !sqlite3IsOverflow(p->rErr) ){
-        sqlite3_result_double(context, p->rSum+p->rErr);
-      }else{
-        sqlite3_result_double(context, p->rSum);
-      }
+  if( p && p->nAll>0 ){
+    if( p->nNonInt==0 && p->iHi==0 ){
+      sqlite3_result_int64(context, p->iLo);
     }else{
-      sqlite3_result_int64(context, p->iSum);
+      sqlite3_result_double(context, sumAsDouble(p));
     }
   }
 }
 static void avgFinalize(sqlite3_context *context){
   SumCtx *p;
   p = sqlite3_aggregate_context(context, 0);
-  if( p && p->cnt>0 ){
-    double r;
-    if( p->approx ){
-      r = p->rSum;
-      if( !sqlite3IsOverflow(p->rErr) ) r += p->rErr;
-    }else{
-      r = (double)(p->iSum);
-    }
-    sqlite3_result_double(context, r/(double)p->cnt);
+  if( p && p->nAll>0 ){
+    sqlite3_result_double(context, sumAsDouble(p)/(double)p->nAll);
   }
 }
 static void totalFinalize(sqlite3_context *context){
   SumCtx *p;
   double r = 0.0;
   p = sqlite3_aggregate_context(context, 0);
-  if( p ){
-    if( p->approx ){
-      r = p->rSum;
-      if( !sqlite3IsOverflow(p->rErr) ) r += p->rErr;
-    }else{
-      r = (double)(p->iSum);
-    }
-  }
+  if( p ) r = sumAsDouble(p);
   sqlite3_result_double(context, r);
 }
 
@@ -139743,8 +140862,8 @@ static void signFunc(
 **
 **   (2)  If the P argument to percentile(Y,P) is not the same for every
 **        row in the aggregate then an error is thrown.  The word "same"
-**        in the previous sentence means that the value differ by less
-**        than 0.001.
+**        in the previous sentence means that the value differ by
+**        0.00001 or less.
 **
 **   (3)  If the P argument to percentile(Y,P) evaluates to anything other
 **        than a number in the range of 0.0 to 100.0 inclusive then an
@@ -139865,11 +140984,11 @@ static int percentIsInfinity(double r){
 }
 
 /*
-** Return TRUE if two doubles differ by 0.001 or less.
+** Return TRUE if two doubles differ by 0.00001 or less.
 */
 static int percentSameValue(double a, double b){
   a -= b;
-  return a>=-0.001 && a<=0.001;
+  return a>=-0.00001 && a<=0.00001;
 }
 
 /*
@@ -141807,13 +142926,13 @@ SQLITE_PRIVATE void sqlite3FkCheck(
         assert( pIdx==0 || pIdx->aiColumn[i]>=0 );
   #ifndef SQLITE_OMIT_AUTHORIZATION
         /* Request permission to read the parent key columns. If the
-        ** authorization callback returns SQLITE_IGNORE, behave as if any
-        ** values read from the parent table are NULL. */
+        ** authorization callback returns SQLITE_IGNORE for any of them,
+        ** behave as if any values read from the parent table are NULL. */
         if( db->xAuth ){
           int rcauth;
           char *zCol = pTo->aCol[pIdx ? pIdx->aiColumn[i] : pTo->iPKey].zCnName;
           rcauth = sqlite3AuthReadCol(pParse, pTo->zName, zCol, iDb);
-          bIgnore = (rcauth==SQLITE_IGNORE);
+          if( rcauth==SQLITE_IGNORE ) bIgnore = 1;
         }
   #endif
       }
@@ -142073,7 +143192,7 @@ static Trigger *fkActionTrigger(
 ){
   sqlite3 *db = pParse->db;       /* Database handle */
   int action;                     /* One of OE_None, OE_Cascade etc. */
-  Trigger *pTrigger;              /* Trigger definition to return */
+  Trigger *pTrigger = 0;          /* Trigger definition to return */
   int iAction = (pChanges!=0);    /* 1 for UPDATE, 0 for DELETE */
 
   action = pFKey->aAction[iAction];
@@ -142081,9 +143200,8 @@ static Trigger *fkActionTrigger(
   if( action==OE_Restrict && (db->flags & SQLITE_DeferFKs) ){
     return 0;
   }
-  pTrigger = pFKey->apTrigger[iAction];
 
-  if( action!=OE_None && !pTrigger ){
+  if( action!=OE_None && !(pTrigger = pFKey->apTrigger[iAction]) ){
     char const *zFrom;            /* Name of child table */
     int nFrom;                    /* Length in bytes of zFrom */
     Index *pIdx = 0;              /* Parent key index for this FK */
@@ -142783,7 +143901,7 @@ static int autoIncBegin(
      || NEVER(IsVirtual(pSeqTab))
      || pSeqTab->nCol!=2
     ){
-      pParse->nErr++;
+      sqlite3ParseErrorIncr(pParse);
       pParse->rc = SQLITE_CORRUPT_SEQUENCE;
       return 0;
     }
@@ -143881,6 +144999,14 @@ SQLITE_PRIVATE void sqlite3Insert(
         pTab, regCols-pTab->nCol-1, onError, endOfLoop);
 
     sqlite3ReleaseTempRange(pParse, regCols, pTab->nCol+1);
+
+    /* RETURNING on a view reads the original registers.  Apply the view
+    ** column affinities to them, as is done for a table, so that every
+    ** RETURNING expression sees the same value.  The INSTEAD OF trigger
+    ** has already run and still sees the unconverted values. */
+    if( isView && pParse->bReturning ){
+      sqlite3TableAffinity(v, pTab, regRowid+1);
+    }
   }
 
   if( !isView ){
@@ -143947,6 +145073,11 @@ SQLITE_PRIVATE void sqlite3Insert(
       sqlite3VdbeAddOp4(v, OP_VUpdate, 1, pTab->nCol+2, regIns, pVTab, P4_VTAB);
       sqlite3VdbeChangeP5(v, onError==OE_Default ? OE_Abort : onError);
       sqlite3MayAbort(pParse);
+      if( pTrigger ){
+        /* The only trigger possible here is RETURNING.  Give it the
+        ** column values with table affinity applied. */
+        sqlite3TableAffinity(v, pTab, regData);
+      }
     }else
 #endif
     {
@@ -145042,7 +146173,11 @@ SQLITE_PRIVATE void sqlite3GenerateConstraintChecks(
     }
     if( regTrigCnt ){
       int addrBypass;  /* Jump destination to bypass recheck logic */
+      int addrCkEnd;   /* First opcode after the conflict check code */
+      int lblConflict; /* The copied check jumps here on a conflict */
 
+      addrCkEnd = addrConflictCk + nConflictCk;
+      lblConflict = sqlite3VdbeMakeLabel(pParse);
       sqlite3VdbeAddOp2(v, OP_AddImm, regTrigCnt, 1); /* incr trigger cnt */
       addrBypass = sqlite3VdbeAddOp0(v, OP_Goto);  /* Bypass recheck */
       VdbeComment((v, "bypass recheck"));
@@ -145060,7 +146195,8 @@ SQLITE_PRIVATE void sqlite3GenerateConstraintChecks(
       }
       /* Copy the constraint check code from above, except change
       ** the constraint-ok jump destination to be the address of
-      ** the next retest block */
+      ** the next retest block.  A jump to the end of the check code
+      ** means a conflict, so point it at the abort below. */
       while( nConflictCk>0 ){
         VdbeOp x;    /* Conflict check opcode to copy */
         /* The sqlite3VdbeAddOp4() call might reallocate the opcode array.
@@ -145071,19 +146207,22 @@ SQLITE_PRIVATE void sqlite3GenerateConstraintChecks(
           int p2;      /* New P2 value for copied conflict check opcode */
           const char *zP4;
           if( sqlite3OpcodeProperty[x.opcode]&OPFLG_JUMP ){
-            p2 = lblRecheckOk;
+            p2 = x.p2==addrCkEnd ? lblConflict : lblRecheckOk;
           }else{
             p2 = x.p2;
           }
           zP4 = x.p4type==P4_INT32 ? SQLITE_INT_TO_PTR(x.p4.i) : x.p4.z;
           sqlite3VdbeAddOp4(v, x.opcode, x.p1, p2, x.p3, zP4, x.p4type);
           sqlite3VdbeChangeP5(v, x.p5);
-          VdbeCoverageIf(v, p2!=x.p2);
+          VdbeCoverageIf(v, p2==x.p2);
+          VdbeCoverageIf(v, p2==lblConflict);
+          VdbeCoverageIf(v, p2==lblRecheckOk);
         }
         nConflictCk--;
         addrConflictCk++;
       }
       /* If the retest fails, issue an abort */
+      sqlite3VdbeResolveLabel(v, lblConflict);
       sqlite3UniqueConstraint(pParse, OE_Abort, pIdx);
 
       sqlite3VdbeJumpHere(v, addrBypass); /* Terminate the recheck bypass */
@@ -145383,6 +146522,9 @@ static int xferCompatibleIndex(Index *pDest, Index *pSrc){
   }
   if( pDest->onError!=pSrc->onError ){
     return 0;   /* Different conflict resolution strategies */
+  }
+  if( IsPrimaryKeyIndex(pDest)!=IsPrimaryKeyIndex(pSrc) ){
+    return 0;
   }
   for(i=0; i<pSrc->nColumn; i++){
     if( pSrc->aiColumn[i]!=pDest->aiColumn[i] ){
@@ -145707,7 +146849,11 @@ static int xferOptimization(
     return 0;  /* xfer opt does not play well with PRAGMA count_changes */
   }
 #ifndef SQLITE_OMIT_AUTHORIZATION
-  if( db->xAuth ){
+  /* Verify that the source table may be read.  Skip this for VACUUM,
+  ** which copies the content of every table unchanged, and which would
+  ** otherwise fall back to a copy that sets IGNOREd columns to NULL.
+  */
+  if( db->xAuth && (db->mDbFlags & DBFLAG_Vacuum)==0 ){
     int iDb = sqlite3SchemaToIndex(db, pSrc->pSchema);
     if( sqlite3AuthCheck(pParse, SQLITE_SELECT, 0, 0, 0) ) return 0;
     for(i=0; i<pSrc->nCol; i++){
@@ -148829,6 +149975,16 @@ static int tableSkipIntegrityCheck(const Table *pTab, const Table *pObjTab){
 }
 
 /*
+** Return true if the root page of pTab goes into the list of b-tree
+** root pages for OP_IntegrityCk.  Views and virtual tables have a root
+** page of 0.  Leave them out of a full check, because a 0 in the first
+** slot of the list means a partial check.
+*/
+static int integrityCkHasRoot(const Table *pTab, const Table *pObjTab){
+  return HasRowid(pTab) && (pObjTab!=0 || IsOrdinaryTable(pTab));
+}
+
+/*
 ** Process a pragma statement.
 **
 ** Pragmas are of this form:
@@ -148926,7 +150082,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
       sqlite3ErrorMsg(pParse, "%s", aFcntl[0]);
       sqlite3_free(aFcntl[0]);
     }
-    pParse->nErr++;
+    sqlite3ParseErrorIncr(pParse);
     pParse->rc = rc;
     goto pragma_out;
   }
@@ -149091,7 +150247,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
     }else{
       if( zRight && sqlite3DecOrHexToI64(zRight,&x)==0 ){
         if( x<0 ) x = 0;
-        else if( x>0xfffffffe ) x = 0xfffffffe;
+        else if( x>SQLITE_MAX_PGNO ) x = SQLITE_MAX_PGNO;
       }else{
         x = 0;
       }
@@ -149393,7 +150549,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
     if( rc==SQLITE_OK ){
       returnSingleInt(v, sz);
     }else if( rc!=SQLITE_NOTFOUND ){
-      pParse->nErr++;
+      sqlite3ParseErrorIncr(pParse);
       pParse->rc = rc;
     }
     break;
@@ -149560,7 +150716,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
       }else if( iDb!=1 ){
         int iLevel;
         if( sqlite3Isdigit(zRight[0]) ){
-          iLevel = sqlite3Atoi(zRight);
+          iLevel = sqlite3Atoi(zRight) & 0x7;
         }else{
           iLevel = getSafetyLevel(zRight,0,1);
         }
@@ -150179,7 +151335,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
         Table *pTab = sqliteHashData(x);  /* Current table */
         Index *pIdx;                      /* An index on pTab */
         if( tableSkipIntegrityCheck(pTab,pObjTab) ) continue;
-        if( HasRowid(pTab) ) cnt++;
+        if( integrityCkHasRoot(pTab,pObjTab) ) cnt++;
         for(pIdx=pTab->pIndex; pIdx; pIdx=pIdx->pNext){ cnt++; }
       }
       if( cnt==0 ) continue;
@@ -150192,7 +151348,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
         Table *pTab = sqliteHashData(x);
         Index *pIdx;
         if( tableSkipIntegrityCheck(pTab,pObjTab) ) continue;
-        if( HasRowid(pTab) ) aRoot[++cnt] = pTab->tnum;
+        if( integrityCkHasRoot(pTab,pObjTab) ) aRoot[++cnt] = pTab->tnum;
         for(pIdx=pTab->pIndex; pIdx; pIdx=pIdx->pNext){
           aRoot[++cnt] = pIdx->tnum;
         }
@@ -150223,9 +151379,9 @@ SQLITE_PRIVATE void sqlite3Pragma(
         Table *pTab = sqliteHashData(x);
         Index *pIdx;
         if( tableSkipIntegrityCheck(pTab,pObjTab) ) continue;
-        if( HasRowid(pTab) ){
+        if( integrityCkHasRoot(pTab,pObjTab) ){
           iTab = cnt++;
-        }else{
+        }else if( !HasRowid(pTab) ){
           iTab = cnt;
           for(pIdx=pTab->pIndex; ALWAYS(pIdx); pIdx=pIdx->pNext){
             if( IsPrimaryKeyIndex(pIdx) ) break;
@@ -150265,7 +151421,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
 
         if( tableSkipIntegrityCheck(pTab,pObjTab) ) continue;
         /* Count the indexes the same way as for aRoot[] above */
-        if( HasRowid(pTab) ) cnt++;
+        if( integrityCkHasRoot(pTab,pObjTab) ) cnt++;
         regIdxCnt = 8+cnt;
         for(pIdx=pTab->pIndex; pIdx; pIdx=pIdx->pNext){
           cnt++;
@@ -150625,6 +151781,7 @@ SQLITE_PRIVATE void sqlite3Pragma(
       */
       for(x=sqliteHashFirst(pTbls); x; x=sqliteHashNext(x)){
         Table *pTab = sqliteHashData(x);
+        VTable *pVTable;
         sqlite3_vtab *pVTab;
         int a1;
         if( tableSkipIntegrityCheck(pTab,pObjTab) ) continue;
@@ -150635,8 +151792,9 @@ SQLITE_PRIVATE void sqlite3Pragma(
           if( sqlite3HashFind(&db->aModule, zMod)==0 ) continue;
         }
         sqlite3ViewGetColumnNames(pParse, pTab);
-        if( pTab->u.vtab.p==0 ) continue;
-        pVTab = pTab->u.vtab.p->pVtab;
+        pVTable = sqlite3GetVTable(db, pTab);
+        if( pVTable==0 ) continue;
+        pVTab = pVTable->pVtab;
         if( NEVER(pVTab==0) ) continue;
         if( NEVER(pVTab->pModule==0) ) continue;
         if( pVTab->pModule->iVersion<4 ) continue;
@@ -150728,8 +151886,10 @@ SQLITE_PRIVATE void sqlite3Pragma(
       ** initialized. If the main database exists, the new sqlite.enc value
       ** will be overwritten when the schema is next loaded. If it does not
       ** already exists, it will be created to use the new encoding value.
+      ** Do not change the encoding while any statement is running, as
+      ** a running statement might be holding text in the old encoding.
       */
-      if( (db->mDbFlags & DBFLAG_EncodingFixed)==0 ){
+      if( (db->mDbFlags & DBFLAG_EncodingFixed)==0 && db->nVdbeActive==0 ){
         for(pEnc=&encnames[0]; pEnc->zName; pEnc++){
           if( 0==sqlite3StrICmp(zRight, pEnc->zName) ){
             u8 enc = pEnc->enc ? pEnc->enc : SQLITE_UTF16NATIVE;
@@ -151679,6 +152839,7 @@ SQLITE_PRIVATE int sqlite3InitCallback(void *pInit, int argc, char **argv, char 
   assert( sqlite3_mutex_held(db->mutex) );
   db->mDbFlags |= DBFLAG_EncodingFixed;
   if( argv==0 ) return 0;   /* Might happen if EMPTY_RESULT_CALLBACKS are on */
+  if( NEVER(argc<5) ) return 1;
   pData->nInitRow++;
   if( db->mallocFailed ){
     corruptSchema(pData, argv, 0);
@@ -151707,6 +152868,17 @@ SQLITE_PRIVATE int sqlite3InitCallback(void *pInit, int argc, char **argv, char 
     sqlite3_stmt *pStmt;
     const char *zEnd;
     TESTONLY(int rcp);            /* Return code from sqlite3_prepare() */
+
+    if( sqlite3_stricmp(argv[0],"trigger")==0
+     && sqlite3_strnicmp(argv[4],"CREATE TRIGGER ",15)==0
+     && ALWAYS(db->aDb[iDb].pBt!=0)
+     && sqlite3BtreeIsReadonly(db->aDb[iDb].pBt)
+    ){
+      /* Triggers never fire on a read-only database, so do not parse them.
+      ** But if the SQL text is something other than CREATE TRIGGER, fall
+      ** through so that the corruption is detected. */
+      return 0;
+    }
 
     assert( db->init.busy );
     db->init.iDb = iDb;
@@ -151966,9 +153138,8 @@ SQLITE_PRIVATE int sqlite3InitOne(sqlite3 *db, int iDb, char **pzErrMsg, u32 mFl
   {
     char *zSql;
     zSql = sqlite3MPrintf(db,
-        "SELECT*FROM\"%w\".%s %sORDER BY rowid",
-        db->aDb[iDb].zDbSName, zSchemaTabName,
-        sqlite3BtreeIsReadonly(db->aDb[iDb].pBt)?"WHERE type<>'trigger'":"");
+        "SELECT*FROM\"%w\".%s ORDER BY rowid",
+        db->aDb[iDb].zDbSName, zSchemaTabName);
 #ifndef SQLITE_OMIT_AUTHORIZATION
     {
       sqlite3_xauth xAuth;
@@ -152085,7 +153256,7 @@ SQLITE_PRIVATE int sqlite3ReadSchema(Parse *pParse){
     rc = sqlite3Init(db, &pParse->zErrMsg);
     if( rc!=SQLITE_OK ){
       pParse->rc = rc;
-      pParse->nErr++;
+      sqlite3ParseErrorIncr(pParse);
     }else if( db->noSharedCache ){
       db->mDbFlags |= DBFLAG_SchemaKnownOk;
     }
@@ -152194,6 +153365,7 @@ SQLITE_PRIVATE void sqlite3ParseObjectReset(Parse *pParse){
     sqlite3DbNNFreeNN(db, pCleanup);
   }
   if( pParse->aLabel ) sqlite3DbNNFreeNN(db, pParse->aLabel);
+  if( pParse->aVarRep ) sqlite3DbNNFreeNN(db, pParse->aVarRep);
   if( pParse->pConstExpr ){
     sqlite3ExprListDelete(db, pParse->pConstExpr);
   }
@@ -152371,8 +153543,29 @@ static int sqlite3Prepare(
     }
   }
 
+  /* A schema reset might have been deferred because some other statement
+  ** was still using the schema.  The in-memory schema might then disagree
+  ** with the database file, perhaps without any change to the schema
+  ** cookie.  Retry the reset, and if it is still deferred, do not compile
+  ** against the stale schema.
+  */
+  if( db->bPendingSchemaReset && db->nSchemaLock==0 ){
+    sqlite3ResetOneSchema(db, -1, 0);
+    if( db->bPendingSchemaReset ){
+      rc = SQLITE_SCHEMA;
+      sqlite3ErrorWithMsg(db, rc, "database schema has changed");
+      goto end_prepare;
+    }
+  }
+
 #ifndef SQLITE_OMIT_VIRTUALTABLE
-  if( db->pDisconnect ) sqlite3VtabUnlockList(db);
+  if( db->pDisconnect ){
+    /* The xDisconnect methods might run SQL.  Detach sParse while they
+    ** run, so that an OOM in that SQL is not charged against sParse. */
+    db->pParse = sParse.pOuterParse;
+    sqlite3VtabUnlockList(db);
+    db->pParse = &sParse;
+  }
 #endif
 
   if( nBytes>=0 && (nBytes==0 || zSql[nBytes-1]!=0) ){
@@ -152419,7 +153612,10 @@ static int sqlite3Prepare(
     assert( 0==(*ppStmt) );
     rc = sParse.rc;
     if( sParse.zErrMsg ){
-      sqlite3ErrorWithMsg(db, rc, "%s", sParse.zErrMsg);
+      char *zE = sParse.zErrMsg;
+      sParse.zErrMsg = 0;
+      sqlite3ErrorWithMsg(db, rc, "%s", zE);
+      sqlite3DbFree(db, zE);
       sqlite3DbFree(db, sParse.zErrMsg);
     }else{
       sqlite3Error(db, rc);
@@ -152464,6 +153660,22 @@ static int sqlite3LockAndPrepare(
     return SQLITE_MISUSE_BKPT;
   }
   sqlite3_mutex_enter(db->mutex);
+#if SQLITE_MAX_RECURSION>0
+  /* Refuse to prepare if doing so would exceed the recursion limit.
+  ** The limit is never less than mxRecursion, so the limit only needs
+  ** to be checked when the highwater mark is about to increase. */
+  assert( db->mxRecursion<=db->aLimit[SQLITE_LIMIT_RECURSION] );
+  db->nPrepare++;
+  if( db->nVdbeExec+db->nPrepare>db->mxRecursion ){
+    if( db->nVdbeExec+db->nPrepare>db->aLimit[SQLITE_LIMIT_RECURSION] ){
+      db->nPrepare--;
+      sqlite3ErrorWithMsg(db, SQLITE_ERROR, "recursion limit exceeded");
+      sqlite3_mutex_leave(db->mutex);
+      return SQLITE_ERROR;
+    }
+    db->mxRecursion = db->nVdbeExec+db->nPrepare;
+  }
+#endif
   sqlite3BtreeEnterAll(db);
   do{
     /* Make multiple attempts to compile the SQL, until it either succeeds
@@ -152476,6 +153688,9 @@ static int sqlite3LockAndPrepare(
   }while( (rc==SQLITE_ERROR_RETRY && ALWAYS(cnt<=SQLITE_MAX_PREPARE_RETRY))
        || (rc==SQLITE_SCHEMA && (sqlite3ResetOneSchema(db,-1,0), cnt)==1) );
   sqlite3BtreeLeaveAll(db);
+#if SQLITE_MAX_RECURSION>0
+  db->nPrepare--;
+#endif
   assert( rc!=SQLITE_ERROR_RETRY );
   rc = sqlite3ApiExit(db, rc);
   assert( (rc&db->errMask)==rc );
@@ -152636,16 +153851,17 @@ static int sqlite3Prepare16(
   zSql8 = sqlite3Utf16to8(db, zSql, nBytes, SQLITE_UTF16NATIVE);
   if( zSql8 ){
     rc = sqlite3LockAndPrepare(db, zSql8, -1, prepFlags, 0, ppStmt, &zTail8);
+  }else if( !db->mallocFailed ){
+    sqlite3ErrorWithMsg(db, SQLITE_TOOBIG, "statement too long");
+    rc = SQLITE_TOOBIG;
   }
 
   if( zTail8 && pzTail ){
-    /* If sqlite3_prepare returns a tail pointer, we calculate the
-    ** equivalent pointer into the UTF-16 string by counting the unicode
-    ** characters between zSql8 and zTail8, and then returning a pointer
-    ** the same number of characters into the UTF-16 string.
+    /* If sqlite3_prepare returns a tail pointer, find the point in the
+    ** UTF-16 input that translates into the same place in zSql8.
     */
-    int chars_parsed = sqlite3Utf8CharLen(zSql8, (int)(zTail8-zSql8));
-    *pzTail = (u8 *)zSql + sqlite3Utf16ByteLen(zSql, nBytes, chars_parsed);
+    *pzTail = (u8 *)zSql + sqlite3Utf16ByteLen(zSql, nBytes,
+                                               (int)(zTail8-zSql8));
   }
   sqlite3DbFree(db, zSql8);
   rc = sqlite3ApiExit(db, rc);
@@ -153026,32 +154242,36 @@ SQLITE_PRIVATE int sqlite3ColumnIndex(Table *pTab, const char *zCol){
   int i;
   u8 h;
   const Column *aCol;
-  int nCol;
+  const Column *pCol;
+  const Column *pEnd;
 
   h = sqlite3StrIHash(zCol);
   aCol = pTab->aCol;
-  nCol = pTab->nCol;
 
+#if SQLITE_TABLE_COLUMN_HASH_SZ
   /* See if the aHx gives us a lucky match */
   i = pTab->aHx[h % sizeof(pTab->aHx)];
-  assert( i<nCol );
+  assert( i<pTab->nCol );
   if( aCol[i].hName==h
    && sqlite3StrICmp(aCol[i].zCnName, zCol)==0
   ){
     return i;
   }
+#endif
 
-  /* No lucky match from the hash table.  Do a full search. */
-  i = 0;
-  while( 1 /*exit-by-break*/ ){
-    if( aCol[i].hName==h
-     && sqlite3StrICmp(aCol[i].zCnName, zCol)==0
+  /* No lucky match from the hash table (or no hash table at all):
+  ** Do a full search.  Stepping a pointer, rather than an index,
+  ** makes this loop faster. */
+  pCol = aCol;
+  pEnd = &aCol[pTab->nCol];
+  do{
+    if( pCol->hName==h
+     && sqlite3StrICmp(pCol->zCnName, zCol)==0
     ){
-      return i;
+      return (int)(pCol - aCol);
     }
-    i++;
-    if( i>=nCol ) break;
-  }
+    pCol++;
+  }while( pCol<pEnd );
   return -1;
 }
 
@@ -153231,6 +154451,24 @@ static void clearOuterOnExpr(Expr *p, int iTable){
 }
 
 /*
+** Return a TK_COLUMN expression for column iCol of the iSrc-th entry of
+** pSrc, for use in the join constraint of a USING clause or NATURAL
+** join, and mark that column as used.  Check with the authorizer that the
+** column may be read, so that the join cannot be used to test the values
+** of a column that the authorizer denies.
+*/
+static Expr *joinColumnExpr(Parse *pParse, SrcList *pSrc, int iSrc, int iCol){
+  Expr *pE = sqlite3CreateColumnExpr(pParse->db, pSrc, iSrc, iCol);
+  sqlite3SrcItemColumnUsed(&pSrc->a[iSrc], iCol);
+#ifndef SQLITE_OMIT_AUTHORIZATION
+  if( pE && pParse->db->xAuth ){
+    sqlite3AuthRead(pParse, pE, pE->y.pTab->pSchema, pSrc);
+  }
+#endif
+  return pE;
+}
+
+/*
 ** This routine processes the join information for a SELECT statement.
 **
 **   *  A NATURAL join is converted into a USING join.  After that, we
@@ -153310,7 +154548,6 @@ static int sqlite3ProcessJoin(Parse *pParse, Select *p){
     */
     if( pRight->fg.isUsing ){
       IdList *pList = pRight->u3.pUsing;
-      sqlite3 *db = pParse->db;
       assert( pList!=0 );
       for(j=0; j<pList->nId; j++){
         char *zName;     /* Name of the term in the USING clause */
@@ -153331,8 +154568,7 @@ static int sqlite3ProcessJoin(Parse *pParse, Select *p){
             "not present in both tables", zName);
           return 1;
         }
-        pE1 = sqlite3CreateColumnExpr(db, pSrc, iLeft, iLeftCol);
-        sqlite3SrcItemColumnUsed(&pSrc->a[iLeft], iLeftCol);
+        pE1 = joinColumnExpr(pParse, pSrc, iLeft, iLeftCol);
         if( (pSrc->a[0].fg.jointype & JT_LTORJ)!=0 && pParse->nErr==0 ){
           /* This branch runs if the query contains one or more RIGHT or FULL
           ** JOINs.  If only a single table on the left side of this join
@@ -153361,8 +154597,7 @@ static int sqlite3ProcessJoin(Parse *pParse, Select *p){
               break;
             }
             pFuncArgs = sqlite3ExprListAppend(pParse, pFuncArgs, pE1);
-            pE1 = sqlite3CreateColumnExpr(db, pSrc, iLeft, iLeftCol);
-            sqlite3SrcItemColumnUsed(&pSrc->a[iLeft], iLeftCol);
+            pE1 = joinColumnExpr(pParse, pSrc, iLeft, iLeftCol);
           }
           if( pFuncArgs ){
             pFuncArgs = sqlite3ExprListAppend(pParse, pFuncArgs, pE1);
@@ -153375,8 +154610,7 @@ static int sqlite3ProcessJoin(Parse *pParse, Select *p){
           assert( pE1!=0 );
           ExprSetProperty(pE1, EP_CanBeNull);
         }
-        pE2 = sqlite3CreateColumnExpr(db, pSrc, i+1, iRightCol);
-        sqlite3SrcItemColumnUsed(pRight, iRightCol);
+        pE2 = joinColumnExpr(pParse, pSrc, i+1, iRightCol);
         pEq = sqlite3PExpr(pParse, TK_EQ, pE1, pE2);
         assert( pE2!=0 || pEq==0 );
         if( pEq ){
@@ -154084,7 +155318,7 @@ static void selectInnerLoop(
       testcase( eDest==SRT_Output );
       assert( eDest==SRT_Set || eDest==SRT_Mem
            || eDest==SRT_Coroutine || eDest==SRT_Output
-           || eDest==SRT_Upfrom );
+           || eDest==SRT_Upfrom || eDest==SRT_Discard );
     }
     sRowLoadInfo.regResult = regResult;
     sRowLoadInfo.ecelFlags = ecelFlags;
@@ -154331,6 +155565,10 @@ static void selectInnerLoop(
     */
     default: {
       assert( eDest==SRT_Discard );
+      if( pSort ){
+        pushOntoSorter(pParse, pSort, p, regResult, regOrig, nResultCol,
+                       nPrefixReg);
+      }
       break;
     }
 #endif
@@ -154683,6 +155921,9 @@ static void generateSortTail(
       }else{
         sqlite3VdbeAddOp4Int(v, OP_IdxInsert, iParm, r1, regRow, i2);
       }
+      break;
+    }
+    case SRT_Discard: {
       break;
     }
     default: {
@@ -155212,8 +156453,11 @@ SQLITE_PRIVATE void sqlite3SubqueryColumnTypes(
       pCol->affinity = aff;
     }
     if( pCol->affinity>=SQLITE_AFF_TEXT && (pS2->pNext || pS2!=pSelect) ){
+      int bSame = 1;   /* True if all terms have the same affinity */
       for(pS2=pS2->pNext; pS2; pS2=pS2->pNext){
-        m |= sqlite3ExprDataType(pS2->pEList->a[i].pExpr);
+        Expr *pX = pS2->pEList->a[i].pExpr;
+        m |= sqlite3ExprDataType(pX);
+        if( sqlite3ExprAffinity(pX)!=pCol->affinity ) bSame = 0;
       }
       if( pCol->affinity==SQLITE_AFF_TEXT && (m&0x01)!=0 ){
         pCol->affinity = SQLITE_AFF_BLOB;
@@ -155221,7 +156465,7 @@ SQLITE_PRIVATE void sqlite3SubqueryColumnTypes(
       if( pCol->affinity>=SQLITE_AFF_NUMERIC && (m&0x02)!=0 ){
         pCol->affinity = SQLITE_AFF_BLOB;
       }
-      if( pCol->affinity>=SQLITE_AFF_NUMERIC && p->op==TK_CAST ){
+      if( pCol->affinity>=SQLITE_AFF_NUMERIC && p->op==TK_CAST && !bSame ){
         pCol->affinity = SQLITE_AFF_FLEXNUM;
       }
     }
@@ -156783,6 +158027,7 @@ static Expr *substExpr(
           ifNullRow.iTable = pSubst->iNewTable;
           ifNullRow.iColumn = -99;
           ifNullRow.flags = EP_IfNullRow;
+          ifNullRow.flags |= pCopy->flags & (EP_Subquery|EP_HasFunc);
           pCopy = &ifNullRow;
         }
         testcase( ExprHasProperty(pCopy, EP_Subquery) );
@@ -156800,14 +158045,30 @@ static Expr *substExpr(
           ExprSetProperty(pNew, EP_IntValue);
         }
 
-        /* Ensure that the expression now has an implicit collation sequence,
-        ** just as it did when it was a column of a view or sub-query. */
+        /* Add a soft-collate to the substituted expression if any of
+        ** the following are true:
+        **
+        **  a) The collation sequence is different following the substitution,
+        **
+        **  b) The top of the substituted expression is not TK_COLUMN or
+        **     TK_COLLATE. This means it does not have an implicit collation,
+        **     which it did when it was a column of a FROM clause sub-query,
+        **
+        **  c) The expression is a virtual column that might have a subtype,
+        **     and it is being used in a context where this matters. In
+        **     this case the soft-collate is not really about the collation
+        **     sequence - it is a signal to other code to clear the subtype. */
         {
           CollSeq *pNat = sqlite3ExprCollSeq(pSubst->pParse, pNew);
           CollSeq *pColl = sqlite3ExprCollSeq(pSubst->pParse,
                 pSubst->pCList->a[iColumn].pExpr
           );
-          if( pNat!=pColl || (pNew->op!=TK_COLUMN && pNew->op!=TK_COLLATE) ){
+          if( pNat!=pColl                                                /* a */
+           || (pNew->op!=TK_COLUMN && pNew->op!=TK_COLLATE)              /* b */
+           || (pNew->op==TK_COLUMN &&                                    /* c */
+               ExprHasProperty(pExpr, EP_SubtArg) &&
+               sqlite3ExprCanReturnSubtype(pSubst->pParse, pNew))
+          ){
             pNew = sqlite3ExprAddCollateString(pSubst->pParse, pNew,
                 (pColl ? pColl->zName : "BINARY")
             );
@@ -156854,6 +158115,20 @@ static Expr *substExpr(
       substExprList(pSubst, pWin->pOrderBy);
     }
 #endif
+    if( pSubst->pParse->nErr==0 ){
+      /* A substituted column might contain a subquery or a function.
+      ** Record that in this node, as the parser would have. */
+      if( pExpr->pLeft ){
+        pExpr->flags |= pExpr->pLeft->flags & (EP_Subquery|EP_HasFunc);
+      }
+      if( pExpr->pRight ){
+        pExpr->flags |= pExpr->pRight->flags & (EP_Subquery|EP_HasFunc);
+      }
+      if( !ExprUseXSelect(pExpr) && pExpr->x.pList ){
+        pExpr->flags |=
+           sqlite3ExprListFlags(pExpr->x.pList) & (EP_Subquery|EP_HasFunc);
+      }
+    }
   }
   return pExpr;
 }
@@ -158165,8 +159440,12 @@ static int pushDownIsEqualityInvariant(
 **       routine.)
 **
 **   (8) If the subquery is a compound that uses UNION, INTERSECT,
-**       or EXCEPT, then all of the result set columns for all arms of
-**       the compound must use the BINARY collating sequence.
+**       or EXCEPT, then:
+**
+**     (8a) all of the result set columns for all arms of the compound
+**          must use the BINARY collating sequence.
+**
+**     (8b) the affinities of the result set of each subquery must match.
 **
 **   (9) All three of the following are true:
 **
@@ -158241,6 +159520,8 @@ static int pushDownWhereTerms(
 #endif
     }
     if( notUnionAll ){
+      if( compoundHasDifferentAffinities(pSubq) ) return 0;     /* (8b) */
+
       /* If any of the compound arms are connected using UNION, INTERSECT,
       ** or EXCEPT, then we must ensure that none of the columns use a
       ** non-BINARY collating sequence. */
@@ -158251,7 +159532,7 @@ static int pushDownWhereTerms(
         for(ii=0; ii<pList->nExpr; ii++){
           CollSeq *pColl = sqlite3ExprCollSeq(pParse, pList->a[ii].pExpr);
           if( !sqlite3IsBinary(pColl) ){
-            return 0;  /* Restriction (8) */
+            return 0;  /* Restriction (8a) */
           }
         }
       }
@@ -158682,6 +159963,9 @@ static int cannotBeFunction(Parse *pParse, SrcItem *pFrom){
   return 0;
 }
 
+/* Foward declaration */
+static int selectExpanderWalk(Walker*, Select*);
+
 #ifndef SQLITE_OMIT_CTE
 /*
 ** Argument pWith (which may be NULL) points to a linked list of nested
@@ -158748,8 +160032,6 @@ SQLITE_PRIVATE With *sqlite3WithPush(Parse *pParse, With *pWith, u8 bFree){
   return pWith;
 }
 
-static int selectExpanderWalk(Walker*, Select*);
-
 /*
 ** This function checks to see if argument pFrom refers to a CTE declared by
 ** a WITH clause on the stack currently maintained by the parser (on the
@@ -158805,6 +160087,7 @@ static int resolveFromTermToCte(
     Select *pRecTerm;             /* Left-most recursive term */
     int bMayRecursive;            /* True if compound joined by UNION [ALL] */
     With *pSavedWith;             /* Initial value of pParse->pWith */
+    const char *zSavedAuthContext;  /* Initial value of zAuthContext */
     int iRecTab = -1;             /* Cursor for recursive table */
     CteUse *pCteUse;
 
@@ -158899,6 +160182,8 @@ static int resolveFromTermToCte(
     pCte->zCteErr = "circular reference: %s";
     pSavedWith = pParse->pWith;
     pParse->pWith = pWith;
+    zSavedAuthContext = pParse->zAuthContext;
+    pParse->zAuthContext = pFrom->zName;
     if( pSel->selFlags & SF_Recursive ){
       int rc;
       assert( pRecTerm!=0 );
@@ -158922,11 +160207,13 @@ static int resolveFromTermToCte(
       pRecTerm->pWith = 0;
       if( rc ){
         pParse->pWith = pSavedWith;
+        pParse->zAuthContext = zSavedAuthContext;
         return 2;
       }
     }else{
       if( selectExpanderWalk(pWalker, pSel) ){
         pParse->pWith = pSavedWith;
+        pParse->zAuthContext = zSavedAuthContext;
         return 2;
       }
     }
@@ -158944,6 +160231,7 @@ static int resolveFromTermToCte(
             pCte->zName, pEList->nExpr, pCte->pCols->nExpr
         );
         pParse->pWith = pSavedWith;
+        pParse->zAuthContext = zSavedAuthContext;
         return 2;
       }
       pEList = pCte->pCols;
@@ -158960,6 +160248,7 @@ static int resolveFromTermToCte(
     }
     pCte->zCteErr = 0;
     pParse->pWith = pSavedWith;
+    pParse->zAuthContext = zSavedAuthContext;
     return 1;  /* Success */
   }
   return 0;  /* No match */
@@ -159046,6 +160335,37 @@ static int inAnyUsingClause(
     if( pBase->fg.isUsing==0 ) continue;
     if( NEVER(pBase->u3.pUsing==0) ) continue;
     if( sqlite3IdListIndex(pBase->u3.pUsing, zName)>=0 ) return 1;
+  }
+  return 0;
+}
+
+/*
+** Return true if both:
+**
+**    (1)  zName is a term of the USING clause of some join to the
+**         right of pSrc->a[i], and
+**
+**    (2)  pSrc->a[i] is the left-most table in pSrc with a column
+**         of that name.
+*/
+static int SQLITE_NOINLINE isLeftmostUsing(
+  SrcList *pSrc,         /* The FROM clause to search */
+  int i,                 /* The reference entry in the FROM clause */
+  const char *zName      /* USING clause term we are searching for */
+){
+  int iJoin;
+  for(iJoin=i+1; iJoin<pSrc->nSrc; iJoin++){
+    SrcItem *p = &pSrc->a[iJoin];
+    if( p->fg.isUsing && sqlite3IdListIndex(p->u3.pUsing, zName)>=0 ){
+      int bSynth = p->fg.isSynthUsing;
+      if( NEVER(!tableAndColumnIndex(pSrc, i, i, zName, 0, 0, bSynth)) ){
+        return 0; /* Requirement (1) is false */
+      }
+      if( i>0 && tableAndColumnIndex(pSrc, 0, i-1, zName, 0, 0, bSynth) ){
+        return 0; /* Requirement (2) is false */
+      }
+      return 1;  /* Both requirements are met */
+    }
   }
   return 0;
 }
@@ -159167,6 +160487,7 @@ static int selectExpander(Walker *pWalker, Select *p){
       if( !IsOrdinaryTable(pTab) ){
         i16 nCol;
         u8 eCodeOrig = pWalker->eCode;
+        const char *zSavedAuthContext = pParse->zAuthContext;
         if( sqlite3ViewGetColumnNames(pParse, pTab) ) return WRC_Abort;
         assert( pFrom->fg.isSubquery==0 );
         if( IsView(pTab) ){
@@ -159195,7 +160516,9 @@ static int selectExpander(Walker *pWalker, Select *p){
         if( pFrom->fg.isSubquery ){
           bft hasCompound = pParse->hasCompound;
           pParse->hasCompound = 1;
+          pParse->zAuthContext = pTab->zName;
           selectExpanderWalk(pWalker, pFrom->u4.pSubq->pSelect);
+          pParse->zAuthContext = zSavedAuthContext;
           pParse->hasCompound = hasCompound;
         }
         pWalker->eCode = eCodeOrig;
@@ -159290,7 +160613,6 @@ static int selectExpander(Walker *pWalker, Select *p){
           char *zTabName;              /* AS name for this data source */
           const char *zSchemaName = 0; /* Schema name for this data source */
           int iDb;                     /* Schema index for this data src */
-          IdList *pUsing;              /* USING clause for pFrom[1] */
 
           if( (zTabName = pFrom->zAlias)==0 ){
             zTabName = pTab->zName;
@@ -159312,29 +160634,6 @@ static int selectExpander(Walker *pWalker, Select *p){
             iDb = sqlite3SchemaToIndex(db, pTab->pSchema);
             zSchemaName = iDb>=0 ? db->aDb[iDb].zDbSName : "*";
           }
-          if( i+1<pTabList->nSrc
-           && pFrom[1].fg.isUsing
-           && (selFlags & SF_NestedFrom)!=0
-          ){
-            int ii;
-            pUsing = pFrom[1].u3.pUsing;
-            for(ii=0; ii<pUsing->nId; ii++){
-              const char *zUName = pUsing->a[ii].zName;
-              pRight = sqlite3Expr(db, TK_ID, zUName);
-              sqlite3ExprSetErrorOffset(pRight, iErrOfst);
-              pNew = sqlite3ExprListAppend(pParse, pNew, pRight);
-              if( pNew ){
-                struct ExprList_item *pX = &pNew->a[pNew->nExpr-1];
-                assert( pX->zEName==0 );
-                pX->zEName = sqlite3MPrintf(db,"..%s", zUName);
-                pX->fg.eEName = ENAME_TAB;
-                pX->fg.bUsingTerm = 1;
-              }
-            }
-          }else{
-            pUsing = 0;
-          }
-
           nAdd = pTab->nCol;
           if( VisibleRowid(pTab) && (selFlags & SF_NestedFrom)!=0 ) nAdd++;
           for(j=0; j<nAdd; j++){
@@ -159378,6 +160677,30 @@ static int selectExpander(Walker *pWalker, Select *p){
             }
             assert( zName );
             tableSeen = 1;
+
+            /* If this is a parenthesized join, zName is in the USING clause
+            ** of a join to the right of pFrom, and no table to the left of
+            ** pFrom has a column named zName, then append a "merged column"
+            ** for zName. This must come before the pFrom column itself, as
+            ** name lookups use the first matching column.
+            **
+            ** The pFrom column is then omitted from any outer "*" expansion
+            ** because its name collides with that of the merged column. */
+            if( j<pTab->nCol
+             && (selFlags & SF_NestedFrom)!=0
+             && isLeftmostUsing(pTabList, i, zName)
+            ){
+              pRight = sqlite3Expr(db, TK_ID, zName);
+              sqlite3ExprSetErrorOffset(pRight, iErrOfst);
+              pNew = sqlite3ExprListAppend(pParse, pNew, pRight);
+              if( pNew ){
+                pX = &pNew->a[pNew->nExpr-1];
+                assert( pX->zEName==0 );
+                pX->zEName = sqlite3MPrintf(db,"..%s", zName);
+                pX->fg.eEName = ENAME_TAB;
+                pX->fg.bUsingTerm = 1;
+              }
+            }
 
             if( i>0 && zTName==0 && (selFlags & SF_NestedFrom)==0 ){
               if( pFrom->fg.isUsing
@@ -159432,7 +160755,6 @@ static int selectExpander(Walker *pWalker, Select *p){
               pX->fg.eEName = (j==pTab->nCol ? ENAME_ROWID : ENAME_TAB);
               if( (pFrom->fg.isUsing
                    && sqlite3IdListIndex(pFrom->u3.pUsing, zName)>=0)
-               || (pUsing && sqlite3IdListIndex(pUsing, zName)>=0)
                || (j<pTab->nCol && (pTab->aCol[j].colFlags & COLFLAG_NOEXPAND))
               ){
                 pX->fg.bNoExpand = 1;
@@ -159565,6 +160887,26 @@ static void selectAddSubqueryTypeInfo(Walker *pWalker, Select *p){
     }
   }
 }
+
+/*
+** This is a Walker.xSelectCallback that does the same as
+** selectAddSubqueryTypeInfo(), but before the rest of the SELECT is
+** walked.  It is used when a FROM-clause subquery is correlated, as that
+** subquery might be inside an expression and need the types of the
+** FROM-clause subqueries of an outer query.
+*/
+static int selectAddSubqueryTypeInfoFirst(Walker *pWalker, Select *p){
+  int i;
+  SrcList *pSrc = p->pSrc;
+  if( p->selFlags & SF_HasTypeInfo ) return WRC_Prune;
+  for(i=0; i<pSrc->nSrc; i++){
+    if( pSrc->a[i].fg.isSubquery ){
+      sqlite3WalkSelect(pWalker, pSrc->a[i].u4.pSubq->pSelect);
+    }
+  }
+  selectAddSubqueryTypeInfo(pWalker, p);
+  return WRC_Continue;
+}
 #endif
 
 
@@ -159582,6 +160924,10 @@ static void sqlite3SelectAddTypeInfo(Parse *pParse, Select *pSelect){
   w.xSelectCallback2 = selectAddSubqueryTypeInfo;
   w.xExprCallback = sqlite3ExprWalkNoop;
   w.pParse = pParse;
+  if( pParse->bCorrelFrom ){
+    w.xSelectCallback = selectAddSubqueryTypeInfoFirst;
+    w.xSelectCallback2 = 0;
+  }
   sqlite3WalkSelect(&w, pSelect);
 #endif
 }
@@ -159748,10 +161094,23 @@ static int aggregateIdxEprRefToColCallback(Walker *pWalker, Expr *pExpr){
   if( NEVER(pExpr->iAgg>=pAggInfo->nColumn) ) return WRC_Continue;
   assert( pExpr->iAgg>=0 );
   pCol = &pAggInfo->aCol[pExpr->iAgg];
+  if( pExpr->op==TK_COLLATE ){
+    /* Leave the COLLATE operator in place and convert its operand instead */
+    Expr *pOuter = pExpr;
+    pExpr = pExpr->pLeft;
+    pExpr->pAggInfo = pAggInfo;
+    pExpr->iAgg = pOuter->iAgg;
+    pOuter->pAggInfo = 0;
+    if( pCol->pCExpr==pOuter ) pCol->pCExpr = pExpr;
+  }
+  pExpr->affExpr = sqlite3ExprAffinity(pExpr);
+  pExpr->op2 = pExpr->op;   /* Keep the operator for sqlite3ExprCollSeq() */
   pExpr->op = TK_AGG_COLUMN;
   pExpr->iTable = pCol->iTable;
   pExpr->iColumn = pCol->iColumn;
-  ExprClearProperty(pExpr, EP_Skip|EP_Collate|EP_Unlikely);
+  assert( ExprUseYTab(pExpr) );
+  pExpr->y.pTab = 0;        /* iColumn is now a column of an index */
+  ExprClearProperty(pExpr, EP_Skip|EP_Unlikely);
   return WRC_Prune;
 }
 
@@ -160319,6 +161678,18 @@ static int countOfViewOptimization(Parse *pParse, Select *p){
     pSub = pSub->pPrior;                              /* Repeat over compound */
   }while( pSub );
 
+#ifndef SQLITE_OMIT_AUTHORIZATION
+  /* Authorize the view or subquery, as it is never coded by itself */
+  {
+    const char *zSavedAuthContext = pParse->zAuthContext;
+    int rc;
+    pParse->zAuthContext = pFrom->zName;
+    rc = sqlite3AuthCheck(pParse, SQLITE_SELECT, 0, 0, 0);
+    pParse->zAuthContext = zSavedAuthContext;
+    if( rc ) return 0;
+  }
+#endif
+
   /* If we reach this point then it is OK to perform the transformation */
 
   db = pParse->db;
@@ -160506,7 +161877,10 @@ static SQLITE_NOINLINE void existsToJoin(
         ** else in the tree, and in this case it is important that it use
         ** a unique cursor number.  */
         sqlite3 *db = pParse->db;
-        int *aCsrMap = sqlite3DbMallocZero(db, (pParse->nTab+2)*sizeof(int));
+        int *aCsrMap;
+        /* Authorize the subquery here, since it is never coded by itself */
+        if( sqlite3AuthCheck(pParse, SQLITE_SELECT, 0, 0, 0) ) return;
+        aCsrMap = sqlite3DbMallocZero(db, (pParse->nTab+2)*sizeof(int));
         if( aCsrMap==0 ) return;
         aCsrMap[0] = (pParse->nTab+1);
         renumberCursors(pParse, pSub, -1, aCsrMap);
@@ -160833,7 +162207,7 @@ SQLITE_PRIVATE int sqlite3Select(
   assert( p->pOrderBy==0 || pDest->eDest!=SRT_DistQueue );
   assert( p->pOrderBy==0 || pDest->eDest!=SRT_Queue );
   if( IgnorableDistinct(pDest) ){
-    assert(pDest->eDest==SRT_Exists     || pDest->eDest==SRT_Discard ||
+    assert(pDest->eDest==SRT_Exists     ||
            pDest->eDest==SRT_DistQueue  || pDest->eDest==SRT_DistFifo );
     /* All of these destinations are also able to ignore the ORDER BY clause */
     if( p->pOrderBy ){
@@ -160848,14 +162222,10 @@ SQLITE_PRIVATE int sqlite3Select(
     }
     /* Do not ignore DISTINCT for an EXISTS subquery with an OFFSET clause.
     ** In this case the OFFSET must be applied after duplicates are discarded,
-    ** so the DISTINCT is required.  Likewise, do not ignore DISTINCT for a
-    ** trigger step (SRT_Discard) with a LIMIT, since the DISTINCT then
-    ** determines which rows are computed, and computing a row can have
-    ** side effects such as RAISE(). */
-    if( (pDest->eDest!=SRT_Exists
-       || (ALWAYS(p->pLimit!=0) && p->pLimit->pRight==0))
-        /* ^^^^^^-- because tag-202611101908 and SRT_Exists set nowhere else */
-     && (pDest->eDest!=SRT_Discard || p->pLimit==0)
+    ** so the DISTINCT is required. */
+    if( pDest->eDest!=SRT_Exists
+     || (ALWAYS(p->pLimit!=0) && p->pLimit->pRight==0)
+      /* ^^^^^^-- because tag-202611101908 and SRT_Exists set nowhere else */
     ){
       p->selFlags &= ~(u32)SF_Distinct;
     }
@@ -161305,6 +162675,12 @@ SQLITE_PRIVATE int sqlite3Select(
         sqlite3VdbeAddOp1(v, OP_NullRow, pItem->iCursor);
       }
       pSub->nSelectRow = pCteUse->nRowEst;
+      if( pCteUse->bNoOrderBy && pSub->pOrderBy ){
+        /* The ORDER BY was omitted when the CTE was materialized. Remove
+        ** the pOrderBy from pSub so that the planner does not assume the
+        ** rows are already sorted. */
+        selectOmitOrderBy(pParse, pSub);
+      }
     }else if( (pPrior = isSelfJoinView(pTabList, pItem, 0, i))!=0 ){
       /* This view has already been materialized by a prior entry in
       ** this same FROM clause.  Reuse it.  tag-select-0486 */
@@ -161342,6 +162718,9 @@ SQLITE_PRIVATE int sqlite3Select(
         VdbeNoopComment((v, "materialize %!S", pItem));
       }
       sqlite3SelectDestInit(&dest, SRT_EphemTab, pItem->iCursor);
+      if( pItem->fg.isCte && pSub->pOrderBy==0 ){
+        pItem->u2.pCteUse->bNoOrderBy = 1;
+      }
 
       ExplainQueryPlan2(addrExplain, (pParse, 1, "MATERIALIZE %!S", pItem));
       sqlite3Select(pParse, pSub, &dest);
@@ -161705,7 +163084,10 @@ SQLITE_PRIVATE int sqlite3Select(
        && ALWAYS(pAggInfo->aFunc[0].pFExpr!=0)
        && ALWAYS(ExprUseXList(pAggInfo->aFunc[0].pFExpr))
        && pAggInfo->aFunc[0].pFExpr->x.pList!=0
+       && !ExprHasProperty(pAggInfo->aFunc[0].pFExpr, EP_WinFunc)
       ){
+        /* The WHERE loop may skip rows with a duplicate DISTINCT value,
+        ** as long as the aggregate has no FILTER clause. tag-20261230-1 */
         Expr *pExpr = pAggInfo->aFunc[0].pFExpr->x.pList->a[0].pExpr;
         pExpr = sqlite3ExprDup(db, pExpr, 0);
         pDistinct = sqlite3ExprListDup(db, pGroupBy, 0);
@@ -162079,7 +163461,11 @@ SQLITE_PRIVATE int sqlite3Select(
             regAcc = ++pParse->nMem;
             sqlite3VdbeAddOp2(v, OP_Integer, 0, regAcc);
           }
-        }else if( pAggInfo->nFunc==1 && pAggInfo->aFunc[0].iDistinct>=0 ){
+        }else if( pAggInfo->nFunc==1
+               && pAggInfo->aFunc[0].iDistinct>=0
+               && !ExprHasProperty(pAggInfo->aFunc[0].pFExpr, EP_WinFunc)
+        ){
+          /* No FILTER clause.  See the comment at tag-20261230-1 */
           assert( ExprUseXList(pAggInfo->aFunc[0].pFExpr) );
           pDistinct = pAggInfo->aFunc[0].pFExpr->x.pList;
           distFlag = pDistinct ? (WHERE_WANT_DISTINCT|WHERE_AGG_DISTINCT) : 0;
@@ -163184,7 +164570,9 @@ SQLITE_PRIVATE void sqlite3UnlinkAndDeleteTrigger(sqlite3 *db, int iDb, const ch
   assert( sqlite3SchemaMutexHeld(db, iDb, 0) );
   pHash = &(db->aDb[iDb].pSchema->trigHash);
   pTrigger = sqlite3HashInsert(pHash, zName, 0);
-  if( ALWAYS(pTrigger) ){
+  /* The trigger might already be gone if SQL run by a virtual table
+  ** method dropped it while this statement was running. */
+  if( pTrigger ){
     if( pTrigger->pSchema==pTrigger->pTabSchema ){
       Table *pTab = tableOfTrigger(pTrigger);
       if( pTab ){
@@ -163274,16 +164662,12 @@ static SQLITE_NOINLINE Trigger *triggersReallyExist(
         ** us what time of trigger it should be. */
         assert( sqlite3IsToplevel(pParse) );
         p->op = op;
-        if( IsVirtual(pTab) ){
-          if( op!=TK_INSERT ){
-            sqlite3ErrorMsg(pParse,
-              "%s RETURNING is not available on virtual tables",
-              op==TK_DELETE ? "DELETE" : "UPDATE");
-          }
-          p->tr_tm = TRIGGER_BEFORE;
-        }else{
-          p->tr_tm = TRIGGER_AFTER;
+        if( IsVirtual(pTab) && op!=TK_INSERT ){
+          sqlite3ErrorMsg(pParse,
+            "%s RETURNING is not available on virtual tables",
+            op==TK_DELETE ? "DELETE" : "UPDATE");
         }
+        p->tr_tm = TRIGGER_AFTER;
         mask |= p->tr_tm;
       }else if( p->bReturning && p->op==TK_INSERT && op==TK_UPDATE
                 && sqlite3IsToplevel(pParse) ){
@@ -163470,6 +164854,110 @@ static void sqlite3ProcessReturningSubqueries(
   }
 }
 
+#ifndef SQLITE_OMIT_AUTHORIZATION
+/*
+** The code in this !SQLITE_OMIT_AUTHORIZATION block is to ensure that
+** SQLITE_IGNORE codes from the authorizer work correctly with RETURNING
+** lists. For the list of expressions following a RETURNING clause, name
+** resolution is done twice, on two different copies of the list:
+**
+**   * Once via sqlite3SelectPrep(), pretending the RETURNING list is
+**     the result-set of a SELECT. This is convenient, because it gets
+**     the column names, types and origin values correct. But, it resolves
+**     references to TK_COLUMN, and handles aggregates in sub-queries
+**     differently to the way they should be handled.
+**
+**   * A second time via sqlite3ResolveExprListNames(). This correctly
+**     resolves the expressions to TK_REGISTER nodes, as required at runtime.
+**
+** The problem is that the authorizer is called only during the first pass.
+** If it returns SQLITE_IGNORE, then the name resolution code changes the
+** expression node to a NULL. The functions below work together to figure
+** out which columns were NULLed out in the first pass and apply similar
+** changes to the expressions in the ExprList processed by the second.
+*/
+
+/*
+** Walker expression callback used on the RETURNING list after it has been
+** resolved as if it were the result set of a SELECT on the table being
+** modified. It populates the Walker.u.aiCol[] array as follows:
+**
+**    aiCol[0]      Cursor number for the table being modified (input)
+**    aiCol[1]      Set to 1 if the rowid is ignored
+**    aiCol[i+2]    Set to 1 if column i is ignored
+**
+** Walker.eCode is set if there is at least one ignored value.
+*/
+static int returningFindIgnored(Walker *pWalker, Expr *pExpr){
+  if( pExpr->op==TK_NULL
+   && ALWAYS(!ExprHasProperty(pExpr, EP_TokenOnly|EP_Reduced))
+   && pExpr->iTable==pWalker->u.aiCol[0]
+   && ExprUseYTab(pExpr)
+   && pExpr->y.pTab!=0
+  ){
+    assert( pExpr->iColumn>=-1 && pExpr->iColumn<pExpr->y.pTab->nCol );
+    pWalker->u.aiCol[pExpr->iColumn+2] = 1;
+    pWalker->eCode = 1;
+  }
+  return WRC_Continue;
+}
+
+/*
+** Walker expression callback used on the RETURNING list after column
+** references have been resolved to registers.  Change each reference to a
+** column marked by returningFindIgnored() to a NULL.
+*/
+static int returningNullIgnored(Walker *pWalker, Expr *pExpr){
+  if( pExpr->op==TK_REGISTER && ALWAYS(pExpr->op2==TK_COLUMN) ){
+    assert( ExprUseYTab(pExpr) );
+    assert( pExpr->y.pTab!=0 );
+    assert( pExpr->iColumn>=-1 && pExpr->iColumn<pExpr->y.pTab->nCol );
+    if( pWalker->u.aiCol[pExpr->iColumn+2] ) pExpr->op = TK_NULL;
+  }
+  return WRC_Continue;
+}
+
+/*
+** Both pResolved and pNew are copies of the RETURNING list of a statement
+** that modifies table pTab. In pResolved, names have been resolved as if the
+** list were the result set of a SELECT on pTab, using cursor iCur, invoking
+** the authorizer for each column. In pNew, references to columns of pTab have
+** been resolved to registers, without invoking the authorizer.
+**
+** For each column of pTab for which the authorizer returned SQLITE_IGNORE,
+** change all references to that column within pNew to NULL.
+*/
+static void returningApplyIgnore(
+  Parse *pParse,       /* Parse context */
+  Table *pTab,         /* Table being modified */
+  ExprList *pResolved, /* RETURNING list resolved against cursor iCur */
+  int iCur,            /* Cursor used for pTab in pResolved */
+  ExprList *pNew       /* RETURNING list to modify */
+){
+  sqlite3 *db = pParse->db;
+  Walker w;
+  int *aiCol;
+
+  if( db->xAuth==0 ) return;
+  aiCol = sqlite3DbMallocZero(db, sizeof(int)*((i64)pTab->nCol+2));
+  if( aiCol==0 ) return;
+  aiCol[0] = iCur;
+  memset(&w, 0, sizeof(w));
+  w.pParse = pParse;
+  w.xExprCallback = returningFindIgnored;
+  w.xSelectCallback = sqlite3SelectWalkNoop;
+  w.u.aiCol = aiCol;
+  sqlite3WalkExprList(&w, pResolved);
+  if( w.eCode ){
+    w.xExprCallback = returningNullIgnored;
+    sqlite3WalkExprList(&w, pNew);
+  }
+  sqlite3DbFree(db, aiCol);
+}
+#else
+# define returningApplyIgnore(A,B,C,D,E)
+#endif /* SQLITE_OMIT_AUTHORIZATION */
+
 /*
 ** Generate code for the RETURNING trigger.  Unlike other triggers
 ** that invoke a subprogram in the bytecode, the code for RETURNING
@@ -163519,7 +165007,6 @@ static void codeReturningTrigger(
     assert( db->mallocFailed==0 );
     sqlite3GenerateColumnNames(pParse, &sSelect);
   }
-  sqlite3ExprListDelete(db, sSelect.pEList);
   pNew = sqlite3ExpandReturning(pParse, pReturning->pReturnEL, pTab);
   if( pParse->nErr==0 ){
     NameContext sNC;
@@ -163539,6 +165026,9 @@ static void codeReturningTrigger(
       int i;
       int nCol = pNew->nExpr;
       int reg = pParse->nMem+1;
+      returningApplyIgnore(
+          pParse, pTab, sSelect.pEList, pFrom->a[0].iCursor, pNew
+      );
       sqlite3ProcessReturningSubqueries(pNew, pTab);
       pParse->nMem += nCol+2;
       pReturning->iRetReg = reg;
@@ -163555,6 +165045,7 @@ static void codeReturningTrigger(
       sqlite3VdbeAddOp3(v, OP_Insert, pReturning->iRetCur, reg+i, reg+i+1);
     }
   }
+  sqlite3ExprListDelete(db, sSelect.pEList);
   sqlite3ExprListDelete(db, pNew);
   pParse->eTriggerOp = 0;
   pParse->pTriggerTab = 0;
@@ -163745,10 +165236,10 @@ static TriggerPrg *codeRowTrigger(
   sSubParse.nSelect = pTrigger->nSelect;
   sSubParse.zAuthContext = pTrigger->zName;
   sSubParse.eTriggerOp = pTrigger->op;
-  sSubParse.nQueryLoop = pParse->nQueryLoop;
   sSubParse.prepFlags = pParse->prepFlags;
   sSubParse.oldmask = 0;
   sSubParse.newmask = 0;
+  sSubParse.hasCompound = 1;
 
   v = sqlite3GetVdbe(&sSubParse);
   if( v ){
@@ -164396,6 +165887,8 @@ SQLITE_PRIVATE void sqlite3Update(
   int bFinishSeek = 1;   /* The OP_FinishSeek opcode is needed */
   int nChangeFrom = 0;   /* If there is a FROM, pChanges->nExpr, else 0 */
 
+  LogEst savedNQueryLoop = pParse->nQueryLoop; /* Restored before return */
+
   /* Register Allocations */
   int regRowCount = 0;   /* A count of rows changed */
   int regOldRowid = 0;   /* The old rowid */
@@ -164862,7 +166355,14 @@ SQLITE_PRIVATE void sqlite3Update(
 
   if( pUpsert==0 ){
     if( nChangeFrom==0 && eOnePass!=ONEPASS_MULTI ){
+      /* In ONEPASS_OFF mode, the code below runs once for each row
+      ** found by the loop ended here by sqlite3WhereEnd(). So preserve
+      ** the value of Parse.nQueryLoop so that any sub-queries coded below
+      ** may be planned accordingly. The original value is restored at the
+      ** end of this function.  */
+      LogEst nLoop = pParse->nQueryLoop;
       sqlite3WhereEnd(pWInfo);
+      pParse->nQueryLoop = nLoop;
     }
 
     if( !isView ){
@@ -165226,6 +166726,7 @@ SQLITE_PRIVATE void sqlite3Update(
   }
 
 update_cleanup:
+  pParse->nQueryLoop = savedNQueryLoop;
   sqlite3AuthContextPop(&sContext);
   sqlite3DbFree(db, aXRef); /* Also frees aRegIdx[] and aToOpen[] */
   sqlite3SrcListDelete(db, pTabList);
@@ -165860,10 +167361,17 @@ static int execSql(sqlite3 *db, char **pzErrMsg, const char *zSql){
     ** corrupt the sqlite_schema.sql field with other kinds of statements
     ** then run VACUUM to get those statements to execute at inappropriate
     ** times.  Only rows from a SELECT are run, so that rows returned by
-    ** a corrupt INSERT...RETURNING cannot cause unbounded recursion. */
+    ** a corrupt INSERT...RETURNING cannot cause unbounded recursion.
+    ** SQLite always writes the schema text of tables and indexes with
+    ** exactly these prefixes, so anything else, such as a CREATE TRIGGER
+    ** or a CREATE VIRTUAL TABLE, comes from a corrupt schema. */
     if( bSelect
      && zSubSql
-     && (strncmp(zSubSql,"CRE",3)==0 || strncmp(zSubSql,"INS",3)==0)
+     && (strncmp(zSubSql,"CREATE TABLE ",13)==0
+         || strncmp(zSubSql,"CREATE INDEX ",13)==0
+         || strncmp(zSubSql,"CREATE UNIQUE INDEX ",20)==0
+         || strncmp(zSubSql,"INSERT INTO ",12)==0
+         || sqlite3FaultSim(601))
     ){
       rc = execSql(db, pzErrMsg, zSubSql);
       if( rc!=SQLITE_OK ) break;
@@ -166046,7 +167554,12 @@ SQLITE_PRIVATE SQLITE_NOINLINE int sqlite3RunVacuum(
   rc = execSqlF(db, pzErrMsg, "ATTACH %Q AS %s", zOut, zDbVacuum);
   db->openFlags = saved_openFlags;
   if( rc!=SQLITE_OK ) goto end_of_vacuum;
-  assert( (db->nDb-1)==nDb );
+  if( db->nDb!=nDb+1 ){
+    /* The authorizer returned SQLITE_IGNORE for the ATTACH.  Fail as
+    ** for SQLITE_DENY. */
+    rc = SQLITE_AUTH;
+    goto end_of_vacuum;
+  }
   pDb = &db->aDb[nDb];
   assert( strcmp(pDb->zDbSName,zDbVacuum)==0 );
   pTemp = pDb->pBt;
@@ -166234,6 +167747,7 @@ end_of_vacuum:
   db->autoCommit = 1;
 
   if( pDb ){
+    sqlite3VtabRollback(db);
     sqlite3BtreeClose(pDb->pBt);
     pDb->pBt = 0;
     pDb->pSchema = 0;
@@ -166516,12 +168030,25 @@ static VTable *vtabDisconnectAll(sqlite3 *db, Table *p){
 }
 
 /*
+** Table p is a virtual table that is being removed from its schema. Move
+** all associated VTable objects to the sqlite3.pDisconnect lists of their
+** associated database connections.
+*/
+SQLITE_PRIVATE void sqlite3VtabDisconnectAll(Table *p){
+  vtabDisconnectAll(0, p);
+}
+
+/*
 ** Table *p is a virtual table. This function removes the VTable object
 ** for table *p associated with database connection db from the linked
-** list in p->pVTab. It also decrements the VTable ref count. This is
-** used when closing database connection db to free all of its VTable
-** objects without disturbing the rest of the Schema object (which may
-** be being used by other shared-cache connections).
+** list in p->pVTab and moves it to the db->pDisconnect list.  The caller
+** must later call sqlite3VtabUnlockList() to decrement the VTable ref
+** count.  This is used when closing database connection db to free all
+** of its VTable objects without disturbing the rest of the Schema object
+** (which may be being used by other shared-cache connections).
+**
+** The xDisconnect method is not called here because it might run SQL
+** that changes the schema while the caller is walking it.
 */
 SQLITE_PRIVATE void sqlite3VtabDisconnect(sqlite3 *db, Table *p){
   VTable **ppVTab;
@@ -166534,7 +168061,8 @@ SQLITE_PRIVATE void sqlite3VtabDisconnect(sqlite3 *db, Table *p){
     if( (*ppVTab)->db==db  ){
       VTable *pVTab = *ppVTab;
       *ppVTab = pVTab->pNext;
-      sqlite3VtabUnlock(pVTab);
+      pVTab->pNext = db->pDisconnect;
+      db->pDisconnect = pVTab;
       break;
     }
   }
@@ -166646,7 +168174,7 @@ SQLITE_PRIVATE void sqlite3VtabBeginParse(
   Table *pTable;        /* The new virtual table */
   sqlite3 *db;          /* Database connection */
 
-  sqlite3StartTable(pParse, pName1, pName2, 0, 0, 1, ifNotExists);
+  sqlite3StartTable(pParse, pName1, pName2, 0, 0, pModuleName, ifNotExists);
   pTable = pParse->pNewTable;
   if( pTable==0 ) return;
   assert( 0==pTable->pIndex );
@@ -166664,20 +168192,6 @@ SQLITE_PRIVATE void sqlite3VtabBeginParse(
   pParse->sNameToken.n = (int)(
       &pModuleName->z[pModuleName->n] - pParse->sNameToken.z
   );
-
-#ifndef SQLITE_OMIT_AUTHORIZATION
-  /* Creating a virtual table invokes the authorization callback twice.
-  ** The first invocation, to obtain permission to INSERT a row into the
-  ** sqlite_schema table, has already been made by sqlite3StartTable().
-  ** The second call, to obtain permission to create the table, is made now.
-  */
-  if( pTable->u.vtab.azArg ){
-    int iDb = sqlite3SchemaToIndex(db, pTable->pSchema);
-    assert( iDb>=0 ); /* The database the table is being created in */
-    sqlite3AuthCheck(pParse, SQLITE_CREATE_VTABLE, pTable->zName,
-            pTable->u.vtab.azArg[0], pParse->db->aDb[iDb].zDbSName);
-  }
-#endif
 }
 
 /*
@@ -166827,6 +168341,13 @@ static int vtabCallConstructor(
 
   assert( IsVirtual(pTab) );
   azArg = (const char *const*)pTab->u.vtab.azArg;
+
+  /* Do not connect new virtual tables while the connection is closing,
+  ** as they might never be disconnected. */
+  if( db->mDbFlags & DBFLAG_Closing ){
+    *pzErr = sqlite3MPrintf(db, "database connection is closing");
+    return SQLITE_ERROR;
+  }
 
   /* Check that the virtual-table is not already being initialized */
   for(pCtx=db->pVtabCtx; pCtx; pCtx=pCtx->pPrior){
@@ -166988,6 +168509,11 @@ SQLITE_PRIVATE int sqlite3VtabCallConnect(Parse *pParse, Table *pTab){
 static int growVTrans(sqlite3 *db){
   const int ARRAY_INCR = 5;
 
+  if( sqlite3FaultSim(901) ){  /* Simulate an OOM */
+    sqlite3OomFault(db);
+    return SQLITE_NOMEM_BKPT;
+  }
+
   /* Grow the sqlite3.aVTrans array if required */
   if( (db->nVTrans%ARRAY_INCR)==0 ){
     VTable **aVTrans;
@@ -167137,6 +168663,9 @@ SQLITE_API int sqlite3_declare_vtab(sqlite3 *db, const char *zCreateTable){
       Table *pNew = sParse.pNewTable;
       Index *pIdx;
       pTab->aCol = pNew->aCol;
+#if SQLITE_TABLE_COLUMN_HASH_SZ
+      memcpy(pTab->aHx, pNew->aHx, sizeof(pTab->aHx));
+#endif
       assert( IsOrdinaryTable(pNew) );
       sqlite3ExprListDelete(db, pNew->u.tab.pDfltList);
       pTab->nNVCol = pTab->nCol = pNew->nCol;
@@ -167194,8 +168723,10 @@ SQLITE_PRIVATE int sqlite3VtabCallDestroy(sqlite3 *db, int iDb, const char *zTab
   int rc = SQLITE_OK;
   Table *pTab;
 
+  /* The table might already be gone if SQL run by a virtual table
+  ** method dropped it while this DROP TABLE was running. */
   pTab = sqlite3FindTable(db, zTab, db->aDb[iDb].zDbSName);
-  if( ALWAYS(pTab!=0)
+  if( pTab!=0
    && ALWAYS(IsVirtual(pTab))
    && ALWAYS(pTab->u.vtab.p!=0)
   ){
@@ -167212,14 +168743,25 @@ SQLITE_PRIVATE int sqlite3VtabCallDestroy(sqlite3 *db, int iDb, const char *zTab
     if( xDestroy==0 ) xDestroy = p->pMod->pModule->xDisconnect;
     assert( xDestroy!=0 );
     pTab->nTabRef++;
+    /* Hold a reference so that a recursive DROP TABLE of the same table
+    ** from within xDestroy fails with SQLITE_LOCKED.  On success, the
+    ** xDestroy method frees the sqlite3_vtab, so the reference is only
+    ** released if xDestroy fails. */
+    p->pVtab->nRef++;
+    sqlite3VtabLock(p);
     rc = xDestroy(p->pVtab);
+    if( rc!=SQLITE_OK ) p->pVtab->nRef--;
     /* Remove the sqlite3_vtab* from the aVTrans[] array, if applicable */
     if( rc==SQLITE_OK ){
-      assert( pTab->u.vtab.p==p && p->pNext==0 );
       p->pVtab = 0;
-      pTab->u.vtab.p = 0;
-      sqlite3VtabUnlock(p);
+      assert( pTab->u.vtab.p==p || pTab->u.vtab.p==0 );
+      if( pTab->u.vtab.p==p ){
+        assert( p->pNext==0 );
+        pTab->u.vtab.p = 0;
+        sqlite3VtabUnlock(p);
+      }
     }
+    sqlite3VtabUnlock(p);
     sqlite3DeleteTable(db, pTab);
   }
 
@@ -167299,6 +168841,20 @@ SQLITE_PRIVATE int sqlite3VtabCommit(sqlite3 *db){
 }
 
 /*
+** Return true if the virtual table pVTab is in the sqlite3.aVTrans
+** array, meaning that its xBegin method has been invoked and the
+** transaction has not yet been committed or rolled back.
+*/
+SQLITE_PRIVATE int sqlite3VtabInTrans(sqlite3 *db, VTable *pVTab){
+  int i;
+  if( db->aVTrans==0 ) return 0;
+  for(i=0; i<db->nVTrans; i++){
+    if( db->aVTrans[i]==pVTab ) return 1;
+  }
+  return 0;
+}
+
+/*
 ** If the virtual table pVtab supports the transaction interface
 ** (xBegin/xRollback/xCommit and optionally xSync) and a transaction is
 ** not currently open, invoke the xBegin method now.
@@ -167334,17 +168890,26 @@ SQLITE_PRIVATE int sqlite3VtabBegin(sqlite3 *db, VTable *pVTab){
     }
 
     /* Invoke the xBegin method. If successful, add the vtab to the
-    ** sqlite3.aVTrans[] array. */
-    rc = growVTrans(db);
+    ** sqlite3.aVTrans[] array.  Grow that array only after xBegin
+    ** returns, since xBegin might run SQL that ends the transaction
+    ** and frees the array. */
+    pVTab->pVtab->nRef++;  /* Do not let xBegin drop the table */
+    rc = pModule->xBegin(pVTab->pVtab);
+    pVTab->pVtab->nRef--;
     if( rc==SQLITE_OK ){
-      rc = pModule->xBegin(pVTab->pVtab);
-      if( rc==SQLITE_OK ){
-        int iSvpt = db->nStatement + db->nSavepoint;
-        addToVTrans(db, pVTab);
-        if( iSvpt && pModule->xSavepoint ){
-          pVTab->iSavepoint = iSvpt;
-          rc = pModule->xSavepoint(pVTab->pVtab, iSvpt-1);
-        }
+      int iSvpt;
+      rc = growVTrans(db);
+      if( rc!=SQLITE_OK ){
+        if( pModule->xRollback ) pModule->xRollback(pVTab->pVtab);
+        return rc;
+      }
+      iSvpt = db->nStatement + db->nSavepoint;
+      addToVTrans(db, pVTab);
+      if( iSvpt && pModule->xSavepoint ){
+        pVTab->iSavepoint = iSvpt;
+        pVTab->pVtab->nRef++;  /* Do not let xSavepoint drop the table */
+        rc = pModule->xSavepoint(pVTab->pVtab, iSvpt-1);
+        pVTab->pVtab->nRef--;
       }
     }
   }
@@ -167394,8 +168959,16 @@ SQLITE_PRIVATE int sqlite3VtabSavepoint(sqlite3 *db, int op, int iSavepoint){
         if( xMethod && pVTab->iSavepoint>iSavepoint ){
           u64 savedFlags = (db->flags & SQLITE_Defensive);
           db->flags &= ~(u64)SQLITE_Defensive;
+          pVTab->pVtab->nRef++;  /* Do not let xMethod drop the table */
           rc = xMethod(pVTab->pVtab, iSavepoint);
+          pVTab->pVtab->nRef--;
           db->flags |= savedFlags;
+        }
+        if( op!=SAVEPOINT_BEGIN ){
+          /* Forget the savepoints that are now gone, so that they are not
+          ** released or rolled back a second time. */
+          int iOpen = iSavepoint + (op==SAVEPOINT_ROLLBACK);
+          if( pVTab->iSavepoint>iOpen ) pVTab->iSavepoint = iOpen;
         }
         sqlite3VtabUnlock(pVTab);
       }
@@ -167460,7 +169033,9 @@ SQLITE_PRIVATE FuncDef *sqlite3VtabOverloadFunction(
     }
   }
 #endif
+  db->nSchemaLock++;
   rc = pMod->xFindFunction(pVtab, nArg, pDef->zName, &xSFunc, &pArg);
+  db->nSchemaLock--;
   if( rc==0 ){
     return pDef;
   }
@@ -168983,6 +170558,7 @@ static Expr *removeUnindexableInClauseTerms(
       }
       if( nRhs<pOrigRhs->nExpr ){
         ExprClearProperty(pNew, EP_Subrtn); /* See bug 2026-10-16T22:07:15Z */
+        pSelect->selFlags &= ~SF_Distinct;  /* See bug 2026-12-24T12:23:04Z */
       }
       sqlite3ExprListDelete(db, pOrigRhs);
       if( pOrigLhs ){
@@ -170487,9 +172063,13 @@ SQLITE_PRIVATE Bitmask sqlite3WhereCodeOneLoopStart(
     ** index entries for which the column is null and for those for which
     ** it is not. For an ASC sort, the non-NULL entries are scanned first.
     ** For DESC, NULL entries are scanned first.
+    **
+    ** The planner never uses this together with the IN seek-scan
+    ** optimization.
     */
+    assert( (pLoop->wsFlags & WHERE_IN_SEEKSCAN)==0
+         || (pLoop->wsFlags & WHERE_BIGNULL_SORT)==0 );
     if( (pLoop->wsFlags & (WHERE_TOP_LIMIT|WHERE_BTM_LIMIT))==0
-     && (pLoop->wsFlags & WHERE_IN_SEEKSCAN)==0
      && (pLoop->wsFlags & WHERE_BIGNULL_SORT)!=0
     ){
       assert( bSeekPastNull==0 && nExtraReg==0 && nBtm==0 && nTop==0 );
@@ -172066,7 +173646,9 @@ static int isAuxiliaryVtabOperator(
       assert( !ExprHasProperty(pExpr, EP_IntValue) );
       pMod = (sqlite3_module *)pVtab->pModule;
       if( pMod->xFindFunction!=0 ){
+        db->nSchemaLock++;
         i = pMod->xFindFunction(pVtab,2, pExpr->u.zToken, &xNotUsed, &pNotUsed);
+        db->nSchemaLock--;
         if( i>=SQLITE_INDEX_CONSTRAINT_FUNCTION ){
           *peOp2 = i;
           *ppRight = pList->a[1].pExpr;
@@ -173144,14 +174726,17 @@ exprAnalyze_restart:
   ** expression). The WhereTerm.u.x.iField variable identifies the index within
   ** the vector on the LHS that the virtual term represents.
   **
-  ** This only works if the RHS is a simple SELECT (not a compound) that does
-  ** not use window functions or a LIMIT clause.
+  ** This only works if the RHS is a simple SELECT or a multi-row VALUES
+  ** (not some other compound) that does not use window functions or a
+  ** LIMIT clause.
   */
   else if( pExpr->op==TK_IN
    && pTerm->u.x.iField==0
    && pExpr->pLeft->op==TK_VECTOR
    && ALWAYS( ExprUseXSelect(pExpr) )
-   && (pExpr->x.pSelect->pPrior==0 || (pExpr->x.pSelect->selFlags & SF_Values))
+   && (pExpr->x.pSelect->pPrior==0
+       || (pExpr->x.pSelect->selFlags & SF_MultiValue)!=0)
+       /* ^-- See bug 2026-12-28T13:02:48Z */
 #ifndef SQLITE_OMIT_WINDOWFUNC
    && pExpr->x.pSelect->pWin==0
 #endif
@@ -177976,6 +179561,8 @@ static int whereLoopAddBtree(
         m = pSrc->colUsed & pProbe->colNotIdxed;
         if( pProbe->pPartIdxWhere
          && (pWInfo->wctrlFlags & WHERE_OR_SUBCLAUSE)==0
+         && (pWInfo->wctrlFlags&(WHERE_ONEPASS_DESIRED|WHERE_ONEPASS_MULTIROW))
+                 !=WHERE_ONEPASS_DESIRED
         ){
           wherePartIdxExpr(
               pWInfo->pParse, pProbe, pProbe->pPartIdxWhere, &m, 0, 0
@@ -177998,9 +179585,8 @@ static int whereLoopAddBtree(
                pProbe->zName, m==0 ? "is" : "is not"));
             pNew->wsFlags = WHERE_IDX_ONLY | WHERE_INDEXED;
           }
-        }else if( m==TOPBIT
-               || (pProbe->bHasExpr && !pProbe->bHasVCol)
-               || pPartWC
+        }else if( !pProbe->bHasVCol
+               && (m==TOPBIT || pProbe->bHasExpr || pPartWC)
         ){
           u32 isCov = whereIsCoveringIndex(pWInfo, pProbe, pSrc->iCursor,
                                            pPartWC);
@@ -178642,6 +180228,8 @@ static int whereLoopAddOr(
      && (pTerm->u.pOrInfo->indexable & pNew->maskSelf)!=0
      && (!ExprHasProperty(pTerm->pExpr, EP_OuterON)
           || pTerm->pExpr->w.iJoin==iCur)
+     && ((pItem->fg.jointype & JT_LTORJ)==0
+          || constraintCompatibleWithOuterJoin(pTerm, pItem))
     ){
       WhereClause * const pOrWC = &pTerm->u.pOrInfo->wc;
       WhereTerm * const pOrWCEnd = &pOrWC->a[pOrWC->nTerm];
@@ -179061,6 +180649,16 @@ static i8 wherePathSatisfiesOrderBy(
                (WHERE_ORDERBY_LIMIT|WHERE_ORDERBY_MIN|WHERE_ORDERBY_MAX) );
         for(j=0; j<pLoop->nLTerm && pTerm!=pLoop->aLTerm[j]; j++){}
         if( j>=pLoop->nLTerm ) continue;
+        if( pOBExpr->iColumn>=0 ){
+          /* Rows that are equal under the collating sequence of the IN
+          ** might differ under that of the ORDER BY term. */
+          CollSeq *pColl1 = sqlite3ExprNNCollSeq(pWInfo->pParse,
+                                                 pOrderBy->a[i].pExpr);
+          const char *zColl2 = indexInAffinityOk(pWInfo->pParse, pTerm,
+                                                 sqlite3ExprAffinity(pOBExpr));
+          assert( pColl1->zName!=0 );
+          if( sqlite3_stricmp(pColl1->zName, zColl2)!=0 ) continue;
+        }
       }
       if( (pTerm->eOperator&(WO_EQ|WO_IS))!=0 && pOBExpr->iColumn>=0 ){
         Parse *pParse = pWInfo->pParse;
@@ -179239,12 +180837,16 @@ static i8 wherePathSatisfiesOrderBy(
         if( isMatch && (pOrderBy->a[i].fg.sortFlags & KEYINFO_ORDER_BIGNULL) ){
           if( j==pLoop->u.btree.nEq
            && (j<nKeyCol||HasRowid(pIndex->pTable)||!IsPrimaryKeyIndex(pIndex))
+           && (pLoop->wsFlags & WHERE_IN_SEEKSCAN)==0
           ){
             /* If this is the PK of a WITHOUT ROWID table, do not use any
             ** field past nKeyCol for a NULLS LAST sort. If ALTER TABLE has
             ** been used to add columns to the table, this field may not
             ** be present in all records, which causes problems for the seeks
-            ** used by NULLS LAST sorts.  */
+            ** used by NULLS LAST sorts.
+            **
+            ** The NULLS LAST sort is not used together with the IN seek-scan
+            ** optimization.  See bug 2026-12-24T14:05:43Z. */
             pLoop->wsFlags |= WHERE_BIGNULL_SORT;
           }else{
             isMatch = 0;
@@ -180559,8 +182161,9 @@ static SQLITE_NOINLINE void whereAddIndexedExpr(
 
 /*
 ** Set the reverse-scan order mask to one for all tables in the query
-** with the exception of MATERIALIZED common table expressions that have
-** their own internal ORDER BY clauses.
+** except subqueries marked SF_OrderByReqd, such as the subquery that
+** sqlite3WindowRewrite() creates to sort rows for window functions.
+** The order of rows from those subqueries must be preserved.
 **
 ** This implements the PRAGMA reverse_unordered_selects=ON setting.
 ** (Also SQLITE_DBCONFIG_REVERSE_SCANORDER).
@@ -180569,10 +182172,8 @@ static SQLITE_NOINLINE void whereReverseScanOrder(WhereInfo *pWInfo){
   int ii;
   for(ii=0; ii<pWInfo->pTabList->nSrc; ii++){
     SrcItem *pItem = &pWInfo->pTabList->a[ii];
-    if( !pItem->fg.isCte
-     || pItem->u2.pCteUse->eM10d!=M10d_Yes
-     || NEVER(pItem->fg.isSubquery==0)
-     || pItem->u4.pSubq->pSelect->pOrderBy==0
+    if( !pItem->fg.isSubquery
+     || (pItem->u4.pSubq->pSelect->selFlags & SF_OrderByReqd)==0
     ){
       pWInfo->revMask |= MASKBIT(ii);
     }
@@ -181191,7 +182792,11 @@ SQLITE_PRIVATE WhereInfo *sqlite3WhereBegin(
         if( pIx->bHasExpr && OptimizationEnabled(db, SQLITE_IndexedExpr) ){
           whereAddIndexedExpr(pParse, pIx, iIndexCur, pTabItem);
         }
-        if( pIx->pPartIdxWhere && (pTabItem->fg.jointype & JT_RIGHT)==0 ){
+        if( pIx->pPartIdxWhere
+         && (pTabItem->fg.jointype & JT_RIGHT)==0
+         && (wctrlFlags & (WHERE_ONEPASS_DESIRED|WHERE_ONEPASS_MULTIROW))
+                 !=WHERE_ONEPASS_DESIRED
+        ){
           wherePartIdxExpr(
               pParse, pIx, pIx->pPartIdxWhere, 0, iIndexCur, pTabItem
           );
@@ -181727,7 +183332,12 @@ SQLITE_PRIVATE void sqlite3WhereEnd(WhereInfo *pWInfo){
 #endif
           if( !HasRowid(pTab) ){
             Index *pPk = sqlite3PrimaryKeyIndex(pTab);
-            x = pPk->aiColumn[x];
+            assert( pPk!=0 );
+            if( NEVER(((u32)x)>=pPk->nColumn) ){
+              x = 0;
+            }else{
+              x = pPk->aiColumn[x];
+            }
             assert( x>=0 );
           }else{
             testcase( x!=sqlite3StorageColumnToTable(pTab,x) );
@@ -182473,9 +184083,11 @@ SQLITE_PRIVATE void sqlite3WindowUpdate(
     pWin->eEnd = p->eEnd;
     pWin->eFrmType = p->eFrmType;
     pWin->eExclude = p->eExclude;
-  }else{
-    sqlite3WindowChain(pParse, pWin, pList);
+    pWin->zBase = sqlite3DbStrDup(pParse->db, p->zBase);
   }
+
+  if( sqlite3WindowChain(pParse, pWin, pList) ) return;
+
   if( (pWin->eFrmType==TK_RANGE)
    && (pWin->pStart || pWin->pEnd)
    && (pWin->pOrderBy==0 || pWin->pOrderBy->nExpr!=1)
@@ -182541,6 +184153,37 @@ struct WindowRewrite {
 };
 
 /*
+** Return the index of the column of the sub-select expression list
+** p->pSub that holds the value of expression pExpr, appending a new
+** column if required. Or, if bSubtype is true, of the column that holds
+** the subtype of pExpr. Return -1 if an OOM occurs.
+*/
+static int windowSubColumn(
+  Parse *pParse,
+  struct WindowRewrite *p,
+  Expr *pExpr,
+  int bSubtype
+){
+  Expr *pDup;
+  if( p->pSub ){
+    int i;
+    for(i=0; i<p->pSub->nExpr; i++){
+      Expr *pE = p->pSub->a[i].pExpr;
+      if( bSubtype ){
+        if( pE->op!=TK_SUBTYPE ) continue;
+        pE = pE->pLeft;
+      }
+      if( 0==sqlite3ExprCompare(0, pE, pExpr, -1) ) return i;
+    }
+  }
+  pDup = sqlite3ExprDup(pParse->db, pExpr, 0);
+  if( pDup && pDup->op==TK_AGG_FUNCTION ) pDup->op = TK_FUNCTION;
+  if( bSubtype ) pDup = sqlite3PExpr(pParse, TK_SUBTYPE, pDup, 0);
+  p->pSub = sqlite3ExprListAppend(pParse, p->pSub, pDup);
+  return p->pSub ? p->pSub->nExpr-1 : -1;
+}
+
+/*
 ** Callback function used by selectWindowRewriteEList(). If necessary,
 ** this function appends to the output expression-list and updates
 ** expression (*ppExpr) in place.
@@ -182593,40 +184236,60 @@ static int selectWindowRewriteExprCb(Walker *pWalker, Expr *pExpr){
     case TK_IF_NULL_ROW:
     case TK_AGG_FUNCTION:
     case TK_COLUMN: {
-      int iCol = -1;
-      if( pParse->db->mallocFailed ) return WRC_Abort;
-      if( p->pSub ){
-        int i;
-        for(i=0; i<p->pSub->nExpr; i++){
-          if( 0==sqlite3ExprCompare(0, p->pSub->a[i].pExpr, pExpr, -1) ){
-            iCol = i;
-            break;
-          }
-        }
-      }
-      if( iCol<0 ){
-        Expr *pDup = sqlite3ExprDup(pParse->db, pExpr, 0);
-        if( pDup && pDup->op==TK_AGG_FUNCTION ) pDup->op = TK_FUNCTION;
-        p->pSub = sqlite3ExprListAppend(pParse, p->pSub, pDup);
-      }
-      if( p->pSub ){
+      sqlite3 *db = pParse->db;
+      int iCol;
+      int iSubCol = -1;
+      int bSubtype;
+      if( db->mallocFailed ) return WRC_Abort;
+
+      /* If pExpr is an argument to a function that uses subtypes, and
+      ** pExpr may itself return a value with a subtype, then the subtype
+      ** must be carried through the sub-select and the ephemeral table
+      ** used to buffer its rows, as records do not store subtypes.
+      ** Do this by adding a second column to the sub-select that
+      ** returns the subtype of pExpr as an integer, and having the outer
+      ** query restore it using a TK_SUBTYPE node.
+      ** Bug sqlite.org/bugs/forumpost/afc4ab67b1. */
+      bSubtype = ExprHasProperty(pExpr, EP_SubtArg)
+              && sqlite3ExprCanReturnSubtype(pParse, pExpr);
+
+      iCol = windowSubColumn(pParse, p, pExpr, 0);
+      if( bSubtype ) iSubCol = windowSubColumn(pParse, p, pExpr, 1);
+      if( db->mallocFailed ) return WRC_Abort;
+      /*     v----- ALWAYS() due to the mallocFailed check on previous line */
+      if( ALWAYS(p->pSub) ){
         int f = pExpr->flags & (EP_Collate|EP_OuterON|EP_InnerON);
         int iJoin = pExpr->w.iJoin;
 
         assert( ExprHasProperty(pExpr, EP_Static)==0 );
         ExprSetProperty(pExpr, EP_Static);
-        sqlite3ExprDelete(pParse->db, pExpr);
+        sqlite3ExprDelete(db, pExpr);
         ExprClearProperty(pExpr, EP_Static);
         memset(pExpr, 0, sizeof(Expr));
 
         pExpr->op = TK_COLUMN;
-        pExpr->iColumn = (iCol<0 ? p->pSub->nExpr-1: iCol);
+        pExpr->iColumn = iCol;
         pExpr->iTable = p->pWin->iEphCsr;
         pExpr->y.pTab = p->pTab;
         pExpr->flags = f;
         if( (f & (EP_OuterON|EP_InnerON)) ) pExpr->w.iJoin = iJoin;
+
+        if( bSubtype ){
+          /* Transform pExpr to TK_SUBTYPE(<value>, <subtype>) */
+          Expr *pVal = sqlite3ExprDup(db, pExpr, 0);
+          Expr *pSubtype = sqlite3ExprDup(db, pExpr, 0);
+          Expr *pNew;
+          if( pSubtype ) pSubtype->iColumn = iSubCol;
+          pNew = sqlite3PExpr(pParse, TK_SUBTYPE, pVal, pSubtype);
+          if( pNew==0 ) return WRC_Abort;
+          memcpy(pExpr, pNew, sizeof(Expr));
+          sqlite3DbFree(db, pNew);
+          pExpr->flags |= f;
+          assert( (f & (EP_OuterON|EP_InnerON))==0 );
+          return WRC_Prune;
+        }
       }
-      if( pParse->db->mallocFailed ) return WRC_Abort;
+      assert( db->mallocFailed==0 ); /* Due to prior mallocFailed check above */
       break;
     }
 
@@ -182696,6 +184359,20 @@ static void selectWindowRewriteEList(
 }
 
 /*
+** If pExpr, ignoring any COLLATE and likely() operators, is an integer
+** constant, change it into a NULL.
+*/
+static void windowIntToNull(Expr *pExpr){
+  int iDummy;
+  Expr *pSub = sqlite3ExprSkipCollateAndLikely(pExpr);
+  if( sqlite3ExprIsInteger(pSub, &iDummy, 0, 0) ){
+    pSub->op = TK_NULL;
+    pSub->flags &= ~(EP_IntValue|EP_IsTrue|EP_IsFalse);
+    pSub->u.zToken = 0;
+  }
+}
+
+/*
 ** Append a copy of each expression in expression-list pAppend to
 ** expression list pList. Return a pointer to the result list.
 */
@@ -182715,16 +184392,7 @@ static ExprList *exprListAppendList(
         sqlite3ExprDelete(db, pDup);
         break;
       }
-      if( bIntToNull ){
-        int iDummy;
-        Expr *pSub;
-        pSub = sqlite3ExprSkipCollateAndLikely(pDup);
-        if( sqlite3ExprIsInteger(pSub, &iDummy, 0, 0) ){
-          pSub->op = TK_NULL;
-          pSub->flags &= ~(EP_IntValue|EP_IsTrue|EP_IsFalse);
-          pSub->u.zToken = 0;
-        }
-      }
+      if( bIntToNull ) windowIntToNull(pDup);
       pList = sqlite3ExprListAppend(pParse, pList, pDup);
       if( pList ) pList->a[nInit+i].fg.sortFlags = pAppend->a[i].fg.sortFlags;
     }
@@ -182808,6 +184476,16 @@ SQLITE_PRIVATE int sqlite3WindowRewrite(Parse *pParse, Select *p){
       w.xSelectCallback2 = sqlite3WalkerDepthDecrease;
       w.walkerDepth = 0;
       sqlite3WalkExprList(&w, p->pOrderBy);
+    }
+
+    /* Change integer constants in the GROUP BY clause into NULLs, so that
+    ** they are not taken as column numbers when the GROUP BY is moved into
+    ** the sub-select.  */
+    if( pGroupBy ){
+      int i;
+      for(i=0; i<pGroupBy->nExpr; i++){
+        windowIntToNull(pGroupBy->a[i].pExpr);
+      }
     }
 
     p->pSrc = 0;
@@ -183084,41 +184762,65 @@ SQLITE_PRIVATE Window *sqlite3WindowAssemble(
 }
 
 /*
-** Window *pWin has just been created from a WINDOW clause. Token pBase
-** is the base window. Earlier windows from the same WINDOW clause are
-** stored in the linked list starting at pWin->pNextWin. This function
-** either updates *pWin according to the base specification, or else
-** leaves an error in pParse.
+** Window pWin is to be used as the OVER() clause for some windowing
+** function in the current query. Windows from the WINDOW clause of the
+** same query are stored in linked list pList. This function updates
+** according to any chained window specifications and return SQLITE_OK, or
+** else leaves an error in pParse and returns SQLITE_ERROR.
 */
-SQLITE_PRIVATE void sqlite3WindowChain(Parse *pParse, Window *pWin, Window *pList){
-  if( pWin->zBase ){
+SQLITE_PRIVATE int sqlite3WindowChain(Parse *pParse, Window *pWin, Window *pList){
+  Window *p = pList;
+
+  /* Count the number of windows in the SELECT statement. If we follow a
+  ** chain longer than this, then it must be recursive - an error. */
+  int nMax = 1;
+  while( p ){
+    nMax++;
+    p = p->pNextWin;
+  }
+
+  while( pWin->zBase ){
+    int n = 0;
     sqlite3 *db = pParse->db;
-    Window *pExist = windowFind(pParse, pList, pWin->zBase);
-    if( pExist ){
+    p = pWin;
+    while( p->zBase ){
       const char *zErr = 0;
+      Window *pExist = windowFind(pParse, pList, p->zBase);
+      if( pExist==0 ) return SQLITE_ERROR;
+      if( pExist->zBase ){
+        p = pExist;
+        if( (++n)>nMax ){
+          sqlite3ErrorMsg(pParse, "recursive window chain");
+          return SQLITE_ERROR;
+        }
+        continue;
+      }
+
       /* Check for errors */
-      if( pWin->pPartition ){
+      if( p->pPartition ){
         zErr = "PARTITION clause";
-      }else if( pExist->pOrderBy && pWin->pOrderBy ){
+      }else if( pExist->pOrderBy && p->pOrderBy ){
         zErr = "ORDER BY clause";
       }else if( pExist->bImplicitFrame==0 ){
         zErr = "frame specification";
       }
       if( zErr ){
         sqlite3ErrorMsg(pParse,
-            "cannot override %s of window: %s", zErr, pWin->zBase
+            "cannot override %s of window: %s", zErr, p->zBase
         );
+        return SQLITE_ERROR;
       }else{
-        pWin->pPartition = sqlite3ExprListDup(db, pExist->pPartition, 0);
+        p->pPartition = sqlite3ExprListDup(db, pExist->pPartition, 0);
         if( pExist->pOrderBy ){
-          assert( pWin->pOrderBy==0 );
-          pWin->pOrderBy = sqlite3ExprListDup(db, pExist->pOrderBy, 0);
+          assert( p->pOrderBy==0 );
+          p->pOrderBy = sqlite3ExprListDup(db, pExist->pOrderBy, 0);
         }
-        sqlite3DbFree(db, pWin->zBase);
-        pWin->zBase = 0;
+        sqlite3DbFree(db, p->zBase);
+        p->zBase = 0;
       }
     }
   }
+  return SQLITE_OK;
 }
 
 /*
@@ -183484,6 +185186,7 @@ static void windowAggStep(
   Parse *pParse = p->pParse;
   Vdbe *v = sqlite3GetVdbe(pParse);
   Window *pWin;
+  int iSkip = bInverse ? p->regSkipInv : p->regSkipStep;
   for(pWin=pMWin; pWin; pWin=pWin->pNextWin){
     FuncDef *pFunc = pWin->pWFunc;
     int regArg;
@@ -183491,7 +185194,6 @@ static void windowAggStep(
     int i;
     int addrIf = 0;
     int addrSkip = 0;
-    int iSkip;
 
     assert( bInverse==0 || pWin->eStart!=TK_UNBOUNDED );
 
@@ -183570,10 +185272,10 @@ static void windowAggStep(
         sqlite3VdbeAddOp4(v, OP_CollSeq, 0,0,0, (const char*)pColl, P4_COLLSEQ);
       }
       sqlite3MayAbort(pParse);
-      iSkip = bInverse ? p->regSkipInv : p->regSkipStep;
       if( iSkip ){
-        /* Rows that are in no frame must not reach xStep or xInverse. */
-        addrSkip = sqlite3VdbeAddOp3(v, OP_IfPos, iSkip, 0, 1);
+        /* Rows that are in no frame must not reach xStep or xInverse.
+        ** The counter is decremented once per row, after the loop. */
+        addrSkip = sqlite3VdbeAddOp3(v, OP_IfPos, iSkip, 0, 0);
         VdbeCoverage(v);
       }
       sqlite3VdbeAddOp3(v, bInverse? OP_AggInverse : OP_AggStep,
@@ -183587,6 +185289,12 @@ static void windowAggStep(
     }
 
     if( addrIf ) sqlite3VdbeJumpHere(v, addrIf);
+  }
+  if( iSkip ){
+    /* Decrement the count of rows to skip, if it is still positive.
+    ** This happens for every row, whether or not it passes FILTER. */
+    sqlite3VdbeAddOp3(v, OP_IfPos, iSkip, sqlite3VdbeCurrentAddr(v)+1, 1);
+    VdbeCoverage(v);
   }
 }
 
@@ -185457,10 +187165,11 @@ static void updateDeleteLimitError(
 #define TK_ASTERISK                       180
 #define TK_SPAN                           181
 #define TK_ERROR                          182
-#define TK_QNUMBER                        183
-#define TK_SPACE                          184
-#define TK_COMMENT                        185
-#define TK_ILLEGAL                        186
+#define TK_SUBTYPE                        183
+#define TK_QNUMBER                        184
+#define TK_SPACE                          185
+#define TK_COMMENT                        186
+#define TK_ILLEGAL                        187
 #endif
 /**************** End token definitions ***************************************/
 
@@ -185525,31 +187234,31 @@ static void updateDeleteLimitError(
 #endif
 /************* Begin control #defines *****************************************/
 #define YYCODETYPE unsigned short int
-#define YYNOCODE 322
+#define YYNOCODE 323
 #define YYACTIONTYPE unsigned short int
 #define YYWILDCARD 102
 #define sqlite3ParserTOKENTYPE Token
 typedef union {
   int yyinit;
   sqlite3ParserTOKENTYPE yy0;
-  ExprList* yy14;
-  With* yy59;
-  Cte* yy67;
-  Upsert* yy122;
-  IdList* yy132;
-  int yy144;
-  const char* yy168;
-  SrcList* yy203;
-  Window* yy211;
-  OnOrUsing yy269;
-  struct TrigEvent yy286;
-  struct {int value; int mask;} yy383;
-  u32 yy391;
-  TriggerStep* yy427;
-  Expr* yy454;
-  u8 yy462;
-  struct FrameBound yy509;
-  Select* yy555;
+  u32 yy9;
+  struct TrigEvent yy28;
+  With* yy125;
+  IdList* yy204;
+  struct FrameBound yy205;
+  TriggerStep* yy319;
+  const char* yy342;
+  Cte* yy361;
+  ExprList* yy402;
+  Upsert* yy403;
+  OnOrUsing yy421;
+  u8 yy444;
+  struct {int value; int mask;} yy481;
+  Window* yy483;
+  int yy502;
+  SrcList* yy563;
+  Expr* yy590;
+  Select* yy637;
 } YYMINORTYPE;
 #ifndef YYSTACKDEPTH
 #define YYSTACKDEPTH 50
@@ -185579,8 +187288,8 @@ typedef union {
 #define YYFALLBACK 1
 #define YYNSTATE             600
 #define YYNRULE              412
-#define YYNRULE_WITH_ACTION  348
-#define YYNTOKEN             187
+#define YYNRULE_WITH_ACTION  349
+#define YYNTOKEN             188
 #define YY_MAX_SHIFT         599
 #define YY_MIN_SHIFTREDUCE   867
 #define YY_MAX_SHIFTREDUCE   1278
@@ -185589,8 +187298,8 @@ typedef union {
 #define YY_NO_ACTION         1281
 #define YY_MIN_REDUCE        1282
 #define YY_MAX_REDUCE        1693
-#define YY_MIN_DSTRCTR       206
-#define YY_MAX_DSTRCTR       319
+#define YY_MIN_DSTRCTR       207
+#define YY_MAX_DSTRCTR       320
 /************* End control #defines *******************************************/
 #define YY_NLOOKAHEAD ((int)(sizeof(yy_lookahead)/sizeof(yy_lookahead[0])))
 
@@ -185673,629 +187382,617 @@ typedef union {
 **  yy_default[]       Default action for each state.
 **
 *********** Begin parsing tables **********************************************/
-#define YY_ACTTAB_COUNT (2379)
+#define YY_ACTTAB_COUNT (2319)
 static const YYACTIONTYPE yy_action[] = {
- /*     0 */   134,  131,  238,  290,  290, 1353,  593, 1332,  478, 1606,
+ /*     0 */   134,  131,  238,  290,  290, 1353,  593, 1332,  478, 1607,
  /*    10 */   593, 1315,  593,    7,  593, 1353,  590,  593,  579,  424,
  /*    20 */  1566,  134,  131,  238, 1318,  541,  478,  477,  575,   84,
  /*    30 */    84, 1005,  303,   84,   84,   51,   51,   63,   63, 1006,
- /*    40 */    84,   84,  498,  141,  142,   93,  442, 1254, 1254, 1085,
+ /*    40 */    84,   84,  498,  141,  142,   93,  442, 1255, 1255, 1085,
  /*    50 */  1088, 1075, 1075,  139,  139,  140,  140,  140,  140,  424,
  /*    60 */   296,  296,  498,  296,  296,  567,  553,  296,  296, 1306,
  /*    70 */   574, 1358, 1358,  590,  542,  579,  590,  574,  579,  548,
- /*    80 */   590, 1304,  579,  141,  142,   93,  576, 1254, 1254, 1085,
+ /*    80 */   590, 1304,  579,  141,  142,   93,  576, 1255, 1255, 1085,
  /*    90 */  1088, 1075, 1075,  139,  139,  140,  140,  140,  140,  399,
  /*   100 */   478,  395,    6,  138,  138,  138,  138,  137,  137,  136,
  /*   110 */   136,  136,  135,  132,  463,   44,  342,  593,  305, 1127,
- /*   120 */  1280,    1,    1,  599,    2, 1284,  598, 1200, 1284, 1200,
- /*   130 */   330,  424,  158,  330, 1613,  158,  390,  116,  308, 1366,
+ /*   120 */  1280,    1,    1,  599,    2, 1284,  598, 1201, 1284, 1201,
+ /*   130 */   330,  424,  158,  330, 1614,  158,  390,  116,  308, 1366,
  /*   140 */    51,   51, 1366,  138,  138,  138,  138,  137,  137,  136,
- /*   150 */   136,  136,  135,  132,  463,  141,  142,   93,  515, 1254,
- /*   160 */  1254, 1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,
- /*   170 */   140, 1230,  329,  584,  296,  296,  212,  296,  296,  568,
- /*   180 */   568,  488,  143, 1072, 1072, 1086, 1089,  590, 1195,  579,
- /*   190 */   590,  340,  579,  140,  140,  140,  140,  133,  392,  564,
- /*   200 */   536, 1195,  250,  425, 1195,  250,  137,  137,  136,  136,
+ /*   150 */   136,  136,  135,  132,  463,  141,  142,   93,  515, 1255,
+ /*   160 */  1255, 1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,
+ /*   170 */   140, 1231,  329,  584,  296,  296,  212,  296,  296,  568,
+ /*   180 */  1600,  488,  143, 1072, 1072, 1086, 1089,  590, 1196,  579,
+ /*   190 */   590,  274,  579,  140,  140,  140,  140,  133,  392,  564,
+ /*   200 */    38, 1196,  250,  425, 1196,  250,  137,  137,  136,  136,
  /*   210 */   136,  135,  132,  463,  291,  138,  138,  138,  138,  137,
- /*   220 */   137,  136,  136,  136,  135,  132,  463,  966, 1230, 1231,
- /*   230 */  1230,  412,  965,  467,  412,  424,  467,  489,  357, 1611,
+ /*   220 */   137,  136,  136,  136,  135,  132,  463, 1251, 1231, 1232,
+ /*   230 */  1231,  412,   39,  467,  412,  424,  467,  489,  357, 1612,
  /*   240 */   391,  138,  138,  138,  138,  137,  137,  136,  136,  136,
  /*   250 */   135,  132,  463,  463,  134,  131,  238,  555, 1076,  141,
- /*   260 */   142,   93,  593, 1254, 1254, 1085, 1088, 1075, 1075,  139,
- /*   270 */   139,  140,  140,  140,  140, 1317,  134,  131,  238,  424,
- /*   280 */   549, 1597, 1531,  333,   97,   83,   83,  140,  140,  140,
+ /*   260 */   142,   93, 1317, 1255, 1255, 1085, 1088, 1075, 1075,  139,
+ /*   270 */   139,  140,  140,  140,  140, 1270,  134,  131,  238,  424,
+ /*   280 */   549,  489,  357,  333,   97, 1251,  515,  140,  140,  140,
  /*   290 */   140,  138,  138,  138,  138,  137,  137,  136,  136,  136,
- /*   300 */   135,  132,  463,  141,  142,   93, 1657, 1254, 1254, 1085,
+ /*   300 */   135,  132,  463,  141,  142,   93,  500, 1255, 1255, 1085,
  /*   310 */  1088, 1075, 1075,  139,  139,  140,  140,  140,  140,  138,
  /*   320 */   138,  138,  138,  137,  137,  136,  136,  136,  135,  132,
- /*   330 */   463,  591, 1230,  958,  958,  138,  138,  138,  138,  137,
- /*   340 */   137,  136,  136,  136,  135,  132,  463,   44,  398,  547,
- /*   350 */  1306,  136,  136,  136,  135,  132,  463,  386,  593,  442,
- /*   360 */   595,  145,  595,  138,  138,  138,  138,  137,  137,  136,
- /*   370 */   136,  136,  135,  132,  463,  500, 1230,  112,  550,  460,
- /*   380 */   459,   51,   51,  424,  296,  296,  479,  334, 1259, 1230,
- /*   390 */  1231, 1230, 1599, 1261,  388,  312,  444,  590,  246,  579,
- /*   400 */   546, 1260,  271,  235,  329,  584,  551,  141,  142,   93,
- /*   410 */   429, 1254, 1254, 1085, 1088, 1075, 1075,  139,  139,  140,
- /*   420 */   140,  140,  140,   22,   22, 1230, 1262,  424, 1262,  216,
- /*   430 */   296,  296,   98, 1230, 1231, 1230,  264,  884,   45,  528,
- /*   440 */   525,  524, 1041,  590, 1269,  579,  421,  420,  393,  523,
- /*   450 */    44,  141,  142,   93,  498, 1254, 1254, 1085, 1088, 1075,
+ /*   330 */   463, 1565, 1231,  520,  240,  138,  138,  138,  138,  137,
+ /*   340 */   137,  136,  136,  136,  135,  132,  463,  460,  459, 1658,
+ /*   350 */   547,  136,  136,  136,  135,  132,  463,  591,  593,  958,
+ /*   360 */   958,  268,  218,  138,  138,  138,  138,  137,  137,  136,
+ /*   370 */   136,  136,  135,  132,  463,  423, 1231,  112,  550,  460,
+ /*   380 */   459,   51,   51,  424, 1336,  296,  296,  334, 1260, 1231,
+ /*   390 */  1232, 1231, 1597, 1262, 1263,  282, 1263,  316,  590,  316,
+ /*   400 */   579, 1261, 1652,  271,  235, 1536,  551,  141,  142,   93,
+ /*   410 */  1325, 1255, 1255, 1085, 1088, 1075, 1075,  139,  139,  140,
+ /*   420 */   140,  140,  140, 1536, 1538, 1231, 1263,  424, 1263, 1231,
+ /*   430 */   430,  991,   98, 1231, 1232, 1231,  264, 1628,   45,  528,
+ /*   440 */   525,  524, 1041,  393,  429,  592,  374,  233,  539,  523,
+ /*   450 */    44,  141,  142,   93,  312, 1255, 1255, 1085, 1088, 1075,
  /*   460 */  1075,  139,  139,  140,  140,  140,  140,  138,  138,  138,
- /*   470 */   138,  137,  137,  136,  136,  136,  135,  132,  463,  593,
- /*   480 */  1611,  561, 1230, 1231, 1230,   23,  264,  515,  200,  528,
- /*   490 */   525,  524,  127,  585,  509,    4,  355,  487,  506,  523,
- /*   500 */   593,  498,   84,   84,  134,  131,  238,  329,  584,  588,
- /*   510 */  1627,  138,  138,  138,  138,  137,  137,  136,  136,  136,
- /*   520 */   135,  132,  463,   19,   19,  435, 1230, 1460,  297,  297,
- /*   530 */   311,  424, 1565,  464, 1631,  599,    2, 1284,  437,  574,
- /*   540 */  1107,  590,  330,  579,  158,  582,  489,  357,  573,  593,
- /*   550 */   592, 1366,  409, 1274, 1230,  141,  142,   93, 1364, 1254,
- /*   560 */  1254, 1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,
- /*   570 */   140,  389,   84,   84, 1062,  567, 1230,  313, 1523,  593,
- /*   580 */   125,  125,  970, 1230, 1231, 1230,  296,  296,  126,   46,
- /*   590 */   464,  594,  464,  296,  296, 1050, 1230,  218,  439,  590,
- /*   600 */  1604,  579,   84,   84,    7,  403,  590,  515,  579,  325,
- /*   610 */   417, 1230, 1231, 1230,  250,  138,  138,  138,  138,  137,
+ /*   470 */   138,  137,  137,  136,  136,  136,  135,  132,  463,  442,
+ /*   480 */  1612,  561, 1231, 1232, 1231,  515, 1231, 1232, 1231,  296,
+ /*   490 */   296, 1364,  127,  585, 1605,    4,  355, 1536,    7,  134,
+ /*   500 */   131,  238,  590, 1599,  579,  388, 1129,  329,  584,  588,
+ /*   510 */  1129,  138,  138,  138,  138,  137,  137,  136,  136,  136,
+ /*   520 */   135,  132,  463,  169,  593,  237,  296,  296,  509,  593,
+ /*   530 */  1530,  424,  506,  464, 1632,  599,    2, 1284,  200,  590,
+ /*   540 */   480,  579,  330,  510,  158,  582,   44,   84,   84,  216,
+ /*   550 */   991, 1366,   84,   84, 1062,  141,  142,   93,  340, 1255,
+ /*   560 */  1255, 1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,
+ /*   570 */   140, 1051,  498,  160, 1062, 1050, 1231,  135,  132,  463,
+ /*   580 */   125,  125,  970,  498,  574,  479,  296,  296,  126,  574,
+ /*   590 */   464,  594,  464,  573, 1231, 1050,  389, 1231,  451,  590,
+ /*   600 */  1476,  579, 1335,  329,  584,  329,  584, 1050, 1050, 1052,
+ /*   610 */    46,  587,  587,  587,  250,  138,  138,  138,  138,  137,
  /*   620 */   137,  136,  136,  136,  135,  132,  463, 1050, 1050, 1052,
- /*   630 */  1053,   35, 1275, 1230, 1231, 1230,  424, 1370,  993,  574,
- /*   640 */   371,  414,  274,  412, 1597,  467, 1302,  552,  451,  590,
- /*   650 */   543,  579, 1530, 1230, 1231, 1230, 1214,  201,  409, 1174,
- /*   660 */   141,  142,   93,  223, 1254, 1254, 1085, 1088, 1075, 1075,
- /*   670 */   139,  139,  140,  140,  140,  140,  296,  296, 1250,  593,
- /*   680 */   424,  296,  296,  236,  529,  296,  296,  515,  100,  590,
- /*   690 */  1600,  579,   48, 1605,  590, 1230,  579,    7,  590,  577,
- /*   700 */   579,  904,   84,   84,  141,  142,   93,  496, 1254, 1254,
+ /*   630 */  1053,   35, 1306, 1231, 1232, 1231,  424, 1215,  384, 1625,
+ /*   640 */   371,  414,  595,  412,  595,  467,  537, 1302,  311, 1531,
+ /*   650 */   543, 1231, 1232, 1231, 1231, 1232, 1231, 1215,  201,  313,
+ /*   660 */   141,  142,   93,  223, 1255, 1255, 1085, 1088, 1075, 1075,
+ /*   670 */   139,  139,  140,  140,  140,  140,  296,  296,  993,  593,
+ /*   680 */   424,  442,  296,  296,  529,  296,  296,  329,  584,  590,
+ /*   690 */   552,  579, 1597, 1270,  386,  590, 1231,  579,  590,  577,
+ /*   700 */   579,  904,   84,   84,  141,  142,   93,  496, 1255, 1255,
  /*   710 */  1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,  140,
  /*   720 */   138,  138,  138,  138,  137,  137,  136,  136,  136,  135,
- /*   730 */   132,  463, 1365, 1230,  296,  296, 1250,  115, 1275,  326,
- /*   740 */   233,  539, 1062,   40,  282,  127,  585,  590,    4,  579,
- /*   750 */   329,  584, 1230, 1231, 1230, 1598,  593,  388,  904, 1051,
- /*   760 */  1356, 1356,  588, 1050,  138,  138,  138,  138,  137,  137,
- /*   770 */   136,  136,  136,  135,  132,  463,  185,  593, 1230,   19,
- /*   780 */    19, 1230,  971, 1597,  424, 1651,  464,  129,  908, 1195,
- /*   790 */  1230, 1231, 1230, 1325,  443, 1050, 1050, 1052,  582, 1603,
- /*   800 */   149,  149, 1195,    7,    5, 1195, 1687,  410,  141,  142,
- /*   810 */    93, 1536, 1254, 1254, 1085, 1088, 1075, 1075,  139,  139,
- /*   820 */   140,  140,  140,  140, 1214,  397,  593, 1062,  424, 1536,
- /*   830 */  1538,   50,  901,  125,  125, 1230, 1231, 1230, 1230, 1231,
- /*   840 */  1230,  126, 1230,  464,  594,  464,  515, 1230, 1050,   84,
- /*   850 */    84,    3,  141,  142,   93,  924, 1254, 1254, 1085, 1088,
+ /*   730 */   132,  463, 1231,  444,  296,  296,  461,  461,  461,  325,
+ /*   740 */    48, 1234, 1062, 1231,  884,  127,  585,  590,    4,  579,
+ /*   750 */   145,  217,  242, 1231, 1232, 1231,  593,  472,  904, 1051,
+ /*   760 */   409, 1275,  588, 1050,  138,  138,  138,  138,  137,  137,
+ /*   770 */   136,  136,  136,  135,  132,  463, 1132, 1132,  512,   19,
+ /*   780 */    19,  185,  482, 1597,  424,  442,  464,  236,  908, 1231,
+ /*   790 */  1232, 1231,  971,  422,  437, 1050, 1050, 1052,  582, 1234,
+ /*   800 */  1231, 1232, 1231, 1598,  487,  388,  593,  397,  141,  142,
+ /*   810 */    93,   40, 1255, 1255, 1085, 1088, 1075, 1075,  139,  139,
+ /*   820 */   140,  140,  140,  140,  100, 1215, 1196, 1062,  424,   83,
+ /*   830 */    83,   50,  901,  125,  125,  421,  420,  557,  218, 1196,
+ /*   840 */  1276,  126, 1196,  464,  594,  464,  403, 1107, 1050, 1231,
+ /*   850 */     5,  417,  141,  142,   93,  307, 1255, 1255, 1085, 1088,
  /*   860 */  1075, 1075,  139,  139,  140,  140,  140,  140,  138,  138,
  /*   870 */   138,  138,  137,  137,  136,  136,  136,  135,  132,  463,
- /*   880 */  1050, 1050, 1052, 1053,   35,  442,  457,  532,  433, 1230,
- /*   890 */  1062, 1361,  540,  540, 1598,  925,  388,    7, 1129, 1230,
- /*   900 */  1231, 1230, 1129, 1536, 1230, 1231, 1230, 1051,  570, 1214,
- /*   910 */   593, 1050,  138,  138,  138,  138,  137,  137,  136,  136,
- /*   920 */   136,  135,  132,  463,    6,  185, 1195, 1230,  231,  593,
- /*   930 */   382,  992,  424,  151,  151,  510, 1213,  557,  482, 1195,
- /*   940 */   381,  160, 1195, 1050, 1050, 1052, 1230, 1231, 1230,  422,
- /*   950 */   593,  447,   84,   84,  593,  217,  141,  142,   93,  593,
- /*   960 */  1254, 1254, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
- /*   970 */   140,  140, 1214,   19,   19,  593,  424,   19,   19,  442,
- /*   980 */  1063,  442,   19,   19, 1230, 1231, 1230,  515,  445,  458,
- /*   990 */  1597,  386,  315, 1175, 1685,  556, 1685,  450,   84,   84,
- /*  1000 */   141,  142,   93,  505, 1254, 1254, 1085, 1088, 1075, 1075,
+ /*   880 */  1050, 1050, 1052, 1053,   35, 1523,  264,    3, 1231,  528,
+ /*   890 */   525,  524,  398, 1231, 1598,  556,  388,  540,  540,  523,
+ /*   900 */  1356, 1356,    7,  593, 1688,  410, 1231, 1232, 1231,  515,
+ /*   910 */  1215,  593,  138,  138,  138,  138,  137,  137,  136,  136,
+ /*   920 */   136,  135,  132,  463, 1334, 1231,   19,   19, 1231, 1147,
+ /*   930 */   369,  185,  424,  442,   19,   19, 1214,   10, 1606,  274,
+ /*   940 */  1005,  443,    7, 1041, 1148, 1231, 1232, 1231, 1006,  445,
+ /*   950 */  1231, 1232, 1231,  433, 1365,  593,  141,  142,   93, 1149,
+ /*   960 */  1255, 1255, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
+ /*   970 */   140,  140,  593, 1393,  324, 1251,  424,  992,   19,   19,
+ /*   980 */  1063,  944, 1231, 1232, 1231, 1231, 1232, 1231, 1597, 1579,
+ /*   990 */   163,  945,  364,  315,  367,   84,   84,  355,  484,  343,
+ /*  1000 */   141,  142,   93,  354, 1255, 1255, 1085, 1088, 1075, 1075,
  /*  1010 */   139,  139,  140,  140,  140,  140,  138,  138,  138,  138,
- /*  1020 */   137,  137,  136,  136,  136,  135,  132,  463,  442, 1147,
- /*  1030 */   454, 1597,  362, 1041,  593,  462, 1460, 1233,   47, 1393,
- /*  1040 */   324,  565,  565,  115, 1148,  449,    7,  460,  459,  307,
- /*  1050 */   375,  354,  593,  113,  593,  329,  584,   19,   19, 1149,
+ /*  1020 */   137,  137,  136,  136,  136,  135,  132,  463,  896,  297,
+ /*  1030 */   297, 1460,  326, 1251,  593,  570,   47,  872,  873,  874,
+ /*  1040 */  1576,  431,  590,  515,  579,  449, 1577,  565,  565, 1597,
+ /*  1050 */   375,  593,    7,  593,  161,  593, 1460,   19,   19,  347,
  /*  1060 */   138,  138,  138,  138,  137,  137,  136,  136,  136,  135,
- /*  1070 */   132,  463,  209, 1173,  563,   19,   19,   19,   19,   49,
- /*  1080 */   424,  944, 1175, 1686, 1046, 1686,  218,  355,  484,  343,
- /*  1090 */   210,  945,  569,  562, 1262, 1233, 1262,  490,  314,  423,
- /*  1100 */   424, 1598, 1206,  388,  141,  142,   93,  440, 1254, 1254,
+ /*  1070 */   132,  463,  450, 1370,   19,   19,   19,   19,   19,   19,
+ /*  1080 */   424,  293, 1196,  991, 1046,  590,  896,  579, 1361,  209,
+ /*  1090 */  1460,  210, 1460,  569,  474, 1196,  483,   49, 1196, 1598,
+ /*  1100 */   424,  388,  439, 1475,  141,  142,   93,  422, 1255, 1255,
  /*  1110 */  1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,  140,
- /*  1120 */   352,  316,  531,  316,  141,  142,   93,  549, 1254, 1254,
+ /*  1120 */   593,  344,  531,  346,  141,  142,   93,  440, 1255, 1255,
  /*  1130 */  1085, 1088, 1075, 1075,  139,  139,  140,  140,  140,  140,
- /*  1140 */   446,   10, 1598,  274,  388,  915,  281,  299,  383,  534,
- /*  1150 */   378,  533,  269,  593, 1206,  587,  587,  587,  374,  293,
- /*  1160 */  1579,  991, 1173,  302,  138,  138,  138,  138,  137,  137,
- /*  1170 */   136,  136,  136,  135,  132,  463,   53,   53,  520, 1250,
- /*  1180 */   593, 1147, 1576,  431,  138,  138,  138,  138,  137,  137,
- /*  1190 */   136,  136,  136,  135,  132,  463, 1148,  301,  593, 1577,
- /*  1200 */   593, 1307,  431,   54,   54,  593,  268,  593,  461,  461,
- /*  1210 */   461, 1149,  347,  492,  424,  135,  132,  463, 1146, 1195,
- /*  1220 */   474,   68,   68,   69,   69,  550,  332,  287,   21,   21,
- /*  1230 */    55,   55, 1195,  581,  424, 1195,  309, 1250,  141,  142,
- /*  1240 */    93,  119, 1254, 1254, 1085, 1088, 1075, 1075,  139,  139,
- /*  1250 */   140,  140,  140,  140,  593,  237,  480, 1476,  141,  142,
- /*  1260 */    93,  593, 1254, 1254, 1085, 1088, 1075, 1075,  139,  139,
- /*  1270 */   140,  140,  140,  140,  344,  430,  346,   70,   70,  494,
- /*  1280 */   991, 1132, 1132,  512,   56,   56, 1269,  593,  268,  593,
- /*  1290 */   369,  374,  593,  481,  215,  384, 1624,  481,  138,  138,
+ /*  1140 */   446,  384, 1625,   84,   84,    6,  281,  299,  383,  534,
+ /*  1150 */   378,  533,  269, 1175, 1686,  593, 1686,  115,  374,  593,
+ /*  1160 */  1598,  441,  388,  511,  138,  138,  138,  138,  137,  137,
+ /*  1170 */   136,  136,  136,  135,  132,  463,  215,  237,   84,   84,
+ /*  1180 */   457,  536,   84,   84,  138,  138,  138,  138,  137,  137,
+ /*  1190 */   136,  136,  136,  135,  132,  463, 1175, 1687,  386, 1687,
+ /*  1200 */   382,  563,  991,  546,  442,  345, 1460,  593,  966, 1196,
+ /*  1210 */   381,  515,  593,  965,  424,  458,  409, 1174, 1146,  462,
+ /*  1220 */   562,  302, 1196,  966,  505, 1196,   22,   22,  965, 1207,
+ /*  1230 */   149,  149,  549, 1173,  424,  151,  151,  454,  141,  142,
+ /*  1240 */    93,  119, 1255, 1255, 1085, 1088, 1075, 1075,  139,  139,
+ /*  1250 */   140,  140,  140,  140,  924,  301,  362, 1604,  141,  142,
+ /*  1260 */    93,    7, 1255, 1255, 1085, 1088, 1075, 1075,  139,  139,
+ /*  1270 */   140,  140,  140,  140,  314,  567, 1173,  455, 1474, 1603,
+ /*  1280 */  1147, 1207, 1578,    7,  332,  287,  532,  115,  593,  475,
+ /*  1290 */   593,  267,  266,  265,  925, 1148, 1276,  231,  138,  138,
  /*  1300 */   138,  138,  137,  137,  136,  136,  136,  135,  132,  463,
- /*  1310 */    71,   71,   72,   72,  225,   73,   73,  593,  138,  138,
+ /*  1310 */  1149,   53,   53,   54,   54,  593,  384, 1625,  138,  138,
  /*  1320 */   138,  138,  137,  137,  136,  136,  136,  135,  132,  463,
- /*  1330 */   586,  431,  593,  872,  873,  874,  593,  911,  593, 1602,
- /*  1340 */    74,   74,  593,    7, 1460,  242,  593,  306,  424, 1578,
- /*  1350 */   472,  306,  364,  219,  367,   75,   75,  430,  345,   57,
- /*  1360 */    57,   58,   58,  432,  187,   59,   59,  593,  424,   61,
- /*  1370 */    61, 1475,  141,  142,   93,  123, 1254, 1254, 1085, 1088,
- /*  1380 */  1075, 1075,  139,  139,  140,  140,  140,  140,  424,  570,
- /*  1390 */    62,   62,  141,  142,   93,  911, 1254, 1254, 1085, 1088,
- /*  1400 */  1075, 1075,  139,  139,  140,  140,  140,  140,  161,  384,
- /*  1410 */  1624, 1474,  141,  130,   93,  441, 1254, 1254, 1085, 1088,
- /*  1420 */  1075, 1075,  139,  139,  140,  140,  140,  140,  267,  266,
- /*  1430 */   265, 1460,  138,  138,  138,  138,  137,  137,  136,  136,
- /*  1440 */   136,  135,  132,  463,  593, 1336,  593, 1269, 1460,  384,
- /*  1450 */  1624,  231,  138,  138,  138,  138,  137,  137,  136,  136,
- /*  1460 */   136,  135,  132,  463,  593,  163,  593,   76,   76,   77,
- /*  1470 */    77,  593,  138,  138,  138,  138,  137,  137,  136,  136,
- /*  1480 */   136,  135,  132,  463,  475,  593,  483,   78,   78,   20,
- /*  1490 */    20, 1249,  424,  491,   79,   79,  495,  422,  295,  235,
- /*  1500 */  1574,   38,  511,  896,  422,  335,  240,  422,  147,  147,
- /*  1510 */   112,  593,  424,  593,  101,  222,  991,  142,   93,  455,
- /*  1520 */  1254, 1254, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
- /*  1530 */   140,  140,  593,   39,  148,  148,   80,   80,   93,  551,
- /*  1540 */  1254, 1254, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
- /*  1550 */   140,  140,  328,  923,  922,   64,   64,  502, 1656, 1005,
- /*  1560 */   933,  896,  124,  422,  121,  254,  593, 1006,  593,  226,
- /*  1570 */   593,  127,  585,  164,    4,   16,  138,  138,  138,  138,
- /*  1580 */   137,  137,  136,  136,  136,  135,  132,  463,  588,   81,
- /*  1590 */    81,   65,   65,   82,   82,  593,  138,  138,  138,  138,
- /*  1600 */   137,  137,  136,  136,  136,  135,  132,  463,  593,  226,
- /*  1610 */   237,  966,  464,  593,  298,  593,  965,  593,   66,   66,
- /*  1620 */   593, 1170,  593,  411,  582,  353,  469,  115,  593,  471,
- /*  1630 */   169,  173,  173,  593,   44,  991,  174,  174,   89,   89,
- /*  1640 */    67,   67,  593,   85,   85,  150,  150, 1114, 1043,  593,
- /*  1650 */   273,   86,   86, 1062,  593,  503,  171,  171,  593,  125,
- /*  1660 */   125,  497,  593,  273,  336,  152,  152,  126, 1335,  464,
- /*  1670 */   594,  464,  146,  146, 1050,  593,  545,  172,  172,  593,
- /*  1680 */  1054,  165,  165,  256,  339,  156,  156,  127,  585, 1586,
- /*  1690 */     4,  329,  584,  499,  358,  273,  115,  348,  155,  155,
- /*  1700 */   930,  931,  153,  153,  588, 1114, 1050, 1050, 1052, 1053,
- /*  1710 */    35, 1554,  521,  593,  270, 1008, 1009,    9,  593,  372,
- /*  1720 */   593,  115,  593,  168,  593,  115,  593, 1110,  464,  270,
- /*  1730 */   996,  964,  273,  129, 1645, 1214,  154,  154, 1054, 1404,
- /*  1740 */   582,   88,   88,   90,   90,   87,   87,   52,   52,   60,
- /*  1750 */    60, 1405,  504,  537,  559, 1179,  961,  507,  129,  558,
- /*  1760 */   127,  585, 1126,    4, 1126, 1125,  894, 1125,  162, 1062,
- /*  1770 */   963,  359,  129, 1401,  363,  125,  125,  588,  366,  368,
- /*  1780 */   370, 1349, 1334,  126, 1333,  464,  594,  464,  377,  387,
- /*  1790 */  1050, 1391, 1414, 1618, 1459, 1387, 1399,  208,  580, 1464,
- /*  1800 */  1314,  464,  243,  516, 1305, 1293, 1384, 1292, 1294, 1638,
- /*  1810 */   288,  170,  228,  582,   12,  408,  321,  322,  241,  323,
- /*  1820 */   245, 1446, 1050, 1050, 1052, 1053,   35,  559,  304,  350,
- /*  1830 */   351,  501,  560,  127,  585, 1441,    4, 1451, 1434,  310,
- /*  1840 */  1450,  526, 1062, 1332,  415,  380,  232, 1527,  125,  125,
- /*  1850 */   588, 1214, 1396,  356, 1526,  583,  126, 1397,  464,  594,
- /*  1860 */   464, 1641,  535, 1050, 1581, 1395, 1269, 1583, 1582,  213,
- /*  1870 */   402,  277,  214,  227,  464, 1573,  239, 1571, 1266, 1394,
- /*  1880 */   434,  198,  100,  224,   96,  183,  582,  191,  485,  193,
- /*  1890 */   486,  194,  195,  196,  519, 1050, 1050, 1052, 1053,   35,
- /*  1900 */   559,  113,  252,  413, 1447,  558,  493,   13, 1455,  416,
- /*  1910 */  1453, 1452,   14,  202, 1521, 1062, 1532,  508,  258,  106,
- /*  1920 */   514,  125,  125,   99, 1214, 1543,  289,  260,  206,  126,
- /*  1930 */   365,  464,  594,  464,  361,  517, 1050,  261,  448, 1295,
- /*  1940 */   262,  418, 1352, 1351,  108, 1350, 1655, 1654, 1343,  915,
- /*  1950 */   419, 1322,  233,  452,  319,  379, 1321,  453, 1623,  320,
- /*  1960 */  1320,  275, 1653,  544,  276, 1609, 1608, 1342, 1050, 1050,
- /*  1970 */  1052, 1053,   35, 1630, 1218,  466,  385,  456,  300, 1419,
- /*  1980 */   144, 1418,  570,  407,  407,  406,  284,  404,   11, 1508,
- /*  1990 */   881,  396,  120,  127,  585,  394,    4, 1214,  327,  114,
- /*  2000 */  1375, 1374,  220,  247,  400,  338,  401,  554,   42, 1224,
- /*  2010 */   588,  596,  283,  337,  285,  286,  188,  597, 1290, 1285,
- /*  2020 */   175, 1558,  176, 1559, 1557, 1556,  159,  317,  229,  177,
- /*  2030 */   868,  230,   91,  465,  464,  221,  331,  468, 1165,  470,
- /*  2040 */   473,   94,  244,   95,  249,  189,  582, 1124, 1122,  341,
- /*  2050 */   427,  190,  178, 1249,  179,   43,  192,  947,  349,  428,
- /*  2060 */  1138,  197,  251,  180,  181,  436,  102,  182,  438,  103,
- /*  2070 */   104,  199,  248, 1140,  253, 1062,  105,  255, 1137,  166,
- /*  2080 */    24,  125,  125,  257, 1264,  273,  360,  513,  259,  126,
- /*  2090 */    15,  464,  594,  464,  204,  883, 1050,  518,  263,  373,
- /*  2100 */   381,   92,  585, 1130,    4,  203,  205,  426,  107,  522,
- /*  2110 */    25,   26,  329,  584,  913,  572,  527,  376,  588,  926,
- /*  2120 */   530,  109,  184,  318,  167,  110,   27,  538, 1050, 1050,
- /*  2130 */  1052, 1053,   35, 1211, 1091,   17,  476,  111, 1181,  234,
- /*  2140 */   292, 1180,  464,  294,  207,  994,  129, 1201,  272, 1000,
- /*  2150 */    28, 1197,   29,   30,  582, 1199, 1205, 1214,   31, 1204,
- /*  2160 */    32, 1186,   41,  566,   33, 1105,  211,    8,  115, 1092,
- /*  2170 */  1090, 1094,   34,  278,  578, 1095,  117,  122,  118, 1145,
- /*  2180 */    36,   18,  128, 1062, 1055,  895,  957,   37,  589,  125,
- /*  2190 */   125,  279,  186,  280, 1646,  157,  405,  126, 1220,  464,
- /*  2200 */   594,  464, 1218,  466, 1050, 1219,  300, 1281, 1281, 1281,
- /*  2210 */  1281,  407,  407,  406,  284,  404, 1281, 1281,  881, 1281,
- /*  2220 */   300, 1281, 1281,  571, 1281,  407,  407,  406,  284,  404,
- /*  2230 */  1281,  247,  881,  338, 1281, 1281, 1050, 1050, 1052, 1053,
- /*  2240 */    35,  337, 1281, 1281, 1281,  247, 1281,  338, 1281, 1281,
- /*  2250 */  1281, 1281, 1281, 1281, 1281,  337, 1281, 1281, 1281, 1281,
- /*  2260 */  1281, 1281, 1281, 1281, 1281, 1214, 1281, 1281, 1281, 1281,
- /*  2270 */  1281, 1281,  249, 1281, 1281, 1281, 1281, 1281, 1281, 1281,
- /*  2280 */   178, 1281, 1281,   43, 1281, 1281,  249, 1281, 1281, 1281,
- /*  2290 */  1281, 1281, 1281, 1281,  178, 1281, 1281,   43, 1281, 1281,
- /*  2300 */   248, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,
- /*  2310 */  1281, 1281, 1281, 1281,  248, 1281, 1281, 1281, 1281, 1281,
- /*  2320 */  1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,
- /*  2330 */  1281, 1281, 1281, 1281, 1281,  426, 1281, 1281, 1281, 1281,
- /*  2340 */   329,  584, 1281, 1281, 1281, 1281, 1281, 1281, 1281,  426,
- /*  2350 */  1281, 1281, 1281, 1281,  329,  584, 1281, 1281, 1281, 1281,
- /*  2360 */  1281, 1281, 1281, 1281,  476, 1281, 1281, 1281, 1281, 1281,
- /*  2370 */  1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,  476,
+ /*  1330 */   550,  593,  581,  593, 1574,  593,  494,  593,   68,   68,
+ /*  1340 */   593,  481, 1657,  593,  933,  481,  593,  306,  424,  246,
+ /*  1350 */   447,  306,  502,  219,   69,   69,   21,   21,   55,   55,
+ /*  1360 */    70,   70,  112,   56,   56,  335,   71,   71,  424,   72,
+ /*  1370 */    72,  225,  141,  142,   93,  123, 1255, 1255, 1085, 1088,
+ /*  1380 */  1075, 1075,  139,  139,  140,  140,  140,  140,  424,  915,
+ /*  1390 */  1601,  551,  141,  142,   93, 1270, 1255, 1255, 1085, 1088,
+ /*  1400 */  1075, 1075,  139,  139,  140,  140,  140,  140, 1307,  431,
+ /*  1410 */   586,  431,  141,  130,   93,  226, 1255, 1255, 1085, 1088,
+ /*  1420 */  1075, 1075,  139,  139,  140,  140,  140,  140,  432,  187,
+ /*  1430 */   295,  235,  138,  138,  138,  138,  137,  137,  136,  136,
+ /*  1440 */   136,  135,  132,  463,  593,  336,  593,  101,  222,  129,
+ /*  1450 */   503,  339,  138,  138,  138,  138,  137,  137,  136,  136,
+ /*  1460 */   136,  135,  132,  463, 1391,  593,  268,   73,   73,   74,
+ /*  1470 */    74,  490,  138,  138,  138,  138,  137,  137,  136,  136,
+ /*  1480 */   136,  135,  132,  463,  491,  593,  495,  593,   75,   75,
+ /*  1490 */   328,  593,  424, 1250,  352,  422,  124,  422,  121, 1586,
+ /*  1500 */   231,  422,  164,  469,   16, 1170,  471,  411,   57,   57,
+ /*  1510 */    58,   58,  424,   23,   59,   59,  492,  142,   93,  348,
+ /*  1520 */  1255, 1255, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
+ /*  1530 */   140,  140,  593,  254,  593,  430,  593,  911,   93,  309,
+ /*  1540 */  1255, 1255, 1085, 1088, 1075, 1075,  139,  139,  140,  140,
+ /*  1550 */   140,  140,  353,  435,  115,   61,   61,   62,   62,   76,
+ /*  1560 */    76, 1554, 1043,  497,  273,  273,  593,  930,  931,  593,
+ /*  1570 */   570,  127,  585,  499,    4,  273,  138,  138,  138,  138,
+ /*  1580 */   137,  137,  136,  136,  136,  135,  132,  463,  588,   77,
+ /*  1590 */    77,  593,   78,   78,  593,  911,  138,  138,  138,  138,
+ /*  1600 */   137,  137,  136,  136,  136,  135,  132,  463,  358,  545,
+ /*  1610 */   115,  226,  464,  593,   20,   20,  593,   79,   79,  593,
+ /*  1620 */  1126,  593, 1126,  593,  582,  113,  521,  372,  270,  115,
+ /*  1630 */  1404,  593,  127,  585,   44,    4,  147,  147, 1405,  148,
+ /*  1640 */   148,  593,   80,   80,   64,   64,   81,   81,  168,  588,
+ /*  1650 */   115,  256,  593, 1062,   65,   65,  593,  504,  593,  125,
+ /*  1660 */   125, 1110,    9,  270,   82,   82,  593,  126,  507,  464,
+ /*  1670 */   594,  464,  593,  464, 1050,   66,   66,  593, 1619,  173,
+ /*  1680 */   173,  174,  174,  359, 1401,  582,  923,  922, 1179,   89,
+ /*  1690 */    89,  329,  584, 1114, 1054,   67,   67,  363,  366,  559,
+ /*  1700 */    85,   85,  368,  996,  558,  273, 1050, 1050, 1052, 1053,
+ /*  1710 */    35,  298,  127,  585, 1062,    4,  370,  593, 1349,  593,
+ /*  1720 */   125,  125,  593,  964,  593,  129,  593, 1333,  126,  588,
+ /*  1730 */   464,  594,  464,  593,  377, 1050, 1215,  593,  387,  593,
+ /*  1740 */   150,  150,   86,   86, 1414,  171,  171,  152,  152,  146,
+ /*  1750 */   146, 1114, 1054,  464,  593, 1459,  172,  172, 1008, 1009,
+ /*  1760 */   165,  165,  156,  156,  961,  582,  129, 1050, 1050, 1052,
+ /*  1770 */  1053,   35, 1387,  127,  585,  593,    4,  155,  155,  559,
+ /*  1780 */   593, 1125,  593, 1125,  560,  894,  963,  162,  129, 1399,
+ /*  1790 */   588,  208,  580,  593, 1062,  593, 1464, 1215,  153,  153,
+ /*  1800 */   125,  125, 1314,  154,  154,   88,   88, 1305,  126,  516,
+ /*  1810 */   464,  594,  464,  593,  464, 1050,   90,   90,   87,   87,
+ /*  1820 */   593, 1384, 1293,  170, 1292, 1294,  582, 1639,  321,  322,
+ /*  1830 */   323, 1646,  228,  243,   12,  288,   52,   52,  408, 1446,
+ /*  1840 */   559,  350,  304,   60,   60,  558,  241, 1050, 1050, 1052,
+ /*  1850 */  1053,   35, 1441, 1434,  245, 1062,  351,  310, 1451,  501,
+ /*  1860 */   356,  125,  125,  526, 1450, 1332,  415,  232,  380,  126,
+ /*  1870 */  1527,  464,  594,  464, 1526,  213, 1050, 1215,  402, 1396,
+ /*  1880 */   583, 1397, 1395, 1394,  214,  227, 1642,  535, 1581, 1270,
+ /*  1890 */  1583, 1582,  239,  277, 1573, 1571, 1267,  434,   96,   99,
+ /*  1900 */   100, 1532,  198,  224,  183,  191,  485,  486, 1050, 1050,
+ /*  1910 */  1052, 1053,   35, 1631, 1219,  466,   13, 1447,  300,  193,
+ /*  1920 */   519,  194,  195,  407,  407,  406,  284,  404,  196,  252,
+ /*  1930 */   881,  113,  413,  127,  585, 1453,    4, 1452, 1215,  493,
+ /*  1940 */    14,  508, 1455,  247,  416,  338,  202, 1521,  258,  106,
+ /*  1950 */   588, 1543,  514,  337,  206,  361,  289,  260,  517,  365,
+ /*  1960 */   261,  418, 1295,  262, 1352, 1351, 1350,  108,  448, 1343,
+ /*  1970 */   915,  419, 1342,  233,  464,  452, 1656, 1655, 1322, 1624,
+ /*  1980 */   544,  453,  319, 1321,  249,  379,  582, 1320, 1654,  320,
+ /*  1990 */   275,  276,  178,  385, 1610,   43, 1609, 1419,  456, 1418,
+ /*  2000 */   144,  570,   11, 1508,  396,  120,  327,  114,   42,  554,
+ /*  2010 */   596, 1225,  248,  283,  285, 1062,  286,  597, 1375, 1290,
+ /*  2020 */   394,  125,  125, 1374,  220,  400,  401, 1285,  188,  126,
+ /*  2030 */   427,  464,  594,  464, 1558,  428, 1050,  175,  159, 1559,
+ /*  2040 */   317,   92,  585,  176,    4, 1557, 1556,  426,  229,  177,
+ /*  2050 */   868,  230,  329,  584,   91,  572,  465,  221,  588,  331,
+ /*  2060 */   468, 1165,  470,  473,   94,  244,   95,  189, 1050, 1050,
+ /*  2070 */  1052, 1053,   35,  341,  190, 1124,  476, 1122,  179,  192,
+ /*  2080 */  1250,  947,  464,  349, 1138,  251,  197,  180,  181,  436,
+ /*  2090 */   102,  103,  104,  438,  582,  182,  199,  253, 1215,  105,
+ /*  2100 */   255, 1140, 1137,  166,   24,  257,  273, 1265,  360, 1130,
+ /*  2110 */   513,  259,  204,   15,  883,  518,  203,  381,  263,  205,
+ /*  2120 */   913,  107,   25, 1062,   26,  522,  373,  527,  376,  125,
+ /*  2130 */   125,  530,  109,  926,  318,  167,  110,  126,  538,  464,
+ /*  2140 */   594,  464, 1219,  466, 1050,  184,  300,   27, 1212, 1091,
+ /*  2150 */  1181,  407,  407,  406,  284,  404,  111,   17,  881,  234,
+ /*  2160 */   300,  292, 1180,  571,  272,  407,  407,  406,  284,  404,
+ /*  2170 */   294,  247,  881,  338,  207, 1000, 1050, 1050, 1052, 1053,
+ /*  2180 */    35,  337,  129,  994,   28,  247,    8,  338,   29, 1205,
+ /*  2190 */    30, 1202,   31, 1200, 1206,  337, 1198,   32, 1187,   41,
+ /*  2200 */   566,   33,   34,  211,  115,  117, 1215, 1105,  118, 1092,
+ /*  2210 */  1090, 1094,  249,  278,  578,  122, 1145, 1095,   36,   18,
+ /*  2220 */   178, 1055,  895,   43,  128,   37,  249,  957,  279,  589,
+ /*  2230 */   280,  405, 1647,  186,  178,  157, 1221,   43, 1220, 1281,
+ /*  2240 */   248, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,
+ /*  2250 */  1281, 1281, 1281, 1281,  248, 1281, 1281, 1281, 1281, 1281,
+ /*  2260 */  1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,
+ /*  2270 */  1281, 1281, 1281, 1281, 1281,  426, 1281, 1281, 1281, 1281,
+ /*  2280 */   329,  584, 1281, 1281, 1281, 1281, 1281, 1281, 1281,  426,
+ /*  2290 */  1281, 1281, 1281, 1281,  329,  584, 1281, 1281, 1281, 1281,
+ /*  2300 */  1281, 1281, 1281, 1281,  476, 1281, 1281, 1281, 1281, 1281,
+ /*  2310 */  1281, 1281, 1281, 1281, 1281, 1281, 1281, 1281,  476,
 };
 static const YYCODETYPE yy_lookahead[] = {
- /*     0 */   277,  278,  279,  241,  242,  225,  195,  227,  195,  312,
- /*    10 */   195,  218,  195,  316,  195,  235,  254,  195,  256,   19,
- /*    20 */   297,  277,  278,  279,  218,  206,  213,  214,  206,  218,
- /*    30 */   219,   31,  206,  218,  219,  218,  219,  218,  219,   39,
- /*    40 */   218,  219,  195,   43,   44,   45,  195,   47,   48,   49,
+ /*     0 */   278,  279,  280,  242,  243,  226,  196,  228,  196,  313,
+ /*    10 */   196,  219,  196,  317,  196,  236,  255,  196,  257,   19,
+ /*    20 */   298,  278,  279,  280,  219,  207,  214,  215,  207,  219,
+ /*    30 */   220,   31,  207,  219,  220,  219,  220,  219,  220,   39,
+ /*    40 */   219,  220,  196,   43,   44,   45,  196,   47,   48,   49,
  /*    50 */    50,   51,   52,   53,   54,   55,   56,   57,   58,   19,
- /*    60 */   241,  242,  195,  241,  242,  195,  255,  241,  242,  195,
- /*    70 */   255,  237,  238,  254,  255,  256,  254,  255,  256,  264,
- /*    80 */   254,  207,  256,   43,   44,   45,  264,   47,   48,   49,
- /*    90 */    50,   51,   52,   53,   54,   55,   56,   57,   58,  251,
- /*   100 */   287,  253,  215,  103,  104,  105,  106,  107,  108,  109,
- /*   110 */   110,  111,  112,  113,  114,   82,  265,  195,  271,   11,
- /*   120 */   187,  188,  189,  190,  191,  192,  190,   87,  192,   89,
- /*   130 */   197,   19,  199,  197,  317,  199,  319,   25,  271,  206,
- /*   140 */   218,  219,  206,  103,  104,  105,  106,  107,  108,  109,
- /*   150 */   110,  111,  112,  113,  114,   43,   44,   45,  195,   47,
+ /*    60 */   242,  243,  196,  242,  243,  196,  256,  242,  243,  196,
+ /*    70 */   256,  238,  239,  255,  256,  257,  255,  256,  257,  265,
+ /*    80 */   255,  208,  257,   43,   44,   45,  265,   47,   48,   49,
+ /*    90 */    50,   51,   52,   53,   54,   55,   56,   57,   58,  252,
+ /*   100 */   288,  254,  216,  103,  104,  105,  106,  107,  108,  109,
+ /*   110 */   110,  111,  112,  113,  114,   82,  266,  196,  272,   11,
+ /*   120 */   188,  189,  190,  191,  192,  193,  191,   87,  193,   89,
+ /*   130 */   198,   19,  200,  198,  318,  200,  320,   25,  272,  207,
+ /*   140 */   219,  220,  207,  103,  104,  105,  106,  107,  108,  109,
+ /*   150 */   110,  111,  112,  113,  114,   43,   44,   45,  196,   47,
  /*   160 */    48,   49,   50,   51,   52,   53,   54,   55,   56,   57,
- /*   170 */    58,   60,  139,  140,  241,  242,  289,  241,  242,  309,
- /*   180 */   310,  294,   70,   47,   48,   49,   50,  254,   77,  256,
- /*   190 */   254,  195,  256,   55,   56,   57,   58,   59,  221,   88,
- /*   200 */   109,   90,  269,  240,   93,  269,  107,  108,  109,  110,
- /*   210 */   111,  112,  113,  114,  215,  103,  104,  105,  106,  107,
- /*   220 */   108,  109,  110,  111,  112,  113,  114,  136,  117,  118,
- /*   230 */   119,  298,  141,  300,  298,   19,  300,  129,  130,  317,
- /*   240 */   318,  103,  104,  105,  106,  107,  108,  109,  110,  111,
- /*   250 */   112,  113,  114,  114,  277,  278,  279,  146,  122,   43,
- /*   260 */    44,   45,  195,   47,   48,   49,   50,   51,   52,   53,
- /*   270 */    54,   55,   56,   57,   58,  218,  277,  278,  279,   19,
- /*   280 */    19,  195,  286,   23,   68,  218,  219,   55,   56,   57,
+ /*   170 */    58,   60,  139,  140,  242,  243,  290,  242,  243,  310,
+ /*   180 */   311,  295,   70,   47,   48,   49,   50,  255,   77,  257,
+ /*   190 */   255,   24,  257,   55,   56,   57,   58,   59,  222,   88,
+ /*   200 */    22,   90,  270,  241,   93,  270,  107,  108,  109,  110,
+ /*   210 */   111,  112,  113,  114,  216,  103,  104,  105,  106,  107,
+ /*   220 */   108,  109,  110,  111,  112,  113,  114,   60,  117,  118,
+ /*   230 */   119,  299,   54,  301,  299,   19,  301,  129,  130,  318,
+ /*   240 */   319,  103,  104,  105,  106,  107,  108,  109,  110,  111,
+ /*   250 */   112,  113,  114,  114,  278,  279,  280,  146,  122,   43,
+ /*   260 */    44,   45,  219,   47,   48,   49,   50,   51,   52,   53,
+ /*   270 */    54,   55,   56,   57,   58,   61,  278,  279,  280,   19,
+ /*   280 */    19,  129,  130,   23,   68,  118,  196,   55,   56,   57,
  /*   290 */    58,  103,  104,  105,  106,  107,  108,  109,  110,  111,
- /*   300 */   112,  113,  114,   43,   44,   45,  232,   47,   48,   49,
+ /*   300 */   112,  113,  114,   43,   44,   45,  196,   47,   48,   49,
  /*   310 */    50,   51,   52,   53,   54,   55,   56,   57,   58,  103,
  /*   320 */   104,  105,  106,  107,  108,  109,  110,  111,  112,  113,
- /*   330 */   114,  135,   60,  137,  138,  103,  104,  105,  106,  107,
- /*   340 */   108,  109,  110,  111,  112,  113,  114,   82,  281,  206,
- /*   350 */   195,  109,  110,  111,  112,  113,  114,  195,  195,  195,
- /*   360 */   205,   22,  207,  103,  104,  105,  106,  107,  108,  109,
- /*   370 */   110,  111,  112,  113,  114,  195,   60,  116,  117,  107,
- /*   380 */   108,  218,  219,   19,  241,  242,  121,   23,  116,  117,
- /*   390 */   118,  119,  306,  121,  308,  206,  234,  254,   15,  256,
- /*   400 */   195,  129,  259,  260,  139,  140,  145,   43,   44,   45,
- /*   410 */   200,   47,   48,   49,   50,   51,   52,   53,   54,   55,
- /*   420 */    56,   57,   58,  218,  219,   60,  154,   19,  156,  265,
- /*   430 */   241,  242,   24,  117,  118,  119,  120,   21,   73,  123,
- /*   440 */   124,  125,   74,  254,   61,  256,  107,  108,  221,  133,
- /*   450 */    82,   43,   44,   45,  195,   47,   48,   49,   50,   51,
+ /*   330 */   114,  241,   60,   19,  120,  103,  104,  105,  106,  107,
+ /*   340 */   108,  109,  110,  111,  112,  113,  114,  107,  108,  233,
+ /*   350 */   207,  109,  110,  111,  112,  113,  114,  135,  196,  137,
+ /*   360 */   138,   47,  196,  103,  104,  105,  106,  107,  108,  109,
+ /*   370 */   110,  111,  112,  113,  114,  209,   60,  116,  117,  107,
+ /*   380 */   108,  219,  220,   19,  229,  242,  243,   23,  116,  117,
+ /*   390 */   118,  119,  196,  121,  154,   26,  156,  231,  255,  233,
+ /*   400 */   257,  129,  218,  260,  261,  196,  145,   43,   44,   45,
+ /*   410 */   226,   47,   48,   49,   50,   51,   52,   53,   54,   55,
+ /*   420 */    56,   57,   58,  214,  215,   60,  154,   19,  156,   60,
+ /*   430 */   116,   25,   24,  117,  118,  119,  120,  196,   73,  123,
+ /*   440 */   124,  125,   74,  222,  201,  196,  132,  166,  167,  133,
+ /*   450 */    82,   43,   44,   45,  207,   47,   48,   49,   50,   51,
  /*   460 */    52,   53,   54,   55,   56,   57,   58,  103,  104,  105,
- /*   470 */   106,  107,  108,  109,  110,  111,  112,  113,  114,  195,
- /*   480 */   317,  318,  117,  118,  119,   22,  120,  195,   22,  123,
- /*   490 */   124,  125,   19,   20,  284,   22,  128,   81,  288,  133,
- /*   500 */   195,  195,  218,  219,  277,  278,  279,  139,  140,   36,
- /*   510 */   195,  103,  104,  105,  106,  107,  108,  109,  110,  111,
- /*   520 */   112,  113,  114,  218,  219,   62,   60,  195,  241,  242,
- /*   530 */   271,   19,  240,   60,  189,  190,  191,  192,  233,  255,
- /*   540 */   124,  254,  197,  256,  199,   72,  129,  130,  264,  195,
- /*   550 */   195,  206,   22,   23,   60,   43,   44,   45,  206,   47,
+ /*   470 */   106,  107,  108,  109,  110,  111,  112,  113,  114,  196,
+ /*   480 */   318,  319,  117,  118,  119,  196,  117,  118,  119,  242,
+ /*   490 */   243,  207,   19,   20,  313,   22,  128,  288,  317,  278,
+ /*   500 */   279,  280,  255,  307,  257,  309,   29,  139,  140,   36,
+ /*   510 */    33,  103,  104,  105,  106,  107,  108,  109,  110,  111,
+ /*   520 */   112,  113,  114,   23,  196,  119,  242,  243,  285,  196,
+ /*   530 */   241,   19,  289,   60,  190,  191,  192,  193,   22,  255,
+ /*   540 */   273,  257,  198,   66,  200,   72,   82,  219,  220,  266,
+ /*   550 */   144,  207,  219,  220,  101,   43,   44,   45,  196,   47,
  /*   560 */    48,   49,   50,   51,   52,   53,   54,   55,   56,   57,
- /*   570 */    58,  195,  218,  219,  101,  195,   60,  271,  162,  195,
- /*   580 */   107,  108,  109,  117,  118,  119,  241,  242,  115,   73,
- /*   590 */   117,  118,  119,  241,  242,  122,   60,  195,  266,  254,
- /*   600 */   312,  256,  218,  219,  316,  203,  254,  195,  256,  255,
- /*   610 */   208,  117,  118,  119,  269,  103,  104,  105,  106,  107,
+ /*   570 */    58,  118,  196,   25,  101,  122,   60,  112,  113,  114,
+ /*   580 */   107,  108,  109,  196,  256,  121,  242,  243,  115,  256,
+ /*   590 */   117,  118,  119,  265,   60,  122,  196,   60,  265,  255,
+ /*   600 */   277,  257,  229,  139,  140,  139,  140,  154,  155,  156,
+ /*   610 */    73,  213,  214,  215,  270,  103,  104,  105,  106,  107,
  /*   620 */   108,  109,  110,  111,  112,  113,  114,  154,  155,  156,
- /*   630 */   157,  158,  102,  117,  118,  119,   19,  242,  144,  255,
- /*   640 */    23,  206,   24,  298,  195,  300,  206,  195,  264,  254,
- /*   650 */   206,  256,  240,  117,  118,  119,  183,   22,   22,   23,
+ /*   630 */   157,  158,  196,  117,  118,  119,   19,  184,  315,  316,
+ /*   640 */    23,  207,  206,  299,  208,  301,  146,  207,  272,  287,
+ /*   650 */   207,  117,  118,  119,  117,  118,  119,  184,   22,  272,
  /*   660 */    43,   44,   45,  151,   47,   48,   49,   50,   51,   52,
- /*   670 */    53,   54,   55,   56,   57,   58,  241,  242,   60,  195,
- /*   680 */    19,  241,  242,  195,   23,  241,  242,  195,  152,  254,
- /*   690 */   310,  256,  243,  312,  254,   60,  256,  316,  254,  206,
- /*   700 */   256,   60,  218,  219,   43,   44,   45,  272,   47,   48,
+ /*   670 */    53,   54,   55,   56,   57,   58,  242,  243,  144,  196,
+ /*   680 */    19,  196,  242,  243,   23,  242,  243,  139,  140,  255,
+ /*   690 */   196,  257,  196,   61,  196,  255,   60,  257,  255,  207,
+ /*   700 */   257,   60,  219,  220,   43,   44,   45,  273,   47,   48,
  /*   710 */    49,   50,   51,   52,   53,   54,   55,   56,   57,   58,
  /*   720 */   103,  104,  105,  106,  107,  108,  109,  110,  111,  112,
- /*   730 */   113,  114,  240,   60,  241,  242,  118,   25,  102,  255,
- /*   740 */   166,  167,  101,   22,   26,   19,   20,  254,   22,  256,
- /*   750 */   139,  140,  117,  118,  119,  306,  195,  308,  117,  118,
- /*   760 */   237,  238,   36,  122,  103,  104,  105,  106,  107,  108,
- /*   770 */   109,  110,  111,  112,  113,  114,  195,  195,   60,  218,
- /*   780 */   219,   60,  109,  195,   19,  217,   60,   25,   23,   77,
- /*   790 */   117,  118,  119,  225,  233,  154,  155,  156,   72,  312,
- /*   800 */   218,  219,   90,  316,   22,   93,  303,  304,   43,   44,
- /*   810 */    45,  195,   47,   48,   49,   50,   51,   52,   53,   54,
- /*   820 */    55,   56,   57,   58,  183,  195,  195,  101,   19,  213,
- /*   830 */   214,  243,   23,  107,  108,  117,  118,  119,  117,  118,
- /*   840 */   119,  115,   60,  117,  118,  119,  195,   60,  122,  218,
- /*   850 */   219,   22,   43,   44,   45,   35,   47,   48,   49,   50,
+ /*   730 */   113,  114,   60,  235,  242,  243,  213,  214,  215,  256,
+ /*   740 */   244,   60,  101,   60,   21,   19,   20,  255,   22,  257,
+ /*   750 */    22,  266,  120,  117,  118,  119,  196,  125,  117,  118,
+ /*   760 */    22,   23,   36,  122,  103,  104,  105,  106,  107,  108,
+ /*   770 */   109,  110,  111,  112,  113,  114,  128,  129,  130,  219,
+ /*   780 */   220,  196,  247,  196,   19,  196,   60,  196,   23,  117,
+ /*   790 */   118,  119,  109,  258,  234,  154,  155,  156,   72,  118,
+ /*   800 */   117,  118,  119,  307,   81,  309,  196,  196,   43,   44,
+ /*   810 */    45,   22,   47,   48,   49,   50,   51,   52,   53,   54,
+ /*   820 */    55,   56,   57,   58,  152,  184,   77,  101,   19,  219,
+ /*   830 */   220,  244,   23,  107,  108,  107,  108,   88,  196,   90,
+ /*   840 */   102,  115,   93,  117,  118,  119,  204,  124,  122,   60,
+ /*   850 */    22,  209,   43,   44,   45,  266,   47,   48,   49,   50,
  /*   860 */    51,   52,   53,   54,   55,   56,   57,   58,  103,  104,
  /*   870 */   105,  106,  107,  108,  109,  110,  111,  112,  113,  114,
- /*   880 */   154,  155,  156,  157,  158,  195,  255,   67,  195,   60,
- /*   890 */   101,  240,  311,  312,  306,   75,  308,  316,   29,  117,
- /*   900 */   118,  119,   33,  287,  117,  118,  119,  118,  146,  183,
- /*   910 */   195,  122,  103,  104,  105,  106,  107,  108,  109,  110,
- /*   920 */   111,  112,  113,  114,  215,  195,   77,   60,   25,  195,
- /*   930 */   122,  144,   19,  218,  219,   66,   23,   88,  246,   90,
- /*   940 */   132,   25,   93,  154,  155,  156,  117,  118,  119,  257,
- /*   950 */   195,  131,  218,  219,  195,  265,   43,   44,   45,  195,
+ /*   880 */   154,  155,  156,  157,  158,  162,  120,   22,   60,  123,
+ /*   890 */   124,  125,  282,   60,  307,  146,  309,  312,  313,  133,
+ /*   900 */   238,  239,  317,  196,  304,  305,  117,  118,  119,  196,
+ /*   910 */   184,  196,  103,  104,  105,  106,  107,  108,  109,  110,
+ /*   920 */   111,  112,  113,  114,  229,   60,  219,  220,   60,   12,
+ /*   930 */    16,  196,   19,  196,  219,  220,   23,   22,  313,   24,
+ /*   940 */    31,  234,  317,   74,   27,  117,  118,  119,   39,  234,
+ /*   950 */   117,  118,  119,  196,  241,  196,   43,   44,   45,   42,
  /*   960 */    47,   48,   49,   50,   51,   52,   53,   54,   55,   56,
- /*   970 */    57,   58,  183,  218,  219,  195,   19,  218,  219,  195,
- /*   980 */    23,  195,  218,  219,  117,  118,  119,  195,  233,  255,
- /*   990 */   195,  195,  233,   22,   23,  146,   25,  233,  218,  219,
- /*  1000 */    43,   44,   45,  294,   47,   48,   49,   50,   51,   52,
+ /*   970 */    57,   58,  196,  263,  264,   60,   19,  144,  219,  220,
+ /*   980 */    23,   64,  117,  118,  119,  117,  118,  119,  196,  196,
+ /*   990 */    22,   74,   78,  234,   80,  219,  220,  128,  129,  130,
+ /*  1000 */    43,   44,   45,  266,   47,   48,   49,   50,   51,   52,
  /*  1010 */    53,   54,   55,   56,   57,   58,  103,  104,  105,  106,
- /*  1020 */   107,  108,  109,  110,  111,  112,  113,  114,  195,   12,
- /*  1030 */   234,  195,  240,   74,  195,  255,  195,   60,  243,  262,
- /*  1040 */   263,  311,  312,   25,   27,   19,  316,  107,  108,  265,
- /*  1050 */    24,  265,  195,  150,  195,  139,  140,  218,  219,   42,
+ /*  1020 */   107,  108,  109,  110,  111,  112,  113,  114,   60,  242,
+ /*  1030 */   243,  196,  256,  118,  196,  146,  244,    7,    8,    9,
+ /*  1040 */   211,  212,  255,  196,  257,   19,  196,  312,  313,  196,
+ /*  1050 */    24,  196,  317,  196,  165,  196,  196,  219,  220,   16,
  /*  1060 */   103,  104,  105,  106,  107,  108,  109,  110,  111,  112,
- /*  1070 */   113,  114,  233,  102,   67,  218,  219,  218,  219,  243,
- /*  1080 */    19,   64,   22,   23,   23,   25,  195,  128,  129,  130,
- /*  1090 */   233,   74,  233,   86,  154,  118,  156,  130,  265,  208,
- /*  1100 */    19,  306,   95,  308,   43,   44,   45,  266,   47,   48,
+ /*  1070 */   113,  114,  234,  243,  219,  220,  219,  220,  219,  220,
+ /*  1080 */    19,   23,   77,   25,   23,  255,  118,  257,  241,  234,
+ /*  1090 */   196,  234,  196,  234,  196,   90,  247,  244,   93,  307,
+ /*  1100 */    19,  309,  267,  277,   43,   44,   45,  258,   47,   48,
  /*  1110 */    49,   50,   51,   52,   53,   54,   55,   56,   57,   58,
- /*  1120 */   153,  230,   96,  232,   43,   44,   45,   19,   47,   48,
+ /*  1120 */   196,   78,   96,   80,   43,   44,   45,  267,   47,   48,
  /*  1130 */    49,   50,   51,   52,   53,   54,   55,   56,   57,   58,
- /*  1140 */   114,   22,  306,   24,  308,  127,  120,  121,  122,  123,
- /*  1150 */   124,  125,  126,  195,  147,  212,  213,  214,  132,   23,
- /*  1160 */   195,   25,  102,  100,  103,  104,  105,  106,  107,  108,
- /*  1170 */   109,  110,  111,  112,  113,  114,  218,  219,   19,   60,
- /*  1180 */   195,   12,  210,  211,  103,  104,  105,  106,  107,  108,
- /*  1190 */   109,  110,  111,  112,  113,  114,   27,  134,  195,  195,
- /*  1200 */   195,  210,  211,  218,  219,  195,   47,  195,  212,  213,
- /*  1210 */   214,   42,   16,  130,   19,  112,  113,  114,   23,   77,
- /*  1220 */   195,  218,  219,  218,  219,  117,  163,  164,  218,  219,
- /*  1230 */   218,  219,   90,   64,   19,   93,  153,  118,   43,   44,
+ /*  1140 */   114,  315,  316,  219,  220,  216,  120,  121,  122,  123,
+ /*  1150 */   124,  125,  126,   22,   23,  196,   25,   25,  132,  196,
+ /*  1160 */   307,  267,  309,  267,  103,  104,  105,  106,  107,  108,
+ /*  1170 */   109,  110,  111,  112,  113,  114,  196,  119,  219,  220,
+ /*  1180 */   256,  109,  219,  220,  103,  104,  105,  106,  107,  108,
+ /*  1190 */   109,  110,  111,  112,  113,  114,   22,   23,  196,   25,
+ /*  1200 */   122,   67,  144,  196,  196,  162,  196,  196,  136,   77,
+ /*  1210 */   132,  196,  196,  141,   19,  256,   22,   23,   23,  256,
+ /*  1220 */    86,  100,   90,  136,  295,   93,  219,  220,  141,   95,
+ /*  1230 */   219,  220,   19,  102,   19,  219,  220,  235,   43,   44,
  /*  1240 */    45,  160,   47,   48,   49,   50,   51,   52,   53,   54,
- /*  1250 */    55,   56,   57,   58,  195,  119,  272,  276,   43,   44,
- /*  1260 */    45,  195,   47,   48,   49,   50,   51,   52,   53,   54,
- /*  1270 */    55,   56,   57,   58,   78,  116,   80,  218,  219,  116,
- /*  1280 */   144,  128,  129,  130,  218,  219,   61,  195,   47,  195,
- /*  1290 */    16,  132,  195,  263,  195,  314,  315,  267,  103,  104,
+ /*  1250 */    55,   56,   57,   58,   35,  134,  241,  313,   43,   44,
+ /*  1260 */    45,  317,   47,   48,   49,   50,   51,   52,   53,   54,
+ /*  1270 */    55,   56,   57,   58,  266,  196,  102,  267,  277,  313,
+ /*  1280 */    12,  147,  196,  317,  163,  164,   67,   25,  196,  196,
+ /*  1290 */   196,  128,  129,  130,   75,   27,  102,   25,  103,  104,
  /*  1300 */   105,  106,  107,  108,  109,  110,  111,  112,  113,  114,
- /*  1310 */   218,  219,  218,  219,  151,  218,  219,  195,  103,  104,
+ /*  1310 */    42,  219,  220,  219,  220,  196,  315,  316,  103,  104,
  /*  1320 */   105,  106,  107,  108,  109,  110,  111,  112,  113,  114,
- /*  1330 */   210,  211,  195,    7,    8,    9,  195,   60,  195,  312,
- /*  1340 */   218,  219,  195,  316,  195,  120,  195,  263,   19,  195,
- /*  1350 */   125,  267,   78,   24,   80,  218,  219,  116,  162,  218,
- /*  1360 */   219,  218,  219,  301,  302,  218,  219,  195,   19,  218,
- /*  1370 */   219,  276,   43,   44,   45,  160,   47,   48,   49,   50,
- /*  1380 */    51,   52,   53,   54,   55,   56,   57,   58,   19,  146,
- /*  1390 */   218,  219,   43,   44,   45,  118,   47,   48,   49,   50,
- /*  1400 */    51,   52,   53,   54,   55,   56,   57,   58,  165,  314,
- /*  1410 */   315,  276,   43,   44,   45,  266,   47,   48,   49,   50,
- /*  1420 */    51,   52,   53,   54,   55,   56,   57,   58,  128,  129,
- /*  1430 */   130,  195,  103,  104,  105,  106,  107,  108,  109,  110,
- /*  1440 */   111,  112,  113,  114,  195,  228,  195,   61,  195,  314,
- /*  1450 */   315,   25,  103,  104,  105,  106,  107,  108,  109,  110,
- /*  1460 */   111,  112,  113,  114,  195,   22,  195,  218,  219,  218,
- /*  1470 */   219,  195,  103,  104,  105,  106,  107,  108,  109,  110,
- /*  1480 */   111,  112,  113,  114,  195,  195,  246,  218,  219,  218,
- /*  1490 */   219,   25,   19,  246,  218,  219,  246,  257,  259,  260,
- /*  1500 */   195,   22,  266,   60,  257,  195,  120,  257,  218,  219,
- /*  1510 */   116,  195,   19,  195,  150,  151,   25,   44,   45,  266,
+ /*  1330 */   117,  196,   64,  196,  196,  196,  116,  196,  219,  220,
+ /*  1340 */   196,  264,   23,  196,   25,  268,  196,  264,   19,   15,
+ /*  1350 */   131,  268,   19,   24,  219,  220,  219,  220,  219,  220,
+ /*  1360 */   219,  220,  116,  219,  220,  196,  219,  220,   19,  219,
+ /*  1370 */   220,  151,   43,   44,   45,  160,   47,   48,   49,   50,
+ /*  1380 */    51,   52,   53,   54,   55,   56,   57,   58,   19,  127,
+ /*  1390 */   311,  145,   43,   44,   45,   61,   47,   48,   49,   50,
+ /*  1400 */    51,   52,   53,   54,   55,   56,   57,   58,  211,  212,
+ /*  1410 */   211,  212,   43,   44,   45,  143,   47,   48,   49,   50,
+ /*  1420 */    51,   52,   53,   54,   55,   56,   57,   58,  302,  303,
+ /*  1430 */   260,  261,  103,  104,  105,  106,  107,  108,  109,  110,
+ /*  1440 */   111,  112,  113,  114,  196,  196,  196,  150,  151,   25,
+ /*  1450 */   117,  196,  103,  104,  105,  106,  107,  108,  109,  110,
+ /*  1460 */   111,  112,  113,  114,  262,  196,   47,  219,  220,  219,
+ /*  1470 */   220,  130,  103,  104,  105,  106,  107,  108,  109,  110,
+ /*  1480 */   111,  112,  113,  114,  247,  196,  247,  196,  219,  220,
+ /*  1490 */   247,  196,   19,   25,  153,  258,  159,  258,  161,  196,
+ /*  1500 */    25,  258,   22,  131,   24,   23,  134,   25,  219,  220,
+ /*  1510 */   219,  220,   19,   22,  219,  220,  130,   44,   45,  196,
  /*  1520 */    47,   48,   49,   50,   51,   52,   53,   54,   55,   56,
- /*  1530 */    57,   58,  195,   54,  218,  219,  218,  219,   45,  145,
+ /*  1530 */    57,   58,  196,   24,  196,  116,  196,   60,   45,  153,
  /*  1540 */    47,   48,   49,   50,   51,   52,   53,   54,   55,   56,
- /*  1550 */    57,   58,  246,  121,  122,  218,  219,   19,   23,   31,
- /*  1560 */    25,  118,  159,  257,  161,   24,  195,   39,  195,  143,
- /*  1570 */   195,   19,   20,   22,   22,   24,  103,  104,  105,  106,
- /*  1580 */   107,  108,  109,  110,  111,  112,  113,  114,   36,  218,
- /*  1590 */   219,  218,  219,  218,  219,  195,  103,  104,  105,  106,
- /*  1600 */   107,  108,  109,  110,  111,  112,  113,  114,  195,  143,
- /*  1610 */   119,  136,   60,  195,   22,  195,  141,  195,  218,  219,
- /*  1620 */   195,   23,  195,   25,   72,   23,  131,   25,  195,  134,
- /*  1630 */    23,  218,  219,  195,   82,  144,  218,  219,  218,  219,
- /*  1640 */   218,  219,  195,  218,  219,  218,  219,   60,   23,  195,
- /*  1650 */    25,  218,  219,  101,  195,  117,  218,  219,  195,  107,
- /*  1660 */   108,   23,  195,   25,  195,  218,  219,  115,  228,  117,
- /*  1670 */   118,  119,  218,  219,  122,  195,   19,  218,  219,  195,
- /*  1680 */    60,  218,  219,  142,  195,  218,  219,   19,   20,  195,
- /*  1690 */    22,  139,  140,   23,   23,   25,   25,  195,  218,  219,
- /*  1700 */     7,    8,  218,  219,   36,  118,  154,  155,  156,  157,
- /*  1710 */   158,  195,   23,  195,   25,   84,   85,   49,  195,   23,
- /*  1720 */   195,   25,  195,   23,  195,   25,  195,   23,   60,   25,
- /*  1730 */    23,   23,   25,   25,  142,  183,  218,  219,  118,  195,
- /*  1740 */    72,  218,  219,  218,  219,  218,  219,  218,  219,  218,
- /*  1750 */   219,  195,  195,  146,   86,   98,   23,  195,   25,   91,
- /*  1760 */    19,   20,  154,   22,  156,  154,   23,  156,   25,  101,
- /*  1770 */    23,  195,   25,  195,  195,  107,  108,   36,  195,  195,
- /*  1780 */   195,  195,  228,  115,  195,  117,  118,  119,  195,  195,
- /*  1790 */   122,  261,  195,  321,  195,  195,  195,  258,  238,  195,
- /*  1800 */   195,   60,  299,  291,  195,  195,  258,  195,  195,  195,
- /*  1810 */   290,  244,  216,   72,  245,  193,  258,  258,  299,  258,
- /*  1820 */   299,  274,  154,  155,  156,  157,  158,   86,  247,  295,
- /*  1830 */   248,  295,   91,   19,   20,  270,   22,  274,  270,  248,
- /*  1840 */   274,  222,  101,  227,  274,  221,  231,  221,  107,  108,
- /*  1850 */    36,  183,  262,  247,  221,  283,  115,  262,  117,  118,
- /*  1860 */   119,  198,  116,  122,  220,  262,   61,  220,  220,  251,
- /*  1870 */   247,  142,  251,  245,   60,  202,  299,  202,   38,  262,
- /*  1880 */   202,   22,  152,  151,  296,   43,   72,  236,   18,  239,
- /*  1890 */   202,  239,  239,  239,   18,  154,  155,  156,  157,  158,
- /*  1900 */    86,  150,  201,  248,  275,   91,  248,  273,  236,  248,
- /*  1910 */   275,  275,  273,  236,  248,  101,  286,  202,  201,  159,
- /*  1920 */    63,  107,  108,  296,  183,  293,  202,  201,   22,  115,
- /*  1930 */   202,  117,  118,  119,  292,  223,  122,  201,   65,  202,
- /*  1940 */   201,  223,  220,  220,   22,  220,  226,  226,  229,  127,
- /*  1950 */   223,  220,  166,   24,  285,  220,  222,  114,  315,  285,
- /*  1960 */   220,  202,  220,  307,   92,  320,  320,  229,  154,  155,
- /*  1970 */   156,  157,  158,    0,    1,    2,  223,   83,    5,  268,
- /*  1980 */   149,  268,  146,   10,   11,   12,   13,   14,   22,  280,
- /*  1990 */    17,  202,  159,   19,   20,  251,   22,  183,  282,  148,
- /*  2000 */   252,  252,  250,   30,  249,   32,  248,  147,   25,   13,
- /*  2010 */    36,  204,  196,   40,  196,    6,  302,  194,  194,  194,
- /*  2020 */   209,  215,  209,  215,  215,  215,  224,  224,  216,  209,
- /*  2030 */     4,  216,  215,    3,   60,   22,  122,   19,  122,   19,
- /*  2040 */   125,   22,   15,   22,   71,   16,   72,   23,   23,  140,
- /*  2050 */   305,  152,   79,   25,  131,   82,  143,   20,   16,  305,
- /*  2060 */     1,  143,  145,  131,  131,   62,   54,  131,   37,   54,
- /*  2070 */    54,  152,   99,  117,   34,  101,   54,   24,    1,    5,
- /*  2080 */    22,  107,  108,  116,   76,   25,  162,   41,  142,  115,
- /*  2090 */    24,  117,  118,  119,  116,   20,  122,   19,  126,   23,
- /*  2100 */   132,   19,   20,   69,   22,   69,   22,  134,   22,   68,
- /*  2110 */    22,   22,  139,  140,   60,  141,   68,   24,   36,   28,
- /*  2120 */    97,   22,   37,   68,   23,  150,   34,   22,  154,  155,
- /*  2130 */   156,  157,  158,   23,   23,   22,  163,   25,   23,  142,
- /*  2140 */    23,   98,   60,   23,   22,  144,   25,   76,   34,  117,
- /*  2150 */    34,   89,   34,   34,   72,   87,   76,  183,   34,   94,
- /*  2160 */    34,   23,   22,   24,   34,   23,   25,   44,   25,   23,
- /*  2170 */    23,   23,   22,   22,   25,   11,  143,   25,  143,   23,
- /*  2180 */    22,   22,   22,  101,   23,   23,  136,   22,   25,  107,
- /*  2190 */   108,  142,   25,  142,  142,   23,   15,  115,    1,  117,
- /*  2200 */   118,  119,    1,    2,  122,    1,    5,  322,  322,  322,
- /*  2210 */   322,   10,   11,   12,   13,   14,  322,  322,   17,  322,
- /*  2220 */     5,  322,  322,  141,  322,   10,   11,   12,   13,   14,
- /*  2230 */   322,   30,   17,   32,  322,  322,  154,  155,  156,  157,
- /*  2240 */   158,   40,  322,  322,  322,   30,  322,   32,  322,  322,
- /*  2250 */   322,  322,  322,  322,  322,   40,  322,  322,  322,  322,
- /*  2260 */   322,  322,  322,  322,  322,  183,  322,  322,  322,  322,
- /*  2270 */   322,  322,   71,  322,  322,  322,  322,  322,  322,  322,
- /*  2280 */    79,  322,  322,   82,  322,  322,   71,  322,  322,  322,
- /*  2290 */   322,  322,  322,  322,   79,  322,  322,   82,  322,  322,
- /*  2300 */    99,  322,  322,  322,  322,  322,  322,  322,  322,  322,
- /*  2310 */   322,  322,  322,  322,   99,  322,  322,  322,  322,  322,
- /*  2320 */   322,  322,  322,  322,  322,  322,  322,  322,  322,  322,
- /*  2330 */   322,  322,  322,  322,  322,  134,  322,  322,  322,  322,
- /*  2340 */   139,  140,  322,  322,  322,  322,  322,  322,  322,  134,
- /*  2350 */   322,  322,  322,  322,  139,  140,  322,  322,  322,  322,
- /*  2360 */   322,  322,  322,  322,  163,  322,  322,  322,  322,  322,
- /*  2370 */   322,  322,  322,  322,  322,  322,  322,  322,  163,  322,
- /*  2380 */   322,  322,  322,  322,  322,  322,  322,  322,  322,  322,
- /*  2390 */   322,  322,  322,  322,  322,  322,  322,  322,  322,  322,
- /*  2400 */   322,  322,  322,  322,  322,  322,  322,  322,  187,  187,
- /*  2410 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2420 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2430 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2440 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2450 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2460 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2470 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2480 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2490 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2500 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2510 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2520 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2530 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2540 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2550 */   187,  187,  187,  187,  187,  187,  187,  187,  187,  187,
- /*  2560 */   187,  187,  187,  187,  187,  187,
+ /*  1550 */    57,   58,   23,   62,   25,  219,  220,  219,  220,  219,
+ /*  1560 */   220,  196,   23,   23,   25,   25,  196,    7,    8,  196,
+ /*  1570 */   146,   19,   20,   23,   22,   25,  103,  104,  105,  106,
+ /*  1580 */   107,  108,  109,  110,  111,  112,  113,  114,   36,  219,
+ /*  1590 */   220,  196,  219,  220,  196,  118,  103,  104,  105,  106,
+ /*  1600 */   107,  108,  109,  110,  111,  112,  113,  114,   23,   19,
+ /*  1610 */    25,  143,   60,  196,  219,  220,  196,  219,  220,  196,
+ /*  1620 */   154,  196,  156,  196,   72,  150,   23,   23,   25,   25,
+ /*  1630 */   196,  196,   19,   20,   82,   22,  219,  220,  196,  219,
+ /*  1640 */   220,  196,  219,  220,  219,  220,  219,  220,   23,   36,
+ /*  1650 */    25,  142,  196,  101,  219,  220,  196,  196,  196,  107,
+ /*  1660 */   108,   23,   49,   25,  219,  220,  196,  115,  196,  117,
+ /*  1670 */   118,  119,  196,   60,  122,  219,  220,  196,  322,  219,
+ /*  1680 */   220,  219,  220,  196,  196,   72,  121,  122,   98,  219,
+ /*  1690 */   220,  139,  140,   60,   60,  219,  220,  196,  196,   86,
+ /*  1700 */   219,  220,  196,   23,   91,   25,  154,  155,  156,  157,
+ /*  1710 */   158,   22,   19,   20,  101,   22,  196,  196,  196,  196,
+ /*  1720 */   107,  108,  196,   23,  196,   25,  196,  196,  115,   36,
+ /*  1730 */   117,  118,  119,  196,  196,  122,  184,  196,  196,  196,
+ /*  1740 */   219,  220,  219,  220,  196,  219,  220,  219,  220,  219,
+ /*  1750 */   220,  118,  118,   60,  196,  196,  219,  220,   84,   85,
+ /*  1760 */   219,  220,  219,  220,   23,   72,   25,  154,  155,  156,
+ /*  1770 */   157,  158,  196,   19,   20,  196,   22,  219,  220,   86,
+ /*  1780 */   196,  154,  196,  156,   91,   23,   23,   25,   25,  196,
+ /*  1790 */    36,  259,  239,  196,  101,  196,  196,  184,  219,  220,
+ /*  1800 */   107,  108,  196,  219,  220,  219,  220,  196,  115,  292,
+ /*  1810 */   117,  118,  119,  196,   60,  122,  219,  220,  219,  220,
+ /*  1820 */   196,  259,  196,  245,  196,  196,   72,  196,  259,  259,
+ /*  1830 */   259,  142,  217,  300,  246,  291,  219,  220,  194,  275,
+ /*  1840 */    86,  296,  248,  219,  220,   91,  300,  154,  155,  156,
+ /*  1850 */   157,  158,  271,  271,  300,  101,  249,  249,  275,  296,
+ /*  1860 */   248,  107,  108,  223,  275,  228,  275,  232,  222,  115,
+ /*  1870 */   222,  117,  118,  119,  222,  252,  122,  184,  248,  263,
+ /*  1880 */   284,  263,  263,  263,  252,  246,  199,  116,  221,   61,
+ /*  1890 */   221,  221,  300,  142,  203,  203,   38,  203,  297,  297,
+ /*  1900 */   152,  287,   22,  151,   43,  237,   18,  203,  154,  155,
+ /*  1910 */   156,  157,  158,    0,    1,    2,  274,  276,    5,  240,
+ /*  1920 */    18,  240,  240,   10,   11,   12,   13,   14,  240,  202,
+ /*  1930 */    17,  150,  249,   19,   20,  276,   22,  276,  184,  249,
+ /*  1940 */   274,  203,  237,   30,  249,   32,  237,  249,  202,  159,
+ /*  1950 */    36,  294,   63,   40,   22,  293,  203,  202,  224,  203,
+ /*  1960 */   202,  224,  203,  202,  221,  221,  221,   22,   65,  230,
+ /*  1970 */   127,  224,  230,  166,   60,   24,  227,  227,  221,  316,
+ /*  1980 */   308,  114,  286,  223,   71,  221,   72,  221,  221,  286,
+ /*  1990 */   203,   92,   79,  224,  321,   82,  321,  269,   83,  269,
+ /*  2000 */   149,  146,   22,  281,  203,  159,  283,  148,   25,  147,
+ /*  2010 */   205,   13,   99,  197,  197,  101,    6,  195,  253,  195,
+ /*  2020 */   252,  107,  108,  253,  251,  250,  249,  195,  303,  115,
+ /*  2030 */   306,  117,  118,  119,  216,  306,  122,  210,  225,  216,
+ /*  2040 */   225,   19,   20,  210,   22,  216,  216,  134,  217,  210,
+ /*  2050 */     4,  217,  139,  140,  216,  141,    3,   22,   36,  122,
+ /*  2060 */    19,  122,   19,  125,   22,   15,   22,   16,  154,  155,
+ /*  2070 */   156,  157,  158,  140,  152,   23,  163,   23,  131,  143,
+ /*  2080 */    25,   20,   60,   16,    1,  145,  143,  131,  131,   62,
+ /*  2090 */    54,   54,   54,   37,   72,  131,  152,   34,  184,   54,
+ /*  2100 */    24,  117,    1,    5,   22,  116,   25,   76,  162,   69,
+ /*  2110 */    41,  142,  116,   24,   20,   19,   69,  132,  126,   22,
+ /*  2120 */    60,   22,   22,  101,   22,   68,   23,   68,   24,  107,
+ /*  2130 */   108,   97,   22,   28,   68,   23,  150,  115,   22,  117,
+ /*  2140 */   118,  119,    1,    2,  122,   37,    5,   34,   23,   23,
+ /*  2150 */    23,   10,   11,   12,   13,   14,   25,   22,   17,  142,
+ /*  2160 */     5,   23,   98,  141,   34,   10,   11,   12,   13,   14,
+ /*  2170 */    23,   30,   17,   32,   22,  117,  154,  155,  156,  157,
+ /*  2180 */   158,   40,   25,  144,   34,   30,   44,   32,   34,   94,
+ /*  2190 */    34,   76,   34,   87,   76,   40,   89,   34,   23,   22,
+ /*  2200 */    24,   34,   22,   25,   25,  143,  184,   23,  143,   23,
+ /*  2210 */    23,   23,   71,   22,   25,   25,   23,   11,   22,   22,
+ /*  2220 */    79,   23,   23,   82,   22,   22,   71,  136,  142,   25,
+ /*  2230 */   142,   15,  142,   25,   79,   23,    1,   82,    1,  323,
+ /*  2240 */    99,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2250 */   323,  323,  323,  323,   99,  323,  323,  323,  323,  323,
+ /*  2260 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2270 */   323,  323,  323,  323,  323,  134,  323,  323,  323,  323,
+ /*  2280 */   139,  140,  323,  323,  323,  323,  323,  323,  323,  134,
+ /*  2290 */   323,  323,  323,  323,  139,  140,  323,  323,  323,  323,
+ /*  2300 */   323,  323,  323,  323,  163,  323,  323,  323,  323,  323,
+ /*  2310 */   323,  323,  323,  323,  323,  323,  323,  323,  163,  323,
+ /*  2320 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2330 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2340 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2350 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2360 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2370 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2380 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2390 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2400 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2410 */   323,  323,  323,  323,  323,  323,  323,  323,  323,  323,
+ /*  2420 */   323,  323,  323,  323,  323,  323,  323,  188,  188,  188,
+ /*  2430 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2440 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2450 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2460 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2470 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2480 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2490 */   188,  188,  188,  188,  188,  188,  188,  188,  188,  188,
+ /*  2500 */   188,  188,  188,  188,  188,  188,  188,
 };
 #define YY_SHIFT_COUNT    (599)
 #define YY_SHIFT_MIN      (0)
-#define YY_SHIFT_MAX      (2215)
+#define YY_SHIFT_MAX      (2237)
 static const unsigned short int yy_shift_ofst[] = {
- /*     0 */  2201, 1973, 2215, 1552, 1552,   33,  368, 1668, 1741, 1814,
- /*    10 */   726,  726,  726,  265,   33,   33,   33,   33,   33,    0,
+ /*     0 */  2141, 1913, 2155, 1552, 1552,   33,  368, 1613, 1693, 1754,
+ /*    10 */   726,  726,  726,  464,   33,   33,   33,   33,   33,    0,
  /*    20 */     0,  216, 1349,  726,  726,  726,  726,  726,  726,  726,
  /*    30 */   726,  726,  726,  726,  726,  726,  726,  726,  272,  272,
- /*    40 */   111,  111,  316,  365,  516,  867,  867,  916,  916,  916,
- /*    50 */   916,   40,  112,  260,  364,  408,  512,  617,  661,  765,
+ /*    40 */   111,  111,  316,  365,  537,  868,  868,  548,  548,  548,
+ /*    50 */   548,   40,  112,  260,  364,  408,  512,  617,  661,  765,
  /*    60 */   809,  913,  957, 1061, 1081, 1195, 1215, 1329, 1349, 1349,
  /*    70 */  1349, 1349, 1349, 1349, 1349, 1349, 1349, 1349, 1349, 1349,
  /*    80 */  1349, 1349, 1349, 1349, 1349, 1349, 1369, 1349, 1473, 1493,
- /*    90 */  1493,  473, 1974, 2082,  726,  726,  726,  726,  726,  726,
+ /*    90 */  1493,  473, 1914, 2022,  726,  726,  726,  726,  726,  726,
  /*   100 */   726,  726,  726,  726,  726,  726,  726,  726,  726,  726,
  /*   110 */   726,  726,  726,  726,  726,  726,  726,  726,  726,  726,
  /*   120 */   726,  726,  726,  726,  726,  726,  726,  726,  726,  726,
  /*   130 */   726,  726,  726,  726,  726,  726,  726,  726,  726,  726,
  /*   140 */   726,  726,  726,  726,  726,  726,  138,  232,  232,  232,
- /*   150 */   232,  232,  232,  232,  188,   99,  242,  718,  416, 1159,
- /*   160 */   867,  867,  940,  940,  867, 1103,  417,  574,  574,  574,
- /*   170 */   611,  139,  139, 2379, 2379, 1026, 1026, 1026,  536,  466,
- /*   180 */   466,  466,  466, 1017, 1017,  849,  718,  971, 1060,  867,
- /*   190 */   867,  867,  867,  867,  867,  867,  867,  867,  867,  867,
- /*   200 */   867,  867,  867,  867,  867,  867,  867,  867,  261,  712,
- /*   210 */   712,  867,  108, 1142, 1142,  977, 1108, 1108,  977,  977,
- /*   220 */  1243, 2379, 2379, 2379, 2379, 2379, 2379, 2379,  641,  789,
- /*   230 */   789,  635,  366,  721,  673,  782,  494,  787,  829,  867,
- /*   240 */   867,  867,  867,  867,  867,  867,  867,  867,  867,  867,
- /*   250 */   959,  867,  867,  867,  867,  867,  867,  867,  867,  867,
- /*   260 */   867,  867,  867,  867,  867,  820,  820,  820,  867,  867,
- /*   270 */   867, 1136,  867,  867,  867, 1119, 1007,  867, 1169,  867,
- /*   280 */   867,  867,  867,  867,  867,  867,  867, 1225, 1153,  869,
- /*   290 */   196,  618,  618,  618,  618, 1491,  196,  196,   91,  339,
- /*   300 */  1326, 1386,  383, 1163, 1364, 1426, 1364, 1538,  903, 1163,
- /*   310 */  1163,  903, 1163, 1426, 1538, 1018, 1535, 1241, 1528, 1528,
- /*   320 */  1528, 1394, 1394, 1394, 1394,  762,  762, 1403, 1466, 1475,
- /*   330 */  1551, 1746, 1805, 1746, 1746, 1729, 1729, 1840, 1840, 1729,
- /*   340 */  1730, 1732, 1859, 1842, 1870, 1870, 1870, 1870, 1729, 1876,
- /*   350 */  1751, 1732, 1732, 1751, 1859, 1842, 1751, 1842, 1751, 1729,
- /*   360 */  1876, 1760, 1857, 1729, 1876, 1906, 1729, 1876, 1729, 1876,
- /*   370 */  1906, 1746, 1746, 1746, 1873, 1922, 1922, 1906, 1746, 1822,
- /*   380 */  1746, 1873, 1746, 1746, 1786, 1929, 1843, 1843, 1906, 1729,
- /*   390 */  1872, 1872, 1894, 1894, 1831, 1836, 1966, 1729, 1833, 1831,
- /*   400 */  1851, 1860, 1751, 1983, 1996, 1996, 2009, 2009, 2009, 2379,
- /*   410 */  2379, 2379, 2379, 2379, 2379, 2379, 2379, 2379, 2379, 2379,
- /*   420 */  2379, 2379, 2379, 2379,  136, 1063, 1196,  530,  636, 1274,
- /*   430 */  1300, 1443, 1598, 1495, 1479,  967, 1083, 1602,  463, 1625,
- /*   440 */  1638, 1670, 1541, 1671, 1689, 1696, 1277, 1432, 1693,  808,
- /*   450 */  1700, 1607, 1657, 1587, 1704, 1707, 1631, 1708, 1733, 1608,
- /*   460 */  1611, 1743, 1747, 1620, 1592, 2026, 2030, 2013, 1914, 2018,
- /*   470 */  1916, 2020, 2019, 2021, 1915, 2027, 2029, 2024, 2025, 1909,
- /*   480 */  1899, 1923, 2028, 2028, 1913, 2037, 1917, 2042, 2059, 1918,
- /*   490 */  1932, 2028, 1933, 2003, 2031, 2028, 1919, 2012, 2015, 2016,
- /*   500 */  2022, 1936, 1956, 2040, 2053, 2077, 2074, 2058, 1967, 1924,
- /*   510 */  2034, 2060, 2036, 2008, 2046, 1946, 1978, 2066, 2075, 2078,
- /*   520 */  1968, 1972, 2084, 2041, 2086, 2088, 2076, 2089, 2048, 2054,
- /*   530 */  2093, 2023, 2091, 2099, 2055, 2085, 2101, 2092, 1975, 2105,
- /*   540 */  2110, 2111, 2112, 2115, 2113, 2043, 1997, 2117, 2120, 2032,
- /*   550 */  2114, 2122, 2001, 2121, 2116, 2118, 2119, 2124, 2062, 2071,
- /*   560 */  2068, 2123, 2080, 2065, 2126, 2138, 2140, 2139, 2141, 2143,
- /*   570 */  2130, 2033, 2035, 2142, 2121, 2146, 2147, 2148, 2150, 2149,
- /*   580 */  2152, 2156, 2151, 2164, 2158, 2159, 2161, 2162, 2160, 2165,
- /*   590 */  2163, 2050, 2049, 2051, 2052, 2167, 2172, 2181, 2197, 2204,
+ /*   150 */   232,  232,  232,  232,  188,   99,  242,  369,  723,  314,
+ /*   160 */   868,  868,  240,  240,  868,  465,  152,  281,  281,  281,
+ /*   170 */   466,  139,  139, 2319, 2319, 1026, 1026, 1026,  672,  516,
+ /*   180 */   516,  516,  516,  917,  917,  749,  369, 1131, 1174,  868,
+ /*   190 */   868,  868,  868,  868,  868,  868,  868,  868,  868,  868,
+ /*   200 */   868,  868,  868,  868,  868,  868,  868,  868,  261, 1132,
+ /*   210 */  1132,  868,  108, 1005, 1005,  681, 1213, 1213,  681,  681,
+ /*   220 */   889, 2319, 2319, 2319, 2319, 2319, 2319, 2319,  641,  453,
+ /*   230 */   453,  636,  766,  789,  683,  828,  534,  833,  865,  868,
+ /*   240 */   868,  868,  868,  868,  868,  868,  868,  868,  868,  868,
+ /*   250 */   869,  868,  868,  868,  868,  868,  868,  868,  868,  868,
+ /*   260 */   868,  868,  868,  868,  868, 1219, 1219, 1219,  868,  868,
+ /*   270 */   868, 1058,  868,  868,  868,  915, 1134,  868, 1268,  868,
+ /*   280 */   868,  868,  868,  868,  868,  868,  868,  632,  648,  477,
+ /*   290 */   222,  167,  167,  167,  167,  406,  222,  222, 1072,  728,
+ /*   300 */  1030,  214, 1334, 1220, 1297, 1272, 1297, 1333, 1475, 1220,
+ /*   310 */  1220, 1475, 1220, 1272, 1333, 1262, 1319, 1419,  909,  909,
+ /*   320 */   909, 1246, 1246, 1246, 1246, 1424, 1424, 1337, 1468, 1087,
+ /*   330 */  1480, 1771, 1828, 1771, 1771, 1751, 1751, 1858, 1858, 1751,
+ /*   340 */  1748, 1752, 1880, 1861, 1888, 1888, 1888, 1888, 1751, 1902,
+ /*   350 */  1781, 1752, 1752, 1781, 1880, 1861, 1781, 1861, 1781, 1751,
+ /*   360 */  1902, 1790, 1889, 1751, 1902, 1932, 1751, 1902, 1751, 1902,
+ /*   370 */  1932, 1771, 1771, 1771, 1903, 1945, 1945, 1932, 1771, 1843,
+ /*   380 */  1771, 1903, 1771, 1771, 1807, 1951, 1867, 1867, 1932, 1751,
+ /*   390 */  1899, 1899, 1915, 1915, 1851, 1855, 1980, 1751, 1846, 1851,
+ /*   400 */  1859, 1862, 1781, 1983, 1998, 1998, 2010, 2010, 2010, 2319,
+ /*   410 */  2319, 2319, 2319, 2319, 2319, 2319, 2319, 2319, 2319, 2319,
+ /*   420 */  2319, 2319, 2319, 2319,  136, 1121, 1043,  738, 1194,  914,
+ /*   430 */  1163,  968, 1482, 1372,  178, 1341, 1386, 1529, 1491, 1539,
+ /*   440 */  1540, 1550, 1509, 1585, 1603, 1604, 1477, 1565, 1560, 1078,
+ /*   450 */  1625,  500, 1590, 1633, 1638, 1680, 1674, 1700, 1741, 1466,
+ /*   460 */  1627, 1762, 1763, 1634, 1689, 2046, 2053, 2035, 1937, 2041,
+ /*   470 */  1939, 2043, 2042, 2044, 1938, 2050, 2051, 2052, 2054, 1933,
+ /*   480 */  1922, 1947, 2055, 2055, 1936, 2061, 1940, 2067, 2083, 1943,
+ /*   490 */  1956, 2055, 1957, 2027, 2056, 2055, 1944, 2036, 2037, 2038,
+ /*   500 */  2045, 1964, 1984, 2063, 2076, 2101, 2098, 2082, 1989, 1946,
+ /*   510 */  2040, 2081, 2047, 2031, 2069, 1969, 1996, 2089, 2094, 2096,
+ /*   520 */  1985, 1992, 2097, 2057, 2099, 2100, 2103, 2102, 2059, 2060,
+ /*   530 */  2104, 2034, 2105, 2110, 2066, 2108, 2112, 2113, 1986, 2116,
+ /*   540 */  2125, 2126, 2131, 2127, 2135, 2064, 2017, 2138, 2147, 2058,
+ /*   550 */  2130, 2152, 2039, 2157, 2150, 2154, 2156, 2158, 2107, 2115,
+ /*   560 */  2106, 2142, 2118, 2095, 2163, 2175, 2177, 2176, 2178, 2179,
+ /*   570 */  2167, 2062, 2065, 2184, 2157, 2186, 2187, 2188, 2180, 2189,
+ /*   580 */  2190, 2193, 2191, 2206, 2196, 2197, 2198, 2199, 2202, 2203,
+ /*   590 */  2204, 2091, 2086, 2088, 2090, 2208, 2212, 2216, 2235, 2237,
 };
 #define YY_REDUCE_COUNT (423)
-#define YY_REDUCE_MIN   (-303)
-#define YY_REDUCE_MAX   (1825)
+#define YY_REDUCE_MIN   (-304)
+#define YY_REDUCE_MAX   (1839)
 static const short yy_reduce_ofst[] = {
- /*     0 */   -67,  345,  -64, -178, -181,  143,  435,  -78, -183,  163,
- /*    10 */  -185,  284,  384, -174,  189,  352,  440,  444,  493,  -23,
- /*    20 */   227, -277,   -1,  305,  561,  755,  759,  764, -189,  839,
- /*    30 */   857,  354,  484,  859,  631,   67,  734,  780, -187,  616,
- /*    40 */   581,  730,  891,  449,  588,  795,  836, -238,  287, -238,
- /*    50 */   287, -256, -256, -256, -256, -256, -256, -256, -256, -256,
- /*    60 */  -256, -256, -256, -256, -256, -256, -256, -256, -256, -256,
- /*    70 */  -256, -256, -256, -256, -256, -256, -256, -256, -256, -256,
- /*    80 */  -256, -256, -256, -256, -256, -256, -256, -256, -256, -256,
- /*    90 */  -256,  205,  582,  715,  958,  985, 1003, 1005, 1010, 1012,
- /*   100 */  1059, 1066, 1092, 1094, 1097, 1122, 1137, 1141, 1143, 1147,
- /*   110 */  1151, 1172, 1249, 1251, 1269, 1271, 1276, 1290, 1316, 1318,
- /*   120 */  1337, 1371, 1373, 1375, 1400, 1413, 1418, 1420, 1422, 1425,
- /*   130 */  1427, 1433, 1438, 1447, 1454, 1459, 1463, 1467, 1480, 1484,
- /*   140 */  1518, 1523, 1525, 1527, 1529, 1531, -256, -256, -256, -256,
- /*   150 */  -256, -256, -256, -256, -256, -256, -256,  155,  210, -220,
- /*   160 */    86, -130,  943,  996,  402, -256, -113,  981, 1095, 1135,
- /*   170 */   395, -256, -256, -256, -256,  568,  568,  568,   -4, -153,
- /*   180 */  -133,  259,  306, -166,  523, -303, -126,  503,  503,  -37,
- /*   190 */  -149,  164,  690,  292,  412,  492,  651,  784,  332,  786,
- /*   200 */   841, 1149,  833, 1236,  792,  162,  796, 1253,  777,  288,
- /*   210 */   381,  380,  709,  487, 1027,  972, 1030, 1084,  991, 1120,
- /*   220 */  -152, 1062,  692, 1240, 1247, 1250, 1239, 1306, -207, -194,
- /*   230 */    57,  180,   74,  315,  355,  376,  452,  488,  630,  693,
- /*   240 */   965, 1004, 1025, 1099, 1154, 1289, 1305, 1310, 1469, 1489,
- /*   250 */   984, 1494, 1502, 1516, 1544, 1556, 1557, 1562, 1576, 1578,
- /*   260 */  1579, 1583, 1584, 1585, 1586, 1217, 1440, 1554, 1589, 1593,
- /*   270 */  1594, 1530, 1597, 1599, 1600, 1539, 1472, 1601, 1560, 1604,
- /*   280 */   355, 1605, 1609, 1610, 1612, 1613, 1614, 1503, 1512, 1520,
- /*   290 */  1567, 1548, 1558, 1559, 1561, 1530, 1567, 1567, 1569, 1596,
- /*   300 */  1622, 1519, 1521, 1547, 1565, 1581, 1568, 1534, 1582, 1563,
- /*   310 */  1566, 1591, 1570, 1606, 1536, 1619, 1615, 1616, 1624, 1626,
- /*   320 */  1633, 1590, 1595, 1603, 1617, 1618, 1621, 1572, 1623, 1628,
- /*   330 */  1663, 1644, 1577, 1647, 1648, 1673, 1675, 1588, 1627, 1678,
- /*   340 */  1630, 1629, 1634, 1651, 1650, 1652, 1653, 1654, 1688, 1701,
- /*   350 */  1655, 1635, 1636, 1658, 1639, 1672, 1661, 1677, 1666, 1715,
- /*   360 */  1717, 1632, 1642, 1724, 1726, 1712, 1728, 1736, 1737, 1739,
- /*   370 */  1718, 1722, 1723, 1725, 1719, 1720, 1721, 1727, 1731, 1734,
- /*   380 */  1735, 1738, 1740, 1742, 1643, 1656, 1669, 1674, 1753, 1759,
- /*   390 */  1645, 1646, 1711, 1713, 1748, 1744, 1709, 1789, 1716, 1749,
- /*   400 */  1752, 1755, 1758, 1807, 1816, 1818, 1823, 1824, 1825, 1745,
- /*   410 */  1754, 1714, 1811, 1806, 1808, 1809, 1810, 1813, 1802, 1803,
- /*   420 */  1812, 1815, 1817, 1820,
+ /*     0 */   -68,  344,  -65, -179, -182,  143,  434,  -79, -184,  162,
+ /*    10 */  -186,  328,  333, -175,  247,  284,  440,  443,  492,  -24,
+ /*    20 */   221, -278,   -2,  560,  707,  715,  759,  838, -190,  855,
+ /*    30 */   857,  483,  776,  859,  924,  610,  959,  963, -188,  209,
+ /*    40 */   585,  735,  166,  496,  587,  792,  853, -239,  787, -239,
+ /*    50 */   787, -257, -257, -257, -257, -257, -257, -257, -257, -257,
+ /*    60 */  -257, -257, -257, -257, -257, -257, -257, -257, -257, -257,
+ /*    70 */  -257, -257, -257, -257, -257, -257, -257, -257, -257, -257,
+ /*    80 */  -257, -257, -257, -257, -257, -257, -257, -257, -257, -257,
+ /*    90 */  -257, 1007, 1011, 1016, 1092, 1094, 1119, 1135, 1137, 1139,
+ /*   100 */  1141, 1144, 1147, 1150, 1248, 1250, 1269, 1289, 1291, 1295,
+ /*   110 */  1336, 1338, 1340, 1370, 1373, 1395, 1398, 1417, 1420, 1423,
+ /*   120 */  1425, 1427, 1435, 1445, 1456, 1460, 1462, 1470, 1476, 1481,
+ /*   130 */  1521, 1523, 1526, 1528, 1530, 1537, 1541, 1543, 1558, 1579,
+ /*   140 */  1584, 1586, 1597, 1599, 1617, 1624, -257, -257, -257, -257,
+ /*   150 */  -257, -257, -257, -257, -257, -257, -257,  436,  243, -221,
+ /*   160 */   196, -131,  398,  523,  642, -257, -114,  323,  826, 1001,
+ /*   170 */   830, -257, -257, -257, -257,  184,  184,  184,  362, -154,
+ /*   180 */  -134,  376,  387, -167,  662, -304, -127,  600,  600,  -38,
+ /*   190 */  -150,  283,  485,   90,  289,  713,  847,  589,  835,  737,
+ /*   200 */   860,  894, 1008,  896, 1015,  498, 1002, 1010,  710,  181,
+ /*   210 */   625, 1079,  929,  944,  966,  829, 1077, 1083, 1197, 1199,
+ /*   220 */  -153, 1126,  535,  849, 1237, 1239, 1170, 1243, -208, -195,
+ /*   230 */    43,  110,  116,  241,  249,  400,  494,  591,  611,  757,
+ /*   240 */   793,  850,  898,  980, 1086, 1093, 1138, 1169, 1249, 1255,
+ /*   250 */   267, 1303, 1323, 1365, 1434, 1442, 1461, 1472, 1487, 1488,
+ /*   260 */  1501, 1502, 1506, 1520, 1522,  155,  373,  695, 1531, 1538,
+ /*   270 */  1542, 1202, 1548, 1559, 1576, 1532, 1356, 1593, 1553, 1600,
+ /*   280 */   249, 1606, 1611, 1626, 1628, 1629, 1631, 1533, 1517, 1544,
+ /*   290 */  1578, 1562, 1569, 1570, 1571, 1202, 1578, 1578, 1588, 1615,
+ /*   300 */  1644, 1546, 1554, 1564, 1581, 1594, 1582, 1545, 1607, 1583,
+ /*   310 */  1589, 1608, 1591, 1612, 1563, 1640, 1635, 1637, 1646, 1648,
+ /*   320 */  1652, 1616, 1618, 1619, 1620, 1623, 1632, 1596, 1630, 1639,
+ /*   330 */  1687, 1667, 1592, 1669, 1670, 1691, 1692, 1601, 1602, 1694,
+ /*   340 */  1614, 1641, 1642, 1668, 1679, 1681, 1682, 1688, 1704, 1727,
+ /*   350 */  1683, 1659, 1661, 1690, 1666, 1705, 1695, 1709, 1698, 1738,
+ /*   360 */  1746, 1657, 1662, 1753, 1755, 1734, 1756, 1758, 1759, 1761,
+ /*   370 */  1737, 1743, 1744, 1745, 1739, 1749, 1750, 1747, 1757, 1760,
+ /*   380 */  1764, 1742, 1766, 1767, 1663, 1672, 1696, 1703, 1769, 1787,
+ /*   390 */  1673, 1675, 1728, 1730, 1765, 1768, 1722, 1801, 1723, 1770,
+ /*   400 */  1773, 1775, 1777, 1805, 1816, 1817, 1822, 1824, 1832, 1724,
+ /*   410 */  1729, 1725, 1827, 1818, 1823, 1829, 1830, 1833, 1813, 1815,
+ /*   420 */  1831, 1834, 1838, 1839,
 };
 static const YYACTIONTYPE yy_default[] = {
- /*     0 */  1691, 1691, 1691, 1516, 1279, 1392, 1279, 1279, 1279, 1279,
+ /*     0 */  1692, 1692, 1692, 1516, 1279, 1392, 1279, 1279, 1279, 1279,
  /*    10 */  1516, 1516, 1516, 1279, 1279, 1279, 1279, 1279, 1279, 1422,
  /*    20 */  1422, 1568, 1312, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*    30 */  1279, 1279, 1279, 1279, 1279, 1515, 1279, 1279, 1279, 1279,
- /*    40 */  1607, 1607, 1279, 1279, 1279, 1279, 1279, 1592, 1591, 1279,
+ /*    40 */  1608, 1608, 1279, 1279, 1279, 1279, 1279, 1592, 1591, 1279,
  /*    50 */  1279, 1279, 1431, 1279, 1279, 1279, 1438, 1279, 1279, 1279,
  /*    60 */  1279, 1279, 1517, 1518, 1279, 1279, 1279, 1279, 1567, 1569,
  /*    70 */  1533, 1445, 1444, 1443, 1442, 1551, 1410, 1436, 1429, 1433,
- /*    80 */  1512, 1513, 1511, 1670, 1518, 1517, 1279, 1432, 1480, 1496,
+ /*    80 */  1512, 1513, 1511, 1671, 1518, 1517, 1279, 1432, 1480, 1496,
  /*    90 */  1479, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   100 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   110 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
@@ -186304,33 +188001,33 @@ static const YYACTIONTYPE yy_default[] = {
  /*   140 */  1279, 1279, 1279, 1279, 1279, 1279, 1488, 1495, 1494, 1493,
  /*   150 */  1502, 1492, 1489, 1482, 1481, 1483, 1484, 1303, 1300, 1354,
  /*   160 */  1279, 1279, 1279, 1279, 1279, 1485, 1312, 1473, 1472, 1471,
- /*   170 */  1279, 1499, 1486, 1498, 1497, 1575, 1644, 1643, 1534, 1279,
- /*   180 */  1279, 1279, 1279, 1279, 1279, 1607, 1279, 1279, 1279, 1279,
+ /*   170 */  1279, 1499, 1486, 1498, 1497, 1575, 1645, 1644, 1534, 1279,
+ /*   180 */  1279, 1279, 1279, 1279, 1279, 1608, 1279, 1279, 1279, 1279,
  /*   190 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
- /*   200 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1412, 1607,
- /*   210 */  1607, 1279, 1312, 1607, 1607, 1308, 1413, 1413, 1308, 1308,
+ /*   200 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1412, 1608,
+ /*   210 */  1608, 1279, 1312, 1608, 1608, 1308, 1413, 1413, 1308, 1308,
  /*   220 */  1416, 1587, 1383, 1383, 1383, 1383, 1392, 1383, 1279, 1279,
  /*   230 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   240 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1572, 1570, 1279,
  /*   250 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   260 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   270 */  1279, 1279, 1279, 1279, 1279, 1388, 1279, 1279, 1279, 1279,
- /*   280 */  1279, 1279, 1279, 1279, 1279, 1279, 1637, 1683, 1279, 1546,
+ /*   280 */  1279, 1279, 1279, 1279, 1279, 1279, 1638, 1684, 1279, 1546,
  /*   290 */  1368, 1388, 1388, 1388, 1388, 1390, 1369, 1367, 1382, 1313,
- /*   300 */  1286, 1683, 1683, 1448, 1437, 1389, 1437, 1680, 1435, 1448,
- /*   310 */  1448, 1435, 1448, 1389, 1680, 1329, 1659, 1324, 1422, 1422,
+ /*   300 */  1286, 1684, 1684, 1448, 1437, 1389, 1437, 1681, 1435, 1448,
+ /*   310 */  1448, 1435, 1448, 1389, 1681, 1329, 1660, 1324, 1422, 1422,
  /*   320 */  1422, 1412, 1412, 1412, 1412, 1416, 1416, 1514, 1389, 1382,
- /*   330 */  1279, 1355, 1683, 1355, 1355, 1398, 1398, 1682, 1682, 1398,
- /*   340 */  1534, 1667, 1457, 1357, 1363, 1363, 1363, 1363, 1398, 1297,
- /*   350 */  1435, 1667, 1667, 1435, 1457, 1357, 1435, 1357, 1435, 1398,
- /*   360 */  1297, 1550, 1678, 1398, 1297, 1524, 1398, 1297, 1398, 1297,
+ /*   330 */  1279, 1355, 1684, 1355, 1355, 1398, 1398, 1683, 1683, 1398,
+ /*   340 */  1534, 1668, 1457, 1357, 1363, 1363, 1363, 1363, 1398, 1297,
+ /*   350 */  1435, 1668, 1668, 1435, 1457, 1357, 1435, 1357, 1435, 1398,
+ /*   360 */  1297, 1550, 1679, 1398, 1297, 1524, 1398, 1297, 1398, 1297,
  /*   370 */  1524, 1355, 1355, 1355, 1344, 1279, 1279, 1524, 1355, 1329,
- /*   380 */  1355, 1344, 1355, 1355, 1625, 1279, 1528, 1528, 1524, 1398,
- /*   390 */  1617, 1617, 1425, 1425, 1430, 1416, 1519, 1398, 1279, 1430,
- /*   400 */  1428, 1426, 1435, 1347, 1640, 1640, 1636, 1636, 1636, 1688,
- /*   410 */  1688, 1587, 1652, 1312, 1312, 1312, 1312, 1652, 1331, 1331,
- /*   420 */  1313, 1313, 1312, 1652, 1279, 1279, 1279, 1279, 1279, 1279,
- /*   430 */  1279, 1647, 1279, 1279, 1535, 1279, 1279, 1279, 1279, 1279,
+ /*   380 */  1355, 1344, 1355, 1355, 1626, 1279, 1528, 1528, 1524, 1398,
+ /*   390 */  1618, 1618, 1425, 1425, 1430, 1416, 1519, 1398, 1279, 1430,
+ /*   400 */  1428, 1426, 1435, 1347, 1641, 1641, 1637, 1637, 1637, 1689,
+ /*   410 */  1689, 1587, 1653, 1312, 1312, 1312, 1312, 1653, 1331, 1331,
+ /*   420 */  1313, 1313, 1312, 1653, 1279, 1279, 1279, 1279, 1279, 1279,
+ /*   430 */  1279, 1648, 1279, 1279, 1535, 1279, 1279, 1279, 1279, 1279,
  /*   440 */  1279, 1279, 1402, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   450 */  1279, 1279, 1593, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   460 */  1279, 1279, 1279, 1279, 1462, 1279, 1282, 1584, 1279, 1279,
@@ -186343,10 +188040,10 @@ static const YYACTIONTYPE yy_default[] = {
  /*   530 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   540 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
  /*   550 */  1279, 1279, 1279, 1427, 1279, 1279, 1279, 1279, 1279, 1279,
- /*   560 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1622, 1417,
- /*   570 */  1279, 1279, 1279, 1279, 1671, 1279, 1279, 1279, 1279, 1377,
+ /*   560 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1623, 1417,
+ /*   570 */  1279, 1279, 1279, 1279, 1672, 1279, 1279, 1279, 1279, 1377,
  /*   580 */  1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279, 1279,
- /*   590 */  1663, 1371, 1463, 1279, 1466, 1301, 1279, 1291, 1279, 1279,
+ /*   590 */  1664, 1371, 1463, 1279, 1466, 1301, 1279, 1291, 1279, 1279,
 };
 /********** End of lemon-generated parsing tables *****************************/
 
@@ -186549,6 +188246,7 @@ static const YYCODETYPE yyFallback[] = {
     0,  /*   ASTERISK => nothing */
     0,  /*       SPAN => nothing */
     0,  /*      ERROR => nothing */
+    0,  /*    SUBTYPE => nothing */
     0,  /*    QNUMBER => nothing */
     0,  /*      SPACE => nothing */
     0,  /*    COMMENT => nothing */
@@ -186819,145 +188517,146 @@ static const char *const yyTokenName[] = {
   /*  180 */ "ASTERISK",
   /*  181 */ "SPAN",
   /*  182 */ "ERROR",
-  /*  183 */ "QNUMBER",
-  /*  184 */ "SPACE",
-  /*  185 */ "COMMENT",
-  /*  186 */ "ILLEGAL",
-  /*  187 */ "input",
-  /*  188 */ "cmdlist",
-  /*  189 */ "ecmd",
-  /*  190 */ "cmdx",
-  /*  191 */ "explain",
-  /*  192 */ "cmd",
-  /*  193 */ "transtype",
-  /*  194 */ "trans_opt",
-  /*  195 */ "nm",
-  /*  196 */ "savepoint_opt",
-  /*  197 */ "create_table",
-  /*  198 */ "create_table_args",
-  /*  199 */ "createkw",
-  /*  200 */ "temp",
-  /*  201 */ "ifnotexists",
-  /*  202 */ "dbnm",
-  /*  203 */ "columnlist",
-  /*  204 */ "conslist_opt",
-  /*  205 */ "table_option_set",
-  /*  206 */ "select",
-  /*  207 */ "table_option",
-  /*  208 */ "columnname",
-  /*  209 */ "carglist",
-  /*  210 */ "typetoken",
-  /*  211 */ "typename",
-  /*  212 */ "signed",
-  /*  213 */ "plus_num",
-  /*  214 */ "minus_num",
-  /*  215 */ "scanpt",
-  /*  216 */ "scantok",
-  /*  217 */ "ccons",
-  /*  218 */ "term",
-  /*  219 */ "expr",
-  /*  220 */ "onconf",
-  /*  221 */ "sortorder",
-  /*  222 */ "autoinc",
-  /*  223 */ "eidlist_opt",
-  /*  224 */ "refargs",
-  /*  225 */ "defer_subclause",
-  /*  226 */ "generated",
-  /*  227 */ "refarg",
-  /*  228 */ "refact",
-  /*  229 */ "init_deferred_pred_opt",
-  /*  230 */ "conslist",
-  /*  231 */ "tconscomma",
-  /*  232 */ "tcons",
-  /*  233 */ "sortlist",
-  /*  234 */ "eidlist",
-  /*  235 */ "defer_subclause_opt",
-  /*  236 */ "orconf",
-  /*  237 */ "resolvetype",
-  /*  238 */ "raisetype",
-  /*  239 */ "ifexists",
-  /*  240 */ "fullname",
-  /*  241 */ "selectnowith",
-  /*  242 */ "oneselect",
-  /*  243 */ "wqlist",
-  /*  244 */ "multiselect_op",
-  /*  245 */ "distinct",
-  /*  246 */ "selcollist",
-  /*  247 */ "from",
-  /*  248 */ "where_opt",
-  /*  249 */ "groupby_opt",
-  /*  250 */ "having_opt",
-  /*  251 */ "orderby_opt",
-  /*  252 */ "limit_opt",
-  /*  253 */ "window_clause",
-  /*  254 */ "values",
-  /*  255 */ "nexprlist",
-  /*  256 */ "mvalues",
-  /*  257 */ "sclp",
-  /*  258 */ "as",
-  /*  259 */ "seltablist",
-  /*  260 */ "stl_prefix",
-  /*  261 */ "joinop",
-  /*  262 */ "on_using",
-  /*  263 */ "indexed_by",
-  /*  264 */ "exprlist",
-  /*  265 */ "xfullname",
-  /*  266 */ "idlist",
-  /*  267 */ "indexed_opt",
-  /*  268 */ "nulls",
-  /*  269 */ "with",
-  /*  270 */ "where_opt_ret",
-  /*  271 */ "setlist",
-  /*  272 */ "insert_cmd",
-  /*  273 */ "idlist_opt",
-  /*  274 */ "upsert",
-  /*  275 */ "returning",
-  /*  276 */ "filter_over",
-  /*  277 */ "likeop",
-  /*  278 */ "between_op",
-  /*  279 */ "in_op",
-  /*  280 */ "paren_exprlist",
-  /*  281 */ "case_operand",
-  /*  282 */ "case_exprlist",
-  /*  283 */ "case_else",
-  /*  284 */ "uniqueflag",
-  /*  285 */ "collate",
-  /*  286 */ "vinto",
-  /*  287 */ "nmnum",
-  /*  288 */ "trigger_decl",
-  /*  289 */ "trigger_cmd_list",
-  /*  290 */ "trigger_time",
-  /*  291 */ "trigger_event",
-  /*  292 */ "foreach_clause",
-  /*  293 */ "when_clause",
-  /*  294 */ "trigger_cmd",
-  /*  295 */ "tridxby",
-  /*  296 */ "database_kw_opt",
-  /*  297 */ "key_opt",
-  /*  298 */ "alter_add",
-  /*  299 */ "kwcolumn_opt",
-  /*  300 */ "create_vtab",
-  /*  301 */ "vtabarglist",
-  /*  302 */ "vtabarg",
-  /*  303 */ "vtabargtoken",
-  /*  304 */ "lp",
-  /*  305 */ "anylist",
-  /*  306 */ "wqitem",
-  /*  307 */ "wqas",
-  /*  308 */ "withnm",
-  /*  309 */ "windowdefn_list",
-  /*  310 */ "windowdefn",
-  /*  311 */ "window",
-  /*  312 */ "frame_opt",
-  /*  313 */ "part_opt",
-  /*  314 */ "filter_clause",
-  /*  315 */ "over_clause",
-  /*  316 */ "range_or_rows",
-  /*  317 */ "frame_bound",
-  /*  318 */ "frame_bound_s",
-  /*  319 */ "frame_bound_e",
-  /*  320 */ "frame_exclude_opt",
-  /*  321 */ "frame_exclude",
+  /*  183 */ "SUBTYPE",
+  /*  184 */ "QNUMBER",
+  /*  185 */ "SPACE",
+  /*  186 */ "COMMENT",
+  /*  187 */ "ILLEGAL",
+  /*  188 */ "input",
+  /*  189 */ "cmdlist",
+  /*  190 */ "ecmd",
+  /*  191 */ "cmdx",
+  /*  192 */ "explain",
+  /*  193 */ "cmd",
+  /*  194 */ "transtype",
+  /*  195 */ "trans_opt",
+  /*  196 */ "nm",
+  /*  197 */ "savepoint_opt",
+  /*  198 */ "create_table",
+  /*  199 */ "create_table_args",
+  /*  200 */ "createkw",
+  /*  201 */ "temp",
+  /*  202 */ "ifnotexists",
+  /*  203 */ "dbnm",
+  /*  204 */ "columnlist",
+  /*  205 */ "conslist_opt",
+  /*  206 */ "table_option_set",
+  /*  207 */ "select",
+  /*  208 */ "table_option",
+  /*  209 */ "columnname",
+  /*  210 */ "carglist",
+  /*  211 */ "typetoken",
+  /*  212 */ "typename",
+  /*  213 */ "signed",
+  /*  214 */ "plus_num",
+  /*  215 */ "minus_num",
+  /*  216 */ "scanpt",
+  /*  217 */ "scantok",
+  /*  218 */ "ccons",
+  /*  219 */ "term",
+  /*  220 */ "expr",
+  /*  221 */ "onconf",
+  /*  222 */ "sortorder",
+  /*  223 */ "autoinc",
+  /*  224 */ "eidlist_opt",
+  /*  225 */ "refargs",
+  /*  226 */ "defer_subclause",
+  /*  227 */ "generated",
+  /*  228 */ "refarg",
+  /*  229 */ "refact",
+  /*  230 */ "init_deferred_pred_opt",
+  /*  231 */ "conslist",
+  /*  232 */ "tconscomma",
+  /*  233 */ "tcons",
+  /*  234 */ "sortlist",
+  /*  235 */ "eidlist",
+  /*  236 */ "defer_subclause_opt",
+  /*  237 */ "orconf",
+  /*  238 */ "resolvetype",
+  /*  239 */ "raisetype",
+  /*  240 */ "ifexists",
+  /*  241 */ "fullname",
+  /*  242 */ "selectnowith",
+  /*  243 */ "oneselect",
+  /*  244 */ "wqlist",
+  /*  245 */ "multiselect_op",
+  /*  246 */ "distinct",
+  /*  247 */ "selcollist",
+  /*  248 */ "from",
+  /*  249 */ "where_opt",
+  /*  250 */ "groupby_opt",
+  /*  251 */ "having_opt",
+  /*  252 */ "orderby_opt",
+  /*  253 */ "limit_opt",
+  /*  254 */ "window_clause",
+  /*  255 */ "values",
+  /*  256 */ "nexprlist",
+  /*  257 */ "mvalues",
+  /*  258 */ "sclp",
+  /*  259 */ "as",
+  /*  260 */ "seltablist",
+  /*  261 */ "stl_prefix",
+  /*  262 */ "joinop",
+  /*  263 */ "on_using",
+  /*  264 */ "indexed_by",
+  /*  265 */ "exprlist",
+  /*  266 */ "xfullname",
+  /*  267 */ "idlist",
+  /*  268 */ "indexed_opt",
+  /*  269 */ "nulls",
+  /*  270 */ "with",
+  /*  271 */ "where_opt_ret",
+  /*  272 */ "setlist",
+  /*  273 */ "insert_cmd",
+  /*  274 */ "idlist_opt",
+  /*  275 */ "upsert",
+  /*  276 */ "returning",
+  /*  277 */ "filter_over",
+  /*  278 */ "likeop",
+  /*  279 */ "between_op",
+  /*  280 */ "in_op",
+  /*  281 */ "paren_exprlist",
+  /*  282 */ "case_operand",
+  /*  283 */ "case_exprlist",
+  /*  284 */ "case_else",
+  /*  285 */ "uniqueflag",
+  /*  286 */ "collate",
+  /*  287 */ "vinto",
+  /*  288 */ "nmnum",
+  /*  289 */ "trigger_decl",
+  /*  290 */ "trigger_cmd_list",
+  /*  291 */ "trigger_time",
+  /*  292 */ "trigger_event",
+  /*  293 */ "foreach_clause",
+  /*  294 */ "when_clause",
+  /*  295 */ "trigger_cmd",
+  /*  296 */ "tridxby",
+  /*  297 */ "database_kw_opt",
+  /*  298 */ "key_opt",
+  /*  299 */ "alter_add",
+  /*  300 */ "kwcolumn_opt",
+  /*  301 */ "create_vtab",
+  /*  302 */ "vtabarglist",
+  /*  303 */ "vtabarg",
+  /*  304 */ "vtabargtoken",
+  /*  305 */ "lp",
+  /*  306 */ "anylist",
+  /*  307 */ "wqitem",
+  /*  308 */ "wqas",
+  /*  309 */ "withnm",
+  /*  310 */ "windowdefn_list",
+  /*  311 */ "windowdefn",
+  /*  312 */ "window",
+  /*  313 */ "frame_opt",
+  /*  314 */ "part_opt",
+  /*  315 */ "filter_clause",
+  /*  316 */ "over_clause",
+  /*  317 */ "range_or_rows",
+  /*  318 */ "frame_bound",
+  /*  319 */ "frame_bound_s",
+  /*  320 */ "frame_bound_e",
+  /*  321 */ "frame_exclude_opt",
+  /*  322 */ "frame_exclude",
 };
 #endif /* defined(YYCOVERAGE) || !defined(NDEBUG) */
 
@@ -187283,99 +188982,99 @@ static const char *const yyRuleName[] = {
  /* 315 */ "withnm ::= nm",
  /* 316 */ "wqlist ::= wqitem",
  /* 317 */ "wqlist ::= wqlist COMMA wqitem",
- /* 318 */ "windowdefn_list ::= windowdefn_list COMMA windowdefn",
- /* 319 */ "windowdefn ::= nm AS LP window RP",
- /* 320 */ "window ::= PARTITION BY nexprlist orderby_opt frame_opt",
- /* 321 */ "window ::= nm PARTITION BY nexprlist orderby_opt frame_opt",
- /* 322 */ "window ::= ORDER BY sortlist frame_opt",
- /* 323 */ "window ::= nm ORDER BY sortlist frame_opt",
- /* 324 */ "window ::= nm frame_opt",
- /* 325 */ "frame_opt ::=",
- /* 326 */ "frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt",
- /* 327 */ "frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt",
- /* 328 */ "range_or_rows ::= RANGE|ROWS|GROUPS",
- /* 329 */ "frame_bound_s ::= frame_bound",
- /* 330 */ "frame_bound_s ::= UNBOUNDED PRECEDING",
- /* 331 */ "frame_bound_e ::= frame_bound",
- /* 332 */ "frame_bound_e ::= UNBOUNDED FOLLOWING",
- /* 333 */ "frame_bound ::= expr PRECEDING|FOLLOWING",
- /* 334 */ "frame_bound ::= CURRENT ROW",
- /* 335 */ "frame_exclude_opt ::=",
- /* 336 */ "frame_exclude_opt ::= EXCLUDE frame_exclude",
- /* 337 */ "frame_exclude ::= NO OTHERS",
- /* 338 */ "frame_exclude ::= CURRENT ROW",
- /* 339 */ "frame_exclude ::= GROUP|TIES",
- /* 340 */ "window_clause ::= WINDOW windowdefn_list",
- /* 341 */ "filter_over ::= filter_clause over_clause",
- /* 342 */ "filter_over ::= over_clause",
- /* 343 */ "filter_over ::= filter_clause",
- /* 344 */ "over_clause ::= OVER LP window RP",
- /* 345 */ "over_clause ::= OVER nm",
- /* 346 */ "filter_clause ::= FILTER LP WHERE expr RP",
- /* 347 */ "term ::= QNUMBER",
- /* 348 */ "input ::= cmdlist",
- /* 349 */ "cmdlist ::= cmdlist ecmd",
- /* 350 */ "cmdlist ::= ecmd",
- /* 351 */ "ecmd ::= SEMI",
- /* 352 */ "ecmd ::= cmdx SEMI",
- /* 353 */ "ecmd ::= explain cmdx SEMI",
- /* 354 */ "trans_opt ::=",
- /* 355 */ "trans_opt ::= TRANSACTION",
- /* 356 */ "trans_opt ::= TRANSACTION nm",
- /* 357 */ "savepoint_opt ::= SAVEPOINT",
- /* 358 */ "savepoint_opt ::=",
- /* 359 */ "cmd ::= create_table create_table_args",
- /* 360 */ "table_option_set ::= table_option",
- /* 361 */ "columnlist ::= columnlist COMMA columnname carglist",
- /* 362 */ "columnlist ::= columnname carglist",
- /* 363 */ "nm ::= ID|INDEXED|JOIN_KW",
- /* 364 */ "nm ::= STRING",
- /* 365 */ "typetoken ::= typename",
- /* 366 */ "typename ::= ID|STRING",
- /* 367 */ "signed ::= plus_num",
- /* 368 */ "signed ::= minus_num",
- /* 369 */ "carglist ::= carglist ccons",
- /* 370 */ "carglist ::=",
- /* 371 */ "ccons ::= NULL onconf",
- /* 372 */ "ccons ::= GENERATED ALWAYS AS generated",
- /* 373 */ "ccons ::= AS generated",
- /* 374 */ "conslist_opt ::= COMMA conslist",
- /* 375 */ "conslist ::= conslist tconscomma tcons",
- /* 376 */ "conslist ::= tcons",
- /* 377 */ "tconscomma ::=",
- /* 378 */ "defer_subclause_opt ::= defer_subclause",
- /* 379 */ "resolvetype ::= raisetype",
- /* 380 */ "selectnowith ::= oneselect",
- /* 381 */ "oneselect ::= values",
- /* 382 */ "sclp ::= selcollist COMMA",
- /* 383 */ "as ::= ID|STRING",
- /* 384 */ "indexed_opt ::= indexed_by",
- /* 385 */ "returning ::=",
- /* 386 */ "expr ::= term",
- /* 387 */ "likeop ::= LIKE_KW|MATCH",
- /* 388 */ "case_operand ::= expr",
- /* 389 */ "exprlist ::= nexprlist",
- /* 390 */ "nmnum ::= plus_num",
- /* 391 */ "nmnum ::= nm",
- /* 392 */ "nmnum ::= ON",
- /* 393 */ "nmnum ::= DELETE",
- /* 394 */ "nmnum ::= DEFAULT",
- /* 395 */ "plus_num ::= INTEGER|FLOAT",
- /* 396 */ "foreach_clause ::=",
- /* 397 */ "foreach_clause ::= FOR EACH ROW",
- /* 398 */ "tridxby ::=",
- /* 399 */ "database_kw_opt ::= DATABASE",
- /* 400 */ "database_kw_opt ::=",
- /* 401 */ "kwcolumn_opt ::=",
- /* 402 */ "kwcolumn_opt ::= COLUMNKW",
- /* 403 */ "vtabarglist ::= vtabarg",
- /* 404 */ "vtabarglist ::= vtabarglist COMMA vtabarg",
- /* 405 */ "vtabarg ::= vtabarg vtabargtoken",
- /* 406 */ "anylist ::=",
- /* 407 */ "anylist ::= anylist LP anylist RP",
- /* 408 */ "anylist ::= anylist ANY",
- /* 409 */ "with ::=",
- /* 410 */ "windowdefn_list ::= windowdefn",
+ /* 318 */ "windowdefn_list ::= windowdefn",
+ /* 319 */ "windowdefn_list ::= windowdefn_list COMMA windowdefn",
+ /* 320 */ "windowdefn ::= nm AS LP window RP",
+ /* 321 */ "window ::= PARTITION BY nexprlist orderby_opt frame_opt",
+ /* 322 */ "window ::= nm PARTITION BY nexprlist orderby_opt frame_opt",
+ /* 323 */ "window ::= ORDER BY sortlist frame_opt",
+ /* 324 */ "window ::= nm ORDER BY sortlist frame_opt",
+ /* 325 */ "window ::= nm frame_opt",
+ /* 326 */ "frame_opt ::=",
+ /* 327 */ "frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt",
+ /* 328 */ "frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt",
+ /* 329 */ "range_or_rows ::= RANGE|ROWS|GROUPS",
+ /* 330 */ "frame_bound_s ::= frame_bound",
+ /* 331 */ "frame_bound_s ::= UNBOUNDED PRECEDING",
+ /* 332 */ "frame_bound_e ::= frame_bound",
+ /* 333 */ "frame_bound_e ::= UNBOUNDED FOLLOWING",
+ /* 334 */ "frame_bound ::= expr PRECEDING|FOLLOWING",
+ /* 335 */ "frame_bound ::= CURRENT ROW",
+ /* 336 */ "frame_exclude_opt ::=",
+ /* 337 */ "frame_exclude_opt ::= EXCLUDE frame_exclude",
+ /* 338 */ "frame_exclude ::= NO OTHERS",
+ /* 339 */ "frame_exclude ::= CURRENT ROW",
+ /* 340 */ "frame_exclude ::= GROUP|TIES",
+ /* 341 */ "window_clause ::= WINDOW windowdefn_list",
+ /* 342 */ "filter_over ::= filter_clause over_clause",
+ /* 343 */ "filter_over ::= over_clause",
+ /* 344 */ "filter_over ::= filter_clause",
+ /* 345 */ "over_clause ::= OVER LP window RP",
+ /* 346 */ "over_clause ::= OVER nm",
+ /* 347 */ "filter_clause ::= FILTER LP WHERE expr RP",
+ /* 348 */ "term ::= QNUMBER",
+ /* 349 */ "input ::= cmdlist",
+ /* 350 */ "cmdlist ::= cmdlist ecmd",
+ /* 351 */ "cmdlist ::= ecmd",
+ /* 352 */ "ecmd ::= SEMI",
+ /* 353 */ "ecmd ::= cmdx SEMI",
+ /* 354 */ "ecmd ::= explain cmdx SEMI",
+ /* 355 */ "trans_opt ::=",
+ /* 356 */ "trans_opt ::= TRANSACTION",
+ /* 357 */ "trans_opt ::= TRANSACTION nm",
+ /* 358 */ "savepoint_opt ::= SAVEPOINT",
+ /* 359 */ "savepoint_opt ::=",
+ /* 360 */ "cmd ::= create_table create_table_args",
+ /* 361 */ "table_option_set ::= table_option",
+ /* 362 */ "columnlist ::= columnlist COMMA columnname carglist",
+ /* 363 */ "columnlist ::= columnname carglist",
+ /* 364 */ "nm ::= ID|INDEXED|JOIN_KW",
+ /* 365 */ "nm ::= STRING",
+ /* 366 */ "typetoken ::= typename",
+ /* 367 */ "typename ::= ID|STRING",
+ /* 368 */ "signed ::= plus_num",
+ /* 369 */ "signed ::= minus_num",
+ /* 370 */ "carglist ::= carglist ccons",
+ /* 371 */ "carglist ::=",
+ /* 372 */ "ccons ::= NULL onconf",
+ /* 373 */ "ccons ::= GENERATED ALWAYS AS generated",
+ /* 374 */ "ccons ::= AS generated",
+ /* 375 */ "conslist_opt ::= COMMA conslist",
+ /* 376 */ "conslist ::= conslist tconscomma tcons",
+ /* 377 */ "conslist ::= tcons",
+ /* 378 */ "tconscomma ::=",
+ /* 379 */ "defer_subclause_opt ::= defer_subclause",
+ /* 380 */ "resolvetype ::= raisetype",
+ /* 381 */ "selectnowith ::= oneselect",
+ /* 382 */ "oneselect ::= values",
+ /* 383 */ "sclp ::= selcollist COMMA",
+ /* 384 */ "as ::= ID|STRING",
+ /* 385 */ "indexed_opt ::= indexed_by",
+ /* 386 */ "returning ::=",
+ /* 387 */ "expr ::= term",
+ /* 388 */ "likeop ::= LIKE_KW|MATCH",
+ /* 389 */ "case_operand ::= expr",
+ /* 390 */ "exprlist ::= nexprlist",
+ /* 391 */ "nmnum ::= plus_num",
+ /* 392 */ "nmnum ::= nm",
+ /* 393 */ "nmnum ::= ON",
+ /* 394 */ "nmnum ::= DELETE",
+ /* 395 */ "nmnum ::= DEFAULT",
+ /* 396 */ "plus_num ::= INTEGER|FLOAT",
+ /* 397 */ "foreach_clause ::=",
+ /* 398 */ "foreach_clause ::= FOR EACH ROW",
+ /* 399 */ "tridxby ::=",
+ /* 400 */ "database_kw_opt ::= DATABASE",
+ /* 401 */ "database_kw_opt ::=",
+ /* 402 */ "kwcolumn_opt ::=",
+ /* 403 */ "kwcolumn_opt ::= COLUMNKW",
+ /* 404 */ "vtabarglist ::= vtabarg",
+ /* 405 */ "vtabarglist ::= vtabarglist COMMA vtabarg",
+ /* 406 */ "vtabarg ::= vtabarg vtabargtoken",
+ /* 407 */ "anylist ::=",
+ /* 408 */ "anylist ::= anylist LP anylist RP",
+ /* 409 */ "anylist ::= anylist ANY",
+ /* 410 */ "with ::=",
  /* 411 */ "window ::= frame_opt",
 };
 #endif /* NDEBUG */
@@ -187509,98 +189208,98 @@ static void yy_destructor(
     ** inside the C code.
     */
 /********* Begin destructor definitions ***************************************/
-    case 206: /* select */
-    case 241: /* selectnowith */
-    case 242: /* oneselect */
-    case 254: /* values */
-    case 256: /* mvalues */
+    case 207: /* select */
+    case 242: /* selectnowith */
+    case 243: /* oneselect */
+    case 255: /* values */
+    case 257: /* mvalues */
 {
-sqlite3SelectDelete(pParse->db, (yypminor->yy555));
+sqlite3SelectDelete(pParse->db, (yypminor->yy637));
 }
       break;
-    case 218: /* term */
-    case 219: /* expr */
-    case 248: /* where_opt */
-    case 250: /* having_opt */
-    case 270: /* where_opt_ret */
-    case 281: /* case_operand */
-    case 283: /* case_else */
-    case 286: /* vinto */
-    case 293: /* when_clause */
-    case 297: /* key_opt */
-    case 314: /* filter_clause */
+    case 219: /* term */
+    case 220: /* expr */
+    case 249: /* where_opt */
+    case 251: /* having_opt */
+    case 271: /* where_opt_ret */
+    case 282: /* case_operand */
+    case 284: /* case_else */
+    case 287: /* vinto */
+    case 294: /* when_clause */
+    case 298: /* key_opt */
+    case 315: /* filter_clause */
 {
-sqlite3ExprDelete(pParse->db, (yypminor->yy454));
+sqlite3ExprDelete(pParse->db, (yypminor->yy590));
 }
       break;
-    case 223: /* eidlist_opt */
-    case 233: /* sortlist */
-    case 234: /* eidlist */
-    case 246: /* selcollist */
-    case 249: /* groupby_opt */
-    case 251: /* orderby_opt */
-    case 255: /* nexprlist */
-    case 257: /* sclp */
-    case 264: /* exprlist */
-    case 271: /* setlist */
-    case 280: /* paren_exprlist */
-    case 282: /* case_exprlist */
-    case 313: /* part_opt */
+    case 224: /* eidlist_opt */
+    case 234: /* sortlist */
+    case 235: /* eidlist */
+    case 247: /* selcollist */
+    case 250: /* groupby_opt */
+    case 252: /* orderby_opt */
+    case 256: /* nexprlist */
+    case 258: /* sclp */
+    case 265: /* exprlist */
+    case 272: /* setlist */
+    case 281: /* paren_exprlist */
+    case 283: /* case_exprlist */
+    case 314: /* part_opt */
 {
-sqlite3ExprListDelete(pParse->db, (yypminor->yy14));
+sqlite3ExprListDelete(pParse->db, (yypminor->yy402));
 }
       break;
-    case 240: /* fullname */
-    case 247: /* from */
-    case 259: /* seltablist */
-    case 260: /* stl_prefix */
-    case 265: /* xfullname */
+    case 241: /* fullname */
+    case 248: /* from */
+    case 260: /* seltablist */
+    case 261: /* stl_prefix */
+    case 266: /* xfullname */
 {
-sqlite3SrcListDelete(pParse->db, (yypminor->yy203));
+sqlite3SrcListDelete(pParse->db, (yypminor->yy563));
 }
       break;
-    case 243: /* wqlist */
+    case 244: /* wqlist */
 {
-sqlite3WithDelete(pParse->db, (yypminor->yy59));
+sqlite3WithDelete(pParse->db, (yypminor->yy125));
 }
       break;
-    case 253: /* window_clause */
-    case 309: /* windowdefn_list */
+    case 254: /* window_clause */
+    case 310: /* windowdefn_list */
 {
-sqlite3WindowListDelete(pParse->db, (yypminor->yy211));
+sqlite3WindowListDelete(pParse->db, (yypminor->yy483));
 }
       break;
-    case 266: /* idlist */
-    case 273: /* idlist_opt */
+    case 267: /* idlist */
+    case 274: /* idlist_opt */
 {
-sqlite3IdListDelete(pParse->db, (yypminor->yy132));
+sqlite3IdListDelete(pParse->db, (yypminor->yy204));
 }
       break;
-    case 276: /* filter_over */
-    case 310: /* windowdefn */
-    case 311: /* window */
-    case 312: /* frame_opt */
-    case 315: /* over_clause */
+    case 277: /* filter_over */
+    case 311: /* windowdefn */
+    case 312: /* window */
+    case 313: /* frame_opt */
+    case 316: /* over_clause */
 {
-sqlite3WindowDelete(pParse->db, (yypminor->yy211));
+sqlite3WindowDelete(pParse->db, (yypminor->yy483));
 }
       break;
-    case 289: /* trigger_cmd_list */
-    case 294: /* trigger_cmd */
+    case 290: /* trigger_cmd_list */
+    case 295: /* trigger_cmd */
 {
-sqlite3DeleteTriggerStep(pParse->db, (yypminor->yy427));
+sqlite3DeleteTriggerStep(pParse->db, (yypminor->yy319));
 }
       break;
-    case 291: /* trigger_event */
+    case 292: /* trigger_event */
 {
-sqlite3IdListDelete(pParse->db, (yypminor->yy286).b);
+sqlite3IdListDelete(pParse->db, (yypminor->yy28).b);
 }
       break;
-    case 317: /* frame_bound */
-    case 318: /* frame_bound_s */
-    case 319: /* frame_bound_e */
+    case 318: /* frame_bound */
+    case 319: /* frame_bound_s */
+    case 320: /* frame_bound_e */
 {
-sqlite3ExprDelete(pParse->db, (yypminor->yy509).pExpr);
+sqlite3ExprDelete(pParse->db, (yypminor->yy205).pExpr);
 }
       break;
 /********* End destructor definitions *****************************************/
@@ -187904,418 +189603,418 @@ static void yy_shift(
 /* For rule J, yyRuleInfoLhs[J] contains the symbol on the left-hand side
 ** of that rule */
 static const YYCODETYPE yyRuleInfoLhs[] = {
-   191,  /* (0) explain ::= EXPLAIN */
-   191,  /* (1) explain ::= EXPLAIN QUERY PLAN */
-   190,  /* (2) cmdx ::= cmd */
-   192,  /* (3) cmd ::= BEGIN transtype trans_opt */
-   193,  /* (4) transtype ::= */
-   193,  /* (5) transtype ::= DEFERRED */
-   193,  /* (6) transtype ::= IMMEDIATE */
-   193,  /* (7) transtype ::= EXCLUSIVE */
-   192,  /* (8) cmd ::= COMMIT|END trans_opt */
-   192,  /* (9) cmd ::= ROLLBACK trans_opt */
-   192,  /* (10) cmd ::= SAVEPOINT nm */
-   192,  /* (11) cmd ::= RELEASE savepoint_opt nm */
-   192,  /* (12) cmd ::= ROLLBACK trans_opt TO savepoint_opt nm */
-   197,  /* (13) create_table ::= createkw temp TABLE ifnotexists nm dbnm */
-   199,  /* (14) createkw ::= CREATE */
-   201,  /* (15) ifnotexists ::= */
-   201,  /* (16) ifnotexists ::= IF NOT EXISTS */
-   200,  /* (17) temp ::= TEMP */
-   200,  /* (18) temp ::= */
-   198,  /* (19) create_table_args ::= LP columnlist conslist_opt RP table_option_set */
-   198,  /* (20) create_table_args ::= AS select */
-   205,  /* (21) table_option_set ::= */
-   205,  /* (22) table_option_set ::= table_option_set COMMA table_option */
-   207,  /* (23) table_option ::= WITHOUT nm */
-   207,  /* (24) table_option ::= nm */
-   208,  /* (25) columnname ::= nm typetoken */
-   210,  /* (26) typetoken ::= */
-   210,  /* (27) typetoken ::= typename LP signed RP */
-   210,  /* (28) typetoken ::= typename LP signed COMMA signed RP */
-   211,  /* (29) typename ::= typename ID|STRING */
-   215,  /* (30) scanpt ::= */
-   216,  /* (31) scantok ::= */
-   217,  /* (32) ccons ::= CONSTRAINT nm */
-   217,  /* (33) ccons ::= DEFAULT scantok term */
-   217,  /* (34) ccons ::= DEFAULT LP expr RP */
-   217,  /* (35) ccons ::= DEFAULT PLUS scantok term */
-   217,  /* (36) ccons ::= DEFAULT MINUS scantok term */
-   217,  /* (37) ccons ::= DEFAULT scantok ID|INDEXED */
-   217,  /* (38) ccons ::= NOT NULL onconf */
-   217,  /* (39) ccons ::= PRIMARY KEY sortorder onconf autoinc */
-   217,  /* (40) ccons ::= UNIQUE onconf */
-   217,  /* (41) ccons ::= CHECK LP expr RP */
-   217,  /* (42) ccons ::= REFERENCES nm eidlist_opt refargs */
-   217,  /* (43) ccons ::= defer_subclause */
-   217,  /* (44) ccons ::= COLLATE ID|STRING */
-   226,  /* (45) generated ::= LP expr RP */
-   226,  /* (46) generated ::= LP expr RP ID */
-   222,  /* (47) autoinc ::= */
-   222,  /* (48) autoinc ::= AUTOINCR */
-   224,  /* (49) refargs ::= */
-   224,  /* (50) refargs ::= refargs refarg */
-   227,  /* (51) refarg ::= MATCH nm */
-   227,  /* (52) refarg ::= ON INSERT refact */
-   227,  /* (53) refarg ::= ON DELETE refact */
-   227,  /* (54) refarg ::= ON UPDATE refact */
-   228,  /* (55) refact ::= SET NULL */
-   228,  /* (56) refact ::= SET DEFAULT */
-   228,  /* (57) refact ::= CASCADE */
-   228,  /* (58) refact ::= RESTRICT */
-   228,  /* (59) refact ::= NO ACTION */
-   225,  /* (60) defer_subclause ::= NOT DEFERRABLE init_deferred_pred_opt */
-   225,  /* (61) defer_subclause ::= DEFERRABLE init_deferred_pred_opt */
-   229,  /* (62) init_deferred_pred_opt ::= */
-   229,  /* (63) init_deferred_pred_opt ::= INITIALLY DEFERRED */
-   229,  /* (64) init_deferred_pred_opt ::= INITIALLY IMMEDIATE */
-   204,  /* (65) conslist_opt ::= */
-   231,  /* (66) tconscomma ::= COMMA */
-   232,  /* (67) tcons ::= CONSTRAINT nm */
-   232,  /* (68) tcons ::= PRIMARY KEY LP sortlist autoinc RP onconf */
-   232,  /* (69) tcons ::= UNIQUE LP sortlist RP onconf */
-   232,  /* (70) tcons ::= CHECK LP expr RP onconf */
-   232,  /* (71) tcons ::= FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt */
-   235,  /* (72) defer_subclause_opt ::= */
-   220,  /* (73) onconf ::= */
-   220,  /* (74) onconf ::= ON CONFLICT resolvetype */
-   236,  /* (75) orconf ::= */
-   236,  /* (76) orconf ::= OR resolvetype */
-   237,  /* (77) resolvetype ::= IGNORE */
-   237,  /* (78) resolvetype ::= REPLACE */
-   192,  /* (79) cmd ::= DROP TABLE ifexists fullname */
-   239,  /* (80) ifexists ::= IF EXISTS */
-   239,  /* (81) ifexists ::= */
-   192,  /* (82) cmd ::= createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select */
-   192,  /* (83) cmd ::= DROP VIEW ifexists fullname */
-   192,  /* (84) cmd ::= select */
-   206,  /* (85) select ::= WITH wqlist selectnowith */
-   206,  /* (86) select ::= WITH RECURSIVE wqlist selectnowith */
-   206,  /* (87) select ::= selectnowith */
-   241,  /* (88) selectnowith ::= selectnowith multiselect_op oneselect */
-   244,  /* (89) multiselect_op ::= UNION */
-   244,  /* (90) multiselect_op ::= UNION ALL */
-   244,  /* (91) multiselect_op ::= EXCEPT|INTERSECT */
-   242,  /* (92) oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt orderby_opt limit_opt */
-   242,  /* (93) oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt window_clause orderby_opt limit_opt */
-   254,  /* (94) values ::= VALUES LP nexprlist RP */
-   242,  /* (95) oneselect ::= mvalues */
-   256,  /* (96) mvalues ::= values COMMA LP nexprlist RP */
-   256,  /* (97) mvalues ::= mvalues COMMA LP nexprlist RP */
-   245,  /* (98) distinct ::= DISTINCT */
-   245,  /* (99) distinct ::= ALL */
-   245,  /* (100) distinct ::= */
-   257,  /* (101) sclp ::= */
-   246,  /* (102) selcollist ::= sclp scanpt expr scanpt as */
-   246,  /* (103) selcollist ::= sclp scanpt STAR */
-   246,  /* (104) selcollist ::= sclp scanpt nm DOT STAR */
-   258,  /* (105) as ::= AS nm */
-   258,  /* (106) as ::= */
-   247,  /* (107) from ::= */
-   247,  /* (108) from ::= FROM seltablist */
-   260,  /* (109) stl_prefix ::= seltablist joinop */
-   260,  /* (110) stl_prefix ::= */
-   259,  /* (111) seltablist ::= stl_prefix nm dbnm as on_using */
-   259,  /* (112) seltablist ::= stl_prefix nm dbnm as indexed_by on_using */
-   259,  /* (113) seltablist ::= stl_prefix nm dbnm LP exprlist RP as on_using */
-   259,  /* (114) seltablist ::= stl_prefix LP select RP as on_using */
-   259,  /* (115) seltablist ::= stl_prefix LP seltablist RP as on_using */
-   202,  /* (116) dbnm ::= */
-   202,  /* (117) dbnm ::= DOT nm */
-   240,  /* (118) fullname ::= nm */
-   240,  /* (119) fullname ::= nm DOT nm */
-   265,  /* (120) xfullname ::= nm */
-   265,  /* (121) xfullname ::= nm DOT nm */
-   265,  /* (122) xfullname ::= nm AS nm */
-   265,  /* (123) xfullname ::= nm DOT nm AS nm */
-   261,  /* (124) joinop ::= COMMA|JOIN */
-   261,  /* (125) joinop ::= JOIN_KW JOIN */
-   261,  /* (126) joinop ::= JOIN_KW nm JOIN */
-   261,  /* (127) joinop ::= JOIN_KW nm nm JOIN */
-   262,  /* (128) on_using ::= ON expr */
-   262,  /* (129) on_using ::= USING LP idlist RP */
-   262,  /* (130) on_using ::= */
-   267,  /* (131) indexed_opt ::= */
-   263,  /* (132) indexed_by ::= INDEXED BY nm */
-   263,  /* (133) indexed_by ::= NOT INDEXED */
-   251,  /* (134) orderby_opt ::= */
-   251,  /* (135) orderby_opt ::= ORDER BY sortlist */
-   233,  /* (136) sortlist ::= sortlist COMMA expr sortorder nulls */
-   233,  /* (137) sortlist ::= expr sortorder nulls */
-   221,  /* (138) sortorder ::= ASC */
-   221,  /* (139) sortorder ::= DESC */
-   221,  /* (140) sortorder ::= */
-   268,  /* (141) nulls ::= NULLS FIRST */
-   268,  /* (142) nulls ::= NULLS LAST */
-   268,  /* (143) nulls ::= */
-   249,  /* (144) groupby_opt ::= */
-   249,  /* (145) groupby_opt ::= GROUP BY nexprlist */
-   250,  /* (146) having_opt ::= */
-   250,  /* (147) having_opt ::= HAVING expr */
-   252,  /* (148) limit_opt ::= */
-   252,  /* (149) limit_opt ::= LIMIT expr */
-   252,  /* (150) limit_opt ::= LIMIT expr OFFSET expr */
-   252,  /* (151) limit_opt ::= LIMIT expr COMMA expr */
-   192,  /* (152) cmd ::= with DELETE FROM xfullname indexed_opt where_opt_ret */
-   248,  /* (153) where_opt ::= */
-   248,  /* (154) where_opt ::= WHERE expr */
-   270,  /* (155) where_opt_ret ::= */
-   270,  /* (156) where_opt_ret ::= WHERE expr */
-   270,  /* (157) where_opt_ret ::= RETURNING selcollist */
-   270,  /* (158) where_opt_ret ::= WHERE expr RETURNING selcollist */
-   192,  /* (159) cmd ::= with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret */
-   271,  /* (160) setlist ::= setlist COMMA nm EQ expr */
-   271,  /* (161) setlist ::= setlist COMMA LP idlist RP EQ expr */
-   271,  /* (162) setlist ::= nm EQ expr */
-   271,  /* (163) setlist ::= LP idlist RP EQ expr */
-   192,  /* (164) cmd ::= with insert_cmd INTO xfullname idlist_opt select upsert */
-   192,  /* (165) cmd ::= with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning */
-   274,  /* (166) upsert ::= */
-   274,  /* (167) upsert ::= RETURNING selcollist */
-   274,  /* (168) upsert ::= ON CONFLICT LP sortlist RP where_opt DO UPDATE SET setlist where_opt upsert */
-   274,  /* (169) upsert ::= ON CONFLICT LP sortlist RP where_opt DO NOTHING upsert */
-   274,  /* (170) upsert ::= ON CONFLICT DO NOTHING returning */
-   274,  /* (171) upsert ::= ON CONFLICT DO UPDATE SET setlist where_opt returning */
-   275,  /* (172) returning ::= RETURNING selcollist */
-   272,  /* (173) insert_cmd ::= INSERT orconf */
-   272,  /* (174) insert_cmd ::= REPLACE */
-   273,  /* (175) idlist_opt ::= */
-   273,  /* (176) idlist_opt ::= LP idlist RP */
-   266,  /* (177) idlist ::= idlist COMMA nm */
-   266,  /* (178) idlist ::= nm */
-   219,  /* (179) expr ::= LP expr RP */
-   219,  /* (180) expr ::= ID|INDEXED|JOIN_KW */
-   219,  /* (181) expr ::= nm DOT nm */
-   219,  /* (182) expr ::= nm DOT nm DOT nm */
-   218,  /* (183) term ::= NULL|FLOAT|BLOB */
-   218,  /* (184) term ::= STRING */
-   218,  /* (185) term ::= INTEGER */
-   219,  /* (186) expr ::= VARIABLE */
-   219,  /* (187) expr ::= expr COLLATE ID|STRING */
-   219,  /* (188) expr ::= CAST LP expr AS typetoken RP */
-   219,  /* (189) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP */
-   219,  /* (190) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP */
-   219,  /* (191) expr ::= ID|INDEXED|JOIN_KW LP STAR RP */
-   219,  /* (192) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP filter_over */
-   219,  /* (193) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP filter_over */
-   219,  /* (194) expr ::= ID|INDEXED|JOIN_KW LP STAR RP filter_over */
-   218,  /* (195) term ::= CTIME_KW */
-   219,  /* (196) expr ::= LP nexprlist COMMA expr RP */
-   219,  /* (197) expr ::= expr AND expr */
-   219,  /* (198) expr ::= expr OR expr */
-   219,  /* (199) expr ::= expr LT|GT|GE|LE expr */
-   219,  /* (200) expr ::= expr EQ|NE expr */
-   219,  /* (201) expr ::= expr BITAND|BITOR|LSHIFT|RSHIFT expr */
-   219,  /* (202) expr ::= expr PLUS|MINUS expr */
-   219,  /* (203) expr ::= expr STAR|SLASH|REM expr */
-   219,  /* (204) expr ::= expr CONCAT expr */
-   277,  /* (205) likeop ::= NOT LIKE_KW|MATCH */
-   219,  /* (206) expr ::= expr likeop expr */
-   219,  /* (207) expr ::= expr likeop expr ESCAPE expr */
-   219,  /* (208) expr ::= expr ISNULL|NOTNULL */
-   219,  /* (209) expr ::= expr NOT NULL */
-   219,  /* (210) expr ::= expr IS expr */
-   219,  /* (211) expr ::= expr IS NOT expr */
-   219,  /* (212) expr ::= expr IS NOT DISTINCT FROM expr */
-   219,  /* (213) expr ::= expr IS DISTINCT FROM expr */
-   219,  /* (214) expr ::= NOT expr */
-   219,  /* (215) expr ::= BITNOT expr */
-   219,  /* (216) expr ::= PLUS|MINUS expr */
-   219,  /* (217) expr ::= expr PTR expr */
-   278,  /* (218) between_op ::= BETWEEN */
-   278,  /* (219) between_op ::= NOT BETWEEN */
-   219,  /* (220) expr ::= expr between_op expr AND expr */
-   279,  /* (221) in_op ::= IN */
-   279,  /* (222) in_op ::= NOT IN */
-   219,  /* (223) expr ::= expr in_op LP exprlist RP */
-   219,  /* (224) expr ::= LP select RP */
-   219,  /* (225) expr ::= expr in_op LP select RP */
-   219,  /* (226) expr ::= expr in_op nm dbnm paren_exprlist */
-   219,  /* (227) expr ::= EXISTS LP select RP */
-   219,  /* (228) expr ::= CASE case_operand case_exprlist case_else END */
-   282,  /* (229) case_exprlist ::= case_exprlist WHEN expr THEN expr */
-   282,  /* (230) case_exprlist ::= WHEN expr THEN expr */
-   283,  /* (231) case_else ::= ELSE expr */
-   283,  /* (232) case_else ::= */
-   281,  /* (233) case_operand ::= */
-   264,  /* (234) exprlist ::= */
-   255,  /* (235) nexprlist ::= nexprlist COMMA expr */
-   255,  /* (236) nexprlist ::= expr */
-   280,  /* (237) paren_exprlist ::= */
-   280,  /* (238) paren_exprlist ::= LP exprlist RP */
-   192,  /* (239) cmd ::= createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt */
-   284,  /* (240) uniqueflag ::= UNIQUE */
-   284,  /* (241) uniqueflag ::= */
-   223,  /* (242) eidlist_opt ::= */
-   223,  /* (243) eidlist_opt ::= LP eidlist RP */
-   234,  /* (244) eidlist ::= eidlist COMMA nm collate sortorder */
-   234,  /* (245) eidlist ::= nm collate sortorder */
-   285,  /* (246) collate ::= */
-   285,  /* (247) collate ::= COLLATE ID|STRING */
-   192,  /* (248) cmd ::= DROP INDEX ifexists fullname */
-   192,  /* (249) cmd ::= VACUUM vinto */
-   192,  /* (250) cmd ::= VACUUM nm vinto */
-   286,  /* (251) vinto ::= INTO expr */
-   286,  /* (252) vinto ::= */
-   192,  /* (253) cmd ::= PRAGMA nm dbnm */
-   192,  /* (254) cmd ::= PRAGMA nm dbnm EQ nmnum */
-   192,  /* (255) cmd ::= PRAGMA nm dbnm LP nmnum RP */
-   192,  /* (256) cmd ::= PRAGMA nm dbnm EQ minus_num */
-   192,  /* (257) cmd ::= PRAGMA nm dbnm LP minus_num RP */
-   213,  /* (258) plus_num ::= PLUS INTEGER|FLOAT */
-   214,  /* (259) minus_num ::= MINUS INTEGER|FLOAT */
-   192,  /* (260) cmd ::= createkw trigger_decl BEGIN trigger_cmd_list END */
-   288,  /* (261) trigger_decl ::= temp TRIGGER ifnotexists nm dbnm trigger_time trigger_event ON fullname foreach_clause when_clause */
-   290,  /* (262) trigger_time ::= BEFORE|AFTER */
-   290,  /* (263) trigger_time ::= INSTEAD OF */
-   290,  /* (264) trigger_time ::= */
-   291,  /* (265) trigger_event ::= DELETE|INSERT */
-   291,  /* (266) trigger_event ::= UPDATE */
-   291,  /* (267) trigger_event ::= UPDATE OF idlist */
-   293,  /* (268) when_clause ::= */
-   293,  /* (269) when_clause ::= WHEN expr */
-   289,  /* (270) trigger_cmd_list ::= trigger_cmd_list trigger_cmd SEMI */
-   289,  /* (271) trigger_cmd_list ::= trigger_cmd SEMI */
-   295,  /* (272) tridxby ::= INDEXED BY nm */
-   295,  /* (273) tridxby ::= NOT INDEXED */
-   294,  /* (274) trigger_cmd ::= UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt */
-   294,  /* (275) trigger_cmd ::= scanpt insert_cmd INTO xfullname idlist_opt select upsert scanpt */
-   294,  /* (276) trigger_cmd ::= DELETE FROM xfullname tridxby where_opt scanpt */
-   294,  /* (277) trigger_cmd ::= scanpt select scanpt */
-   219,  /* (278) expr ::= RAISE LP IGNORE RP */
-   219,  /* (279) expr ::= RAISE LP raisetype COMMA expr RP */
-   238,  /* (280) raisetype ::= ROLLBACK */
-   238,  /* (281) raisetype ::= ABORT */
-   238,  /* (282) raisetype ::= FAIL */
-   192,  /* (283) cmd ::= DROP TRIGGER ifexists fullname */
-   192,  /* (284) cmd ::= ATTACH database_kw_opt expr AS expr key_opt */
-   192,  /* (285) cmd ::= DETACH database_kw_opt expr */
-   297,  /* (286) key_opt ::= */
-   297,  /* (287) key_opt ::= KEY expr */
-   192,  /* (288) cmd ::= REINDEX */
-   192,  /* (289) cmd ::= REINDEX nm dbnm */
-   192,  /* (290) cmd ::= ANALYZE */
-   192,  /* (291) cmd ::= ANALYZE nm dbnm */
-   192,  /* (292) cmd ::= ALTER TABLE fullname RENAME TO nm */
-   192,  /* (293) cmd ::= alter_add carglist */
-   298,  /* (294) alter_add ::= ALTER TABLE fullname ADD kwcolumn_opt nm typetoken */
-   192,  /* (295) cmd ::= ALTER TABLE fullname DROP kwcolumn_opt nm */
-   192,  /* (296) cmd ::= ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm */
-   192,  /* (297) cmd ::= ALTER TABLE fullname DROP CONSTRAINT nm */
-   192,  /* (298) cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL */
-   192,  /* (299) cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf */
-   192,  /* (300) cmd ::= ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf */
-   192,  /* (301) cmd ::= ALTER TABLE fullname ADD CHECK LP expr RP onconf */
-   192,  /* (302) cmd ::= create_vtab */
-   192,  /* (303) cmd ::= create_vtab LP vtabarglist RP */
-   300,  /* (304) create_vtab ::= createkw VIRTUAL TABLE ifnotexists nm dbnm USING nm */
-   302,  /* (305) vtabarg ::= */
-   303,  /* (306) vtabargtoken ::= ANY */
-   303,  /* (307) vtabargtoken ::= lp anylist RP */
-   304,  /* (308) lp ::= LP */
-   269,  /* (309) with ::= WITH wqlist */
-   269,  /* (310) with ::= WITH RECURSIVE wqlist */
-   307,  /* (311) wqas ::= AS */
-   307,  /* (312) wqas ::= AS MATERIALIZED */
-   307,  /* (313) wqas ::= AS NOT MATERIALIZED */
-   306,  /* (314) wqitem ::= withnm eidlist_opt wqas LP select RP */
-   308,  /* (315) withnm ::= nm */
-   243,  /* (316) wqlist ::= wqitem */
-   243,  /* (317) wqlist ::= wqlist COMMA wqitem */
-   309,  /* (318) windowdefn_list ::= windowdefn_list COMMA windowdefn */
-   310,  /* (319) windowdefn ::= nm AS LP window RP */
-   311,  /* (320) window ::= PARTITION BY nexprlist orderby_opt frame_opt */
-   311,  /* (321) window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
-   311,  /* (322) window ::= ORDER BY sortlist frame_opt */
-   311,  /* (323) window ::= nm ORDER BY sortlist frame_opt */
-   311,  /* (324) window ::= nm frame_opt */
-   312,  /* (325) frame_opt ::= */
-   312,  /* (326) frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
-   312,  /* (327) frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
-   316,  /* (328) range_or_rows ::= RANGE|ROWS|GROUPS */
-   318,  /* (329) frame_bound_s ::= frame_bound */
-   318,  /* (330) frame_bound_s ::= UNBOUNDED PRECEDING */
-   319,  /* (331) frame_bound_e ::= frame_bound */
-   319,  /* (332) frame_bound_e ::= UNBOUNDED FOLLOWING */
-   317,  /* (333) frame_bound ::= expr PRECEDING|FOLLOWING */
-   317,  /* (334) frame_bound ::= CURRENT ROW */
-   320,  /* (335) frame_exclude_opt ::= */
-   320,  /* (336) frame_exclude_opt ::= EXCLUDE frame_exclude */
-   321,  /* (337) frame_exclude ::= NO OTHERS */
-   321,  /* (338) frame_exclude ::= CURRENT ROW */
-   321,  /* (339) frame_exclude ::= GROUP|TIES */
-   253,  /* (340) window_clause ::= WINDOW windowdefn_list */
-   276,  /* (341) filter_over ::= filter_clause over_clause */
-   276,  /* (342) filter_over ::= over_clause */
-   276,  /* (343) filter_over ::= filter_clause */
-   315,  /* (344) over_clause ::= OVER LP window RP */
-   315,  /* (345) over_clause ::= OVER nm */
-   314,  /* (346) filter_clause ::= FILTER LP WHERE expr RP */
-   218,  /* (347) term ::= QNUMBER */
-   187,  /* (348) input ::= cmdlist */
-   188,  /* (349) cmdlist ::= cmdlist ecmd */
-   188,  /* (350) cmdlist ::= ecmd */
-   189,  /* (351) ecmd ::= SEMI */
-   189,  /* (352) ecmd ::= cmdx SEMI */
-   189,  /* (353) ecmd ::= explain cmdx SEMI */
-   194,  /* (354) trans_opt ::= */
-   194,  /* (355) trans_opt ::= TRANSACTION */
-   194,  /* (356) trans_opt ::= TRANSACTION nm */
-   196,  /* (357) savepoint_opt ::= SAVEPOINT */
-   196,  /* (358) savepoint_opt ::= */
-   192,  /* (359) cmd ::= create_table create_table_args */
-   205,  /* (360) table_option_set ::= table_option */
-   203,  /* (361) columnlist ::= columnlist COMMA columnname carglist */
-   203,  /* (362) columnlist ::= columnname carglist */
-   195,  /* (363) nm ::= ID|INDEXED|JOIN_KW */
-   195,  /* (364) nm ::= STRING */
-   210,  /* (365) typetoken ::= typename */
-   211,  /* (366) typename ::= ID|STRING */
-   212,  /* (367) signed ::= plus_num */
-   212,  /* (368) signed ::= minus_num */
-   209,  /* (369) carglist ::= carglist ccons */
-   209,  /* (370) carglist ::= */
-   217,  /* (371) ccons ::= NULL onconf */
-   217,  /* (372) ccons ::= GENERATED ALWAYS AS generated */
-   217,  /* (373) ccons ::= AS generated */
-   204,  /* (374) conslist_opt ::= COMMA conslist */
-   230,  /* (375) conslist ::= conslist tconscomma tcons */
-   230,  /* (376) conslist ::= tcons */
-   231,  /* (377) tconscomma ::= */
-   235,  /* (378) defer_subclause_opt ::= defer_subclause */
-   237,  /* (379) resolvetype ::= raisetype */
-   241,  /* (380) selectnowith ::= oneselect */
-   242,  /* (381) oneselect ::= values */
-   257,  /* (382) sclp ::= selcollist COMMA */
-   258,  /* (383) as ::= ID|STRING */
-   267,  /* (384) indexed_opt ::= indexed_by */
-   275,  /* (385) returning ::= */
-   219,  /* (386) expr ::= term */
-   277,  /* (387) likeop ::= LIKE_KW|MATCH */
-   281,  /* (388) case_operand ::= expr */
-   264,  /* (389) exprlist ::= nexprlist */
-   287,  /* (390) nmnum ::= plus_num */
-   287,  /* (391) nmnum ::= nm */
-   287,  /* (392) nmnum ::= ON */
-   287,  /* (393) nmnum ::= DELETE */
-   287,  /* (394) nmnum ::= DEFAULT */
-   213,  /* (395) plus_num ::= INTEGER|FLOAT */
-   292,  /* (396) foreach_clause ::= */
-   292,  /* (397) foreach_clause ::= FOR EACH ROW */
-   295,  /* (398) tridxby ::= */
-   296,  /* (399) database_kw_opt ::= DATABASE */
-   296,  /* (400) database_kw_opt ::= */
-   299,  /* (401) kwcolumn_opt ::= */
-   299,  /* (402) kwcolumn_opt ::= COLUMNKW */
-   301,  /* (403) vtabarglist ::= vtabarg */
-   301,  /* (404) vtabarglist ::= vtabarglist COMMA vtabarg */
-   302,  /* (405) vtabarg ::= vtabarg vtabargtoken */
-   305,  /* (406) anylist ::= */
-   305,  /* (407) anylist ::= anylist LP anylist RP */
-   305,  /* (408) anylist ::= anylist ANY */
-   269,  /* (409) with ::= */
-   309,  /* (410) windowdefn_list ::= windowdefn */
-   311,  /* (411) window ::= frame_opt */
+   192,  /* (0) explain ::= EXPLAIN */
+   192,  /* (1) explain ::= EXPLAIN QUERY PLAN */
+   191,  /* (2) cmdx ::= cmd */
+   193,  /* (3) cmd ::= BEGIN transtype trans_opt */
+   194,  /* (4) transtype ::= */
+   194,  /* (5) transtype ::= DEFERRED */
+   194,  /* (6) transtype ::= IMMEDIATE */
+   194,  /* (7) transtype ::= EXCLUSIVE */
+   193,  /* (8) cmd ::= COMMIT|END trans_opt */
+   193,  /* (9) cmd ::= ROLLBACK trans_opt */
+   193,  /* (10) cmd ::= SAVEPOINT nm */
+   193,  /* (11) cmd ::= RELEASE savepoint_opt nm */
+   193,  /* (12) cmd ::= ROLLBACK trans_opt TO savepoint_opt nm */
+   198,  /* (13) create_table ::= createkw temp TABLE ifnotexists nm dbnm */
+   200,  /* (14) createkw ::= CREATE */
+   202,  /* (15) ifnotexists ::= */
+   202,  /* (16) ifnotexists ::= IF NOT EXISTS */
+   201,  /* (17) temp ::= TEMP */
+   201,  /* (18) temp ::= */
+   199,  /* (19) create_table_args ::= LP columnlist conslist_opt RP table_option_set */
+   199,  /* (20) create_table_args ::= AS select */
+   206,  /* (21) table_option_set ::= */
+   206,  /* (22) table_option_set ::= table_option_set COMMA table_option */
+   208,  /* (23) table_option ::= WITHOUT nm */
+   208,  /* (24) table_option ::= nm */
+   209,  /* (25) columnname ::= nm typetoken */
+   211,  /* (26) typetoken ::= */
+   211,  /* (27) typetoken ::= typename LP signed RP */
+   211,  /* (28) typetoken ::= typename LP signed COMMA signed RP */
+   212,  /* (29) typename ::= typename ID|STRING */
+   216,  /* (30) scanpt ::= */
+   217,  /* (31) scantok ::= */
+   218,  /* (32) ccons ::= CONSTRAINT nm */
+   218,  /* (33) ccons ::= DEFAULT scantok term */
+   218,  /* (34) ccons ::= DEFAULT LP expr RP */
+   218,  /* (35) ccons ::= DEFAULT PLUS scantok term */
+   218,  /* (36) ccons ::= DEFAULT MINUS scantok term */
+   218,  /* (37) ccons ::= DEFAULT scantok ID|INDEXED */
+   218,  /* (38) ccons ::= NOT NULL onconf */
+   218,  /* (39) ccons ::= PRIMARY KEY sortorder onconf autoinc */
+   218,  /* (40) ccons ::= UNIQUE onconf */
+   218,  /* (41) ccons ::= CHECK LP expr RP */
+   218,  /* (42) ccons ::= REFERENCES nm eidlist_opt refargs */
+   218,  /* (43) ccons ::= defer_subclause */
+   218,  /* (44) ccons ::= COLLATE ID|STRING */
+   227,  /* (45) generated ::= LP expr RP */
+   227,  /* (46) generated ::= LP expr RP ID */
+   223,  /* (47) autoinc ::= */
+   223,  /* (48) autoinc ::= AUTOINCR */
+   225,  /* (49) refargs ::= */
+   225,  /* (50) refargs ::= refargs refarg */
+   228,  /* (51) refarg ::= MATCH nm */
+   228,  /* (52) refarg ::= ON INSERT refact */
+   228,  /* (53) refarg ::= ON DELETE refact */
+   228,  /* (54) refarg ::= ON UPDATE refact */
+   229,  /* (55) refact ::= SET NULL */
+   229,  /* (56) refact ::= SET DEFAULT */
+   229,  /* (57) refact ::= CASCADE */
+   229,  /* (58) refact ::= RESTRICT */
+   229,  /* (59) refact ::= NO ACTION */
+   226,  /* (60) defer_subclause ::= NOT DEFERRABLE init_deferred_pred_opt */
+   226,  /* (61) defer_subclause ::= DEFERRABLE init_deferred_pred_opt */
+   230,  /* (62) init_deferred_pred_opt ::= */
+   230,  /* (63) init_deferred_pred_opt ::= INITIALLY DEFERRED */
+   230,  /* (64) init_deferred_pred_opt ::= INITIALLY IMMEDIATE */
+   205,  /* (65) conslist_opt ::= */
+   232,  /* (66) tconscomma ::= COMMA */
+   233,  /* (67) tcons ::= CONSTRAINT nm */
+   233,  /* (68) tcons ::= PRIMARY KEY LP sortlist autoinc RP onconf */
+   233,  /* (69) tcons ::= UNIQUE LP sortlist RP onconf */
+   233,  /* (70) tcons ::= CHECK LP expr RP onconf */
+   233,  /* (71) tcons ::= FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt */
+   236,  /* (72) defer_subclause_opt ::= */
+   221,  /* (73) onconf ::= */
+   221,  /* (74) onconf ::= ON CONFLICT resolvetype */
+   237,  /* (75) orconf ::= */
+   237,  /* (76) orconf ::= OR resolvetype */
+   238,  /* (77) resolvetype ::= IGNORE */
+   238,  /* (78) resolvetype ::= REPLACE */
+   193,  /* (79) cmd ::= DROP TABLE ifexists fullname */
+   240,  /* (80) ifexists ::= IF EXISTS */
+   240,  /* (81) ifexists ::= */
+   193,  /* (82) cmd ::= createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select */
+   193,  /* (83) cmd ::= DROP VIEW ifexists fullname */
+   193,  /* (84) cmd ::= select */
+   207,  /* (85) select ::= WITH wqlist selectnowith */
+   207,  /* (86) select ::= WITH RECURSIVE wqlist selectnowith */
+   207,  /* (87) select ::= selectnowith */
+   242,  /* (88) selectnowith ::= selectnowith multiselect_op oneselect */
+   245,  /* (89) multiselect_op ::= UNION */
+   245,  /* (90) multiselect_op ::= UNION ALL */
+   245,  /* (91) multiselect_op ::= EXCEPT|INTERSECT */
+   243,  /* (92) oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt orderby_opt limit_opt */
+   243,  /* (93) oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt window_clause orderby_opt limit_opt */
+   255,  /* (94) values ::= VALUES LP nexprlist RP */
+   243,  /* (95) oneselect ::= mvalues */
+   257,  /* (96) mvalues ::= values COMMA LP nexprlist RP */
+   257,  /* (97) mvalues ::= mvalues COMMA LP nexprlist RP */
+   246,  /* (98) distinct ::= DISTINCT */
+   246,  /* (99) distinct ::= ALL */
+   246,  /* (100) distinct ::= */
+   258,  /* (101) sclp ::= */
+   247,  /* (102) selcollist ::= sclp scanpt expr scanpt as */
+   247,  /* (103) selcollist ::= sclp scanpt STAR */
+   247,  /* (104) selcollist ::= sclp scanpt nm DOT STAR */
+   259,  /* (105) as ::= AS nm */
+   259,  /* (106) as ::= */
+   248,  /* (107) from ::= */
+   248,  /* (108) from ::= FROM seltablist */
+   261,  /* (109) stl_prefix ::= seltablist joinop */
+   261,  /* (110) stl_prefix ::= */
+   260,  /* (111) seltablist ::= stl_prefix nm dbnm as on_using */
+   260,  /* (112) seltablist ::= stl_prefix nm dbnm as indexed_by on_using */
+   260,  /* (113) seltablist ::= stl_prefix nm dbnm LP exprlist RP as on_using */
+   260,  /* (114) seltablist ::= stl_prefix LP select RP as on_using */
+   260,  /* (115) seltablist ::= stl_prefix LP seltablist RP as on_using */
+   203,  /* (116) dbnm ::= */
+   203,  /* (117) dbnm ::= DOT nm */
+   241,  /* (118) fullname ::= nm */
+   241,  /* (119) fullname ::= nm DOT nm */
+   266,  /* (120) xfullname ::= nm */
+   266,  /* (121) xfullname ::= nm DOT nm */
+   266,  /* (122) xfullname ::= nm AS nm */
+   266,  /* (123) xfullname ::= nm DOT nm AS nm */
+   262,  /* (124) joinop ::= COMMA|JOIN */
+   262,  /* (125) joinop ::= JOIN_KW JOIN */
+   262,  /* (126) joinop ::= JOIN_KW nm JOIN */
+   262,  /* (127) joinop ::= JOIN_KW nm nm JOIN */
+   263,  /* (128) on_using ::= ON expr */
+   263,  /* (129) on_using ::= USING LP idlist RP */
+   263,  /* (130) on_using ::= */
+   268,  /* (131) indexed_opt ::= */
+   264,  /* (132) indexed_by ::= INDEXED BY nm */
+   264,  /* (133) indexed_by ::= NOT INDEXED */
+   252,  /* (134) orderby_opt ::= */
+   252,  /* (135) orderby_opt ::= ORDER BY sortlist */
+   234,  /* (136) sortlist ::= sortlist COMMA expr sortorder nulls */
+   234,  /* (137) sortlist ::= expr sortorder nulls */
+   222,  /* (138) sortorder ::= ASC */
+   222,  /* (139) sortorder ::= DESC */
+   222,  /* (140) sortorder ::= */
+   269,  /* (141) nulls ::= NULLS FIRST */
+   269,  /* (142) nulls ::= NULLS LAST */
+   269,  /* (143) nulls ::= */
+   250,  /* (144) groupby_opt ::= */
+   250,  /* (145) groupby_opt ::= GROUP BY nexprlist */
+   251,  /* (146) having_opt ::= */
+   251,  /* (147) having_opt ::= HAVING expr */
+   253,  /* (148) limit_opt ::= */
+   253,  /* (149) limit_opt ::= LIMIT expr */
+   253,  /* (150) limit_opt ::= LIMIT expr OFFSET expr */
+   253,  /* (151) limit_opt ::= LIMIT expr COMMA expr */
+   193,  /* (152) cmd ::= with DELETE FROM xfullname indexed_opt where_opt_ret */
+   249,  /* (153) where_opt ::= */
+   249,  /* (154) where_opt ::= WHERE expr */
+   271,  /* (155) where_opt_ret ::= */
+   271,  /* (156) where_opt_ret ::= WHERE expr */
+   271,  /* (157) where_opt_ret ::= RETURNING selcollist */
+   271,  /* (158) where_opt_ret ::= WHERE expr RETURNING selcollist */
+   193,  /* (159) cmd ::= with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret */
+   272,  /* (160) setlist ::= setlist COMMA nm EQ expr */
+   272,  /* (161) setlist ::= setlist COMMA LP idlist RP EQ expr */
+   272,  /* (162) setlist ::= nm EQ expr */
+   272,  /* (163) setlist ::= LP idlist RP EQ expr */
+   193,  /* (164) cmd ::= with insert_cmd INTO xfullname idlist_opt select upsert */
+   193,  /* (165) cmd ::= with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning */
+   275,  /* (166) upsert ::= */
+   275,  /* (167) upsert ::= RETURNING selcollist */
+   275,  /* (168) upsert ::= ON CONFLICT LP sortlist RP where_opt DO UPDATE SET setlist where_opt upsert */
+   275,  /* (169) upsert ::= ON CONFLICT LP sortlist RP where_opt DO NOTHING upsert */
+   275,  /* (170) upsert ::= ON CONFLICT DO NOTHING returning */
+   275,  /* (171) upsert ::= ON CONFLICT DO UPDATE SET setlist where_opt returning */
+   276,  /* (172) returning ::= RETURNING selcollist */
+   273,  /* (173) insert_cmd ::= INSERT orconf */
+   273,  /* (174) insert_cmd ::= REPLACE */
+   274,  /* (175) idlist_opt ::= */
+   274,  /* (176) idlist_opt ::= LP idlist RP */
+   267,  /* (177) idlist ::= idlist COMMA nm */
+   267,  /* (178) idlist ::= nm */
+   220,  /* (179) expr ::= LP expr RP */
+   220,  /* (180) expr ::= ID|INDEXED|JOIN_KW */
+   220,  /* (181) expr ::= nm DOT nm */
+   220,  /* (182) expr ::= nm DOT nm DOT nm */
+   219,  /* (183) term ::= NULL|FLOAT|BLOB */
+   219,  /* (184) term ::= STRING */
+   219,  /* (185) term ::= INTEGER */
+   220,  /* (186) expr ::= VARIABLE */
+   220,  /* (187) expr ::= expr COLLATE ID|STRING */
+   220,  /* (188) expr ::= CAST LP expr AS typetoken RP */
+   220,  /* (189) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP */
+   220,  /* (190) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP */
+   220,  /* (191) expr ::= ID|INDEXED|JOIN_KW LP STAR RP */
+   220,  /* (192) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP filter_over */
+   220,  /* (193) expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP filter_over */
+   220,  /* (194) expr ::= ID|INDEXED|JOIN_KW LP STAR RP filter_over */
+   219,  /* (195) term ::= CTIME_KW */
+   220,  /* (196) expr ::= LP nexprlist COMMA expr RP */
+   220,  /* (197) expr ::= expr AND expr */
+   220,  /* (198) expr ::= expr OR expr */
+   220,  /* (199) expr ::= expr LT|GT|GE|LE expr */
+   220,  /* (200) expr ::= expr EQ|NE expr */
+   220,  /* (201) expr ::= expr BITAND|BITOR|LSHIFT|RSHIFT expr */
+   220,  /* (202) expr ::= expr PLUS|MINUS expr */
+   220,  /* (203) expr ::= expr STAR|SLASH|REM expr */
+   220,  /* (204) expr ::= expr CONCAT expr */
+   278,  /* (205) likeop ::= NOT LIKE_KW|MATCH */
+   220,  /* (206) expr ::= expr likeop expr */
+   220,  /* (207) expr ::= expr likeop expr ESCAPE expr */
+   220,  /* (208) expr ::= expr ISNULL|NOTNULL */
+   220,  /* (209) expr ::= expr NOT NULL */
+   220,  /* (210) expr ::= expr IS expr */
+   220,  /* (211) expr ::= expr IS NOT expr */
+   220,  /* (212) expr ::= expr IS NOT DISTINCT FROM expr */
+   220,  /* (213) expr ::= expr IS DISTINCT FROM expr */
+   220,  /* (214) expr ::= NOT expr */
+   220,  /* (215) expr ::= BITNOT expr */
+   220,  /* (216) expr ::= PLUS|MINUS expr */
+   220,  /* (217) expr ::= expr PTR expr */
+   279,  /* (218) between_op ::= BETWEEN */
+   279,  /* (219) between_op ::= NOT BETWEEN */
+   220,  /* (220) expr ::= expr between_op expr AND expr */
+   280,  /* (221) in_op ::= IN */
+   280,  /* (222) in_op ::= NOT IN */
+   220,  /* (223) expr ::= expr in_op LP exprlist RP */
+   220,  /* (224) expr ::= LP select RP */
+   220,  /* (225) expr ::= expr in_op LP select RP */
+   220,  /* (226) expr ::= expr in_op nm dbnm paren_exprlist */
+   220,  /* (227) expr ::= EXISTS LP select RP */
+   220,  /* (228) expr ::= CASE case_operand case_exprlist case_else END */
+   283,  /* (229) case_exprlist ::= case_exprlist WHEN expr THEN expr */
+   283,  /* (230) case_exprlist ::= WHEN expr THEN expr */
+   284,  /* (231) case_else ::= ELSE expr */
+   284,  /* (232) case_else ::= */
+   282,  /* (233) case_operand ::= */
+   265,  /* (234) exprlist ::= */
+   256,  /* (235) nexprlist ::= nexprlist COMMA expr */
+   256,  /* (236) nexprlist ::= expr */
+   281,  /* (237) paren_exprlist ::= */
+   281,  /* (238) paren_exprlist ::= LP exprlist RP */
+   193,  /* (239) cmd ::= createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt */
+   285,  /* (240) uniqueflag ::= UNIQUE */
+   285,  /* (241) uniqueflag ::= */
+   224,  /* (242) eidlist_opt ::= */
+   224,  /* (243) eidlist_opt ::= LP eidlist RP */
+   235,  /* (244) eidlist ::= eidlist COMMA nm collate sortorder */
+   235,  /* (245) eidlist ::= nm collate sortorder */
+   286,  /* (246) collate ::= */
+   286,  /* (247) collate ::= COLLATE ID|STRING */
+   193,  /* (248) cmd ::= DROP INDEX ifexists fullname */
+   193,  /* (249) cmd ::= VACUUM vinto */
+   193,  /* (250) cmd ::= VACUUM nm vinto */
+   287,  /* (251) vinto ::= INTO expr */
+   287,  /* (252) vinto ::= */
+   193,  /* (253) cmd ::= PRAGMA nm dbnm */
+   193,  /* (254) cmd ::= PRAGMA nm dbnm EQ nmnum */
+   193,  /* (255) cmd ::= PRAGMA nm dbnm LP nmnum RP */
+   193,  /* (256) cmd ::= PRAGMA nm dbnm EQ minus_num */
+   193,  /* (257) cmd ::= PRAGMA nm dbnm LP minus_num RP */
+   214,  /* (258) plus_num ::= PLUS INTEGER|FLOAT */
+   215,  /* (259) minus_num ::= MINUS INTEGER|FLOAT */
+   193,  /* (260) cmd ::= createkw trigger_decl BEGIN trigger_cmd_list END */
+   289,  /* (261) trigger_decl ::= temp TRIGGER ifnotexists nm dbnm trigger_time trigger_event ON fullname foreach_clause when_clause */
+   291,  /* (262) trigger_time ::= BEFORE|AFTER */
+   291,  /* (263) trigger_time ::= INSTEAD OF */
+   291,  /* (264) trigger_time ::= */
+   292,  /* (265) trigger_event ::= DELETE|INSERT */
+   292,  /* (266) trigger_event ::= UPDATE */
+   292,  /* (267) trigger_event ::= UPDATE OF idlist */
+   294,  /* (268) when_clause ::= */
+   294,  /* (269) when_clause ::= WHEN expr */
+   290,  /* (270) trigger_cmd_list ::= trigger_cmd_list trigger_cmd SEMI */
+   290,  /* (271) trigger_cmd_list ::= trigger_cmd SEMI */
+   296,  /* (272) tridxby ::= INDEXED BY nm */
+   296,  /* (273) tridxby ::= NOT INDEXED */
+   295,  /* (274) trigger_cmd ::= UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt */
+   295,  /* (275) trigger_cmd ::= scanpt insert_cmd INTO xfullname idlist_opt select upsert scanpt */
+   295,  /* (276) trigger_cmd ::= DELETE FROM xfullname tridxby where_opt scanpt */
+   295,  /* (277) trigger_cmd ::= scanpt select scanpt */
+   220,  /* (278) expr ::= RAISE LP IGNORE RP */
+   220,  /* (279) expr ::= RAISE LP raisetype COMMA expr RP */
+   239,  /* (280) raisetype ::= ROLLBACK */
+   239,  /* (281) raisetype ::= ABORT */
+   239,  /* (282) raisetype ::= FAIL */
+   193,  /* (283) cmd ::= DROP TRIGGER ifexists fullname */
+   193,  /* (284) cmd ::= ATTACH database_kw_opt expr AS expr key_opt */
+   193,  /* (285) cmd ::= DETACH database_kw_opt expr */
+   298,  /* (286) key_opt ::= */
+   298,  /* (287) key_opt ::= KEY expr */
+   193,  /* (288) cmd ::= REINDEX */
+   193,  /* (289) cmd ::= REINDEX nm dbnm */
+   193,  /* (290) cmd ::= ANALYZE */
+   193,  /* (291) cmd ::= ANALYZE nm dbnm */
+   193,  /* (292) cmd ::= ALTER TABLE fullname RENAME TO nm */
+   193,  /* (293) cmd ::= alter_add carglist */
+   299,  /* (294) alter_add ::= ALTER TABLE fullname ADD kwcolumn_opt nm typetoken */
+   193,  /* (295) cmd ::= ALTER TABLE fullname DROP kwcolumn_opt nm */
+   193,  /* (296) cmd ::= ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm */
+   193,  /* (297) cmd ::= ALTER TABLE fullname DROP CONSTRAINT nm */
+   193,  /* (298) cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL */
+   193,  /* (299) cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf */
+   193,  /* (300) cmd ::= ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf */
+   193,  /* (301) cmd ::= ALTER TABLE fullname ADD CHECK LP expr RP onconf */
+   193,  /* (302) cmd ::= create_vtab */
+   193,  /* (303) cmd ::= create_vtab LP vtabarglist RP */
+   301,  /* (304) create_vtab ::= createkw VIRTUAL TABLE ifnotexists nm dbnm USING nm */
+   303,  /* (305) vtabarg ::= */
+   304,  /* (306) vtabargtoken ::= ANY */
+   304,  /* (307) vtabargtoken ::= lp anylist RP */
+   305,  /* (308) lp ::= LP */
+   270,  /* (309) with ::= WITH wqlist */
+   270,  /* (310) with ::= WITH RECURSIVE wqlist */
+   308,  /* (311) wqas ::= AS */
+   308,  /* (312) wqas ::= AS MATERIALIZED */
+   308,  /* (313) wqas ::= AS NOT MATERIALIZED */
+   307,  /* (314) wqitem ::= withnm eidlist_opt wqas LP select RP */
+   309,  /* (315) withnm ::= nm */
+   244,  /* (316) wqlist ::= wqitem */
+   244,  /* (317) wqlist ::= wqlist COMMA wqitem */
+   310,  /* (318) windowdefn_list ::= windowdefn */
+   310,  /* (319) windowdefn_list ::= windowdefn_list COMMA windowdefn */
+   311,  /* (320) windowdefn ::= nm AS LP window RP */
+   312,  /* (321) window ::= PARTITION BY nexprlist orderby_opt frame_opt */
+   312,  /* (322) window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
+   312,  /* (323) window ::= ORDER BY sortlist frame_opt */
+   312,  /* (324) window ::= nm ORDER BY sortlist frame_opt */
+   312,  /* (325) window ::= nm frame_opt */
+   313,  /* (326) frame_opt ::= */
+   313,  /* (327) frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
+   313,  /* (328) frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
+   317,  /* (329) range_or_rows ::= RANGE|ROWS|GROUPS */
+   319,  /* (330) frame_bound_s ::= frame_bound */
+   319,  /* (331) frame_bound_s ::= UNBOUNDED PRECEDING */
+   320,  /* (332) frame_bound_e ::= frame_bound */
+   320,  /* (333) frame_bound_e ::= UNBOUNDED FOLLOWING */
+   318,  /* (334) frame_bound ::= expr PRECEDING|FOLLOWING */
+   318,  /* (335) frame_bound ::= CURRENT ROW */
+   321,  /* (336) frame_exclude_opt ::= */
+   321,  /* (337) frame_exclude_opt ::= EXCLUDE frame_exclude */
+   322,  /* (338) frame_exclude ::= NO OTHERS */
+   322,  /* (339) frame_exclude ::= CURRENT ROW */
+   322,  /* (340) frame_exclude ::= GROUP|TIES */
+   254,  /* (341) window_clause ::= WINDOW windowdefn_list */
+   277,  /* (342) filter_over ::= filter_clause over_clause */
+   277,  /* (343) filter_over ::= over_clause */
+   277,  /* (344) filter_over ::= filter_clause */
+   316,  /* (345) over_clause ::= OVER LP window RP */
+   316,  /* (346) over_clause ::= OVER nm */
+   315,  /* (347) filter_clause ::= FILTER LP WHERE expr RP */
+   219,  /* (348) term ::= QNUMBER */
+   188,  /* (349) input ::= cmdlist */
+   189,  /* (350) cmdlist ::= cmdlist ecmd */
+   189,  /* (351) cmdlist ::= ecmd */
+   190,  /* (352) ecmd ::= SEMI */
+   190,  /* (353) ecmd ::= cmdx SEMI */
+   190,  /* (354) ecmd ::= explain cmdx SEMI */
+   195,  /* (355) trans_opt ::= */
+   195,  /* (356) trans_opt ::= TRANSACTION */
+   195,  /* (357) trans_opt ::= TRANSACTION nm */
+   197,  /* (358) savepoint_opt ::= SAVEPOINT */
+   197,  /* (359) savepoint_opt ::= */
+   193,  /* (360) cmd ::= create_table create_table_args */
+   206,  /* (361) table_option_set ::= table_option */
+   204,  /* (362) columnlist ::= columnlist COMMA columnname carglist */
+   204,  /* (363) columnlist ::= columnname carglist */
+   196,  /* (364) nm ::= ID|INDEXED|JOIN_KW */
+   196,  /* (365) nm ::= STRING */
+   211,  /* (366) typetoken ::= typename */
+   212,  /* (367) typename ::= ID|STRING */
+   213,  /* (368) signed ::= plus_num */
+   213,  /* (369) signed ::= minus_num */
+   210,  /* (370) carglist ::= carglist ccons */
+   210,  /* (371) carglist ::= */
+   218,  /* (372) ccons ::= NULL onconf */
+   218,  /* (373) ccons ::= GENERATED ALWAYS AS generated */
+   218,  /* (374) ccons ::= AS generated */
+   205,  /* (375) conslist_opt ::= COMMA conslist */
+   231,  /* (376) conslist ::= conslist tconscomma tcons */
+   231,  /* (377) conslist ::= tcons */
+   232,  /* (378) tconscomma ::= */
+   236,  /* (379) defer_subclause_opt ::= defer_subclause */
+   238,  /* (380) resolvetype ::= raisetype */
+   242,  /* (381) selectnowith ::= oneselect */
+   243,  /* (382) oneselect ::= values */
+   258,  /* (383) sclp ::= selcollist COMMA */
+   259,  /* (384) as ::= ID|STRING */
+   268,  /* (385) indexed_opt ::= indexed_by */
+   276,  /* (386) returning ::= */
+   220,  /* (387) expr ::= term */
+   278,  /* (388) likeop ::= LIKE_KW|MATCH */
+   282,  /* (389) case_operand ::= expr */
+   265,  /* (390) exprlist ::= nexprlist */
+   288,  /* (391) nmnum ::= plus_num */
+   288,  /* (392) nmnum ::= nm */
+   288,  /* (393) nmnum ::= ON */
+   288,  /* (394) nmnum ::= DELETE */
+   288,  /* (395) nmnum ::= DEFAULT */
+   214,  /* (396) plus_num ::= INTEGER|FLOAT */
+   293,  /* (397) foreach_clause ::= */
+   293,  /* (398) foreach_clause ::= FOR EACH ROW */
+   296,  /* (399) tridxby ::= */
+   297,  /* (400) database_kw_opt ::= DATABASE */
+   297,  /* (401) database_kw_opt ::= */
+   300,  /* (402) kwcolumn_opt ::= */
+   300,  /* (403) kwcolumn_opt ::= COLUMNKW */
+   302,  /* (404) vtabarglist ::= vtabarg */
+   302,  /* (405) vtabarglist ::= vtabarglist COMMA vtabarg */
+   303,  /* (406) vtabarg ::= vtabarg vtabargtoken */
+   306,  /* (407) anylist ::= */
+   306,  /* (408) anylist ::= anylist LP anylist RP */
+   306,  /* (409) anylist ::= anylist ANY */
+   270,  /* (410) with ::= */
+   312,  /* (411) window ::= frame_opt */
 };
 
 /* For rule J, yyRuleInfoNRhs[J] contains the negative of the number
@@ -188639,99 +190338,99 @@ static const signed char yyRuleInfoNRhs[] = {
    -1,  /* (315) withnm ::= nm */
    -1,  /* (316) wqlist ::= wqitem */
    -3,  /* (317) wqlist ::= wqlist COMMA wqitem */
-   -3,  /* (318) windowdefn_list ::= windowdefn_list COMMA windowdefn */
-   -5,  /* (319) windowdefn ::= nm AS LP window RP */
-   -5,  /* (320) window ::= PARTITION BY nexprlist orderby_opt frame_opt */
-   -6,  /* (321) window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
-   -4,  /* (322) window ::= ORDER BY sortlist frame_opt */
-   -5,  /* (323) window ::= nm ORDER BY sortlist frame_opt */
-   -2,  /* (324) window ::= nm frame_opt */
-    0,  /* (325) frame_opt ::= */
-   -3,  /* (326) frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
-   -6,  /* (327) frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
-   -1,  /* (328) range_or_rows ::= RANGE|ROWS|GROUPS */
-   -1,  /* (329) frame_bound_s ::= frame_bound */
-   -2,  /* (330) frame_bound_s ::= UNBOUNDED PRECEDING */
-   -1,  /* (331) frame_bound_e ::= frame_bound */
-   -2,  /* (332) frame_bound_e ::= UNBOUNDED FOLLOWING */
-   -2,  /* (333) frame_bound ::= expr PRECEDING|FOLLOWING */
-   -2,  /* (334) frame_bound ::= CURRENT ROW */
-    0,  /* (335) frame_exclude_opt ::= */
-   -2,  /* (336) frame_exclude_opt ::= EXCLUDE frame_exclude */
-   -2,  /* (337) frame_exclude ::= NO OTHERS */
-   -2,  /* (338) frame_exclude ::= CURRENT ROW */
-   -1,  /* (339) frame_exclude ::= GROUP|TIES */
-   -2,  /* (340) window_clause ::= WINDOW windowdefn_list */
-   -2,  /* (341) filter_over ::= filter_clause over_clause */
-   -1,  /* (342) filter_over ::= over_clause */
-   -1,  /* (343) filter_over ::= filter_clause */
-   -4,  /* (344) over_clause ::= OVER LP window RP */
-   -2,  /* (345) over_clause ::= OVER nm */
-   -5,  /* (346) filter_clause ::= FILTER LP WHERE expr RP */
-   -1,  /* (347) term ::= QNUMBER */
-   -1,  /* (348) input ::= cmdlist */
-   -2,  /* (349) cmdlist ::= cmdlist ecmd */
-   -1,  /* (350) cmdlist ::= ecmd */
-   -1,  /* (351) ecmd ::= SEMI */
-   -2,  /* (352) ecmd ::= cmdx SEMI */
-   -3,  /* (353) ecmd ::= explain cmdx SEMI */
-    0,  /* (354) trans_opt ::= */
-   -1,  /* (355) trans_opt ::= TRANSACTION */
-   -2,  /* (356) trans_opt ::= TRANSACTION nm */
-   -1,  /* (357) savepoint_opt ::= SAVEPOINT */
-    0,  /* (358) savepoint_opt ::= */
-   -2,  /* (359) cmd ::= create_table create_table_args */
-   -1,  /* (360) table_option_set ::= table_option */
-   -4,  /* (361) columnlist ::= columnlist COMMA columnname carglist */
-   -2,  /* (362) columnlist ::= columnname carglist */
-   -1,  /* (363) nm ::= ID|INDEXED|JOIN_KW */
-   -1,  /* (364) nm ::= STRING */
-   -1,  /* (365) typetoken ::= typename */
-   -1,  /* (366) typename ::= ID|STRING */
-   -1,  /* (367) signed ::= plus_num */
-   -1,  /* (368) signed ::= minus_num */
-   -2,  /* (369) carglist ::= carglist ccons */
-    0,  /* (370) carglist ::= */
-   -2,  /* (371) ccons ::= NULL onconf */
-   -4,  /* (372) ccons ::= GENERATED ALWAYS AS generated */
-   -2,  /* (373) ccons ::= AS generated */
-   -2,  /* (374) conslist_opt ::= COMMA conslist */
-   -3,  /* (375) conslist ::= conslist tconscomma tcons */
-   -1,  /* (376) conslist ::= tcons */
-    0,  /* (377) tconscomma ::= */
-   -1,  /* (378) defer_subclause_opt ::= defer_subclause */
-   -1,  /* (379) resolvetype ::= raisetype */
-   -1,  /* (380) selectnowith ::= oneselect */
-   -1,  /* (381) oneselect ::= values */
-   -2,  /* (382) sclp ::= selcollist COMMA */
-   -1,  /* (383) as ::= ID|STRING */
-   -1,  /* (384) indexed_opt ::= indexed_by */
-    0,  /* (385) returning ::= */
-   -1,  /* (386) expr ::= term */
-   -1,  /* (387) likeop ::= LIKE_KW|MATCH */
-   -1,  /* (388) case_operand ::= expr */
-   -1,  /* (389) exprlist ::= nexprlist */
-   -1,  /* (390) nmnum ::= plus_num */
-   -1,  /* (391) nmnum ::= nm */
-   -1,  /* (392) nmnum ::= ON */
-   -1,  /* (393) nmnum ::= DELETE */
-   -1,  /* (394) nmnum ::= DEFAULT */
-   -1,  /* (395) plus_num ::= INTEGER|FLOAT */
-    0,  /* (396) foreach_clause ::= */
-   -3,  /* (397) foreach_clause ::= FOR EACH ROW */
-    0,  /* (398) tridxby ::= */
-   -1,  /* (399) database_kw_opt ::= DATABASE */
-    0,  /* (400) database_kw_opt ::= */
-    0,  /* (401) kwcolumn_opt ::= */
-   -1,  /* (402) kwcolumn_opt ::= COLUMNKW */
-   -1,  /* (403) vtabarglist ::= vtabarg */
-   -3,  /* (404) vtabarglist ::= vtabarglist COMMA vtabarg */
-   -2,  /* (405) vtabarg ::= vtabarg vtabargtoken */
-    0,  /* (406) anylist ::= */
-   -4,  /* (407) anylist ::= anylist LP anylist RP */
-   -2,  /* (408) anylist ::= anylist ANY */
-    0,  /* (409) with ::= */
-   -1,  /* (410) windowdefn_list ::= windowdefn */
+   -1,  /* (318) windowdefn_list ::= windowdefn */
+   -3,  /* (319) windowdefn_list ::= windowdefn_list COMMA windowdefn */
+   -5,  /* (320) windowdefn ::= nm AS LP window RP */
+   -5,  /* (321) window ::= PARTITION BY nexprlist orderby_opt frame_opt */
+   -6,  /* (322) window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
+   -4,  /* (323) window ::= ORDER BY sortlist frame_opt */
+   -5,  /* (324) window ::= nm ORDER BY sortlist frame_opt */
+   -2,  /* (325) window ::= nm frame_opt */
+    0,  /* (326) frame_opt ::= */
+   -3,  /* (327) frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
+   -6,  /* (328) frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
+   -1,  /* (329) range_or_rows ::= RANGE|ROWS|GROUPS */
+   -1,  /* (330) frame_bound_s ::= frame_bound */
+   -2,  /* (331) frame_bound_s ::= UNBOUNDED PRECEDING */
+   -1,  /* (332) frame_bound_e ::= frame_bound */
+   -2,  /* (333) frame_bound_e ::= UNBOUNDED FOLLOWING */
+   -2,  /* (334) frame_bound ::= expr PRECEDING|FOLLOWING */
+   -2,  /* (335) frame_bound ::= CURRENT ROW */
+    0,  /* (336) frame_exclude_opt ::= */
+   -2,  /* (337) frame_exclude_opt ::= EXCLUDE frame_exclude */
+   -2,  /* (338) frame_exclude ::= NO OTHERS */
+   -2,  /* (339) frame_exclude ::= CURRENT ROW */
+   -1,  /* (340) frame_exclude ::= GROUP|TIES */
+   -2,  /* (341) window_clause ::= WINDOW windowdefn_list */
+   -2,  /* (342) filter_over ::= filter_clause over_clause */
+   -1,  /* (343) filter_over ::= over_clause */
+   -1,  /* (344) filter_over ::= filter_clause */
+   -4,  /* (345) over_clause ::= OVER LP window RP */
+   -2,  /* (346) over_clause ::= OVER nm */
+   -5,  /* (347) filter_clause ::= FILTER LP WHERE expr RP */
+   -1,  /* (348) term ::= QNUMBER */
+   -1,  /* (349) input ::= cmdlist */
+   -2,  /* (350) cmdlist ::= cmdlist ecmd */
+   -1,  /* (351) cmdlist ::= ecmd */
+   -1,  /* (352) ecmd ::= SEMI */
+   -2,  /* (353) ecmd ::= cmdx SEMI */
+   -3,  /* (354) ecmd ::= explain cmdx SEMI */
+    0,  /* (355) trans_opt ::= */
+   -1,  /* (356) trans_opt ::= TRANSACTION */
+   -2,  /* (357) trans_opt ::= TRANSACTION nm */
+   -1,  /* (358) savepoint_opt ::= SAVEPOINT */
+    0,  /* (359) savepoint_opt ::= */
+   -2,  /* (360) cmd ::= create_table create_table_args */
+   -1,  /* (361) table_option_set ::= table_option */
+   -4,  /* (362) columnlist ::= columnlist COMMA columnname carglist */
+   -2,  /* (363) columnlist ::= columnname carglist */
+   -1,  /* (364) nm ::= ID|INDEXED|JOIN_KW */
+   -1,  /* (365) nm ::= STRING */
+   -1,  /* (366) typetoken ::= typename */
+   -1,  /* (367) typename ::= ID|STRING */
+   -1,  /* (368) signed ::= plus_num */
+   -1,  /* (369) signed ::= minus_num */
+   -2,  /* (370) carglist ::= carglist ccons */
+    0,  /* (371) carglist ::= */
+   -2,  /* (372) ccons ::= NULL onconf */
+   -4,  /* (373) ccons ::= GENERATED ALWAYS AS generated */
+   -2,  /* (374) ccons ::= AS generated */
+   -2,  /* (375) conslist_opt ::= COMMA conslist */
+   -3,  /* (376) conslist ::= conslist tconscomma tcons */
+   -1,  /* (377) conslist ::= tcons */
+    0,  /* (378) tconscomma ::= */
+   -1,  /* (379) defer_subclause_opt ::= defer_subclause */
+   -1,  /* (380) resolvetype ::= raisetype */
+   -1,  /* (381) selectnowith ::= oneselect */
+   -1,  /* (382) oneselect ::= values */
+   -2,  /* (383) sclp ::= selcollist COMMA */
+   -1,  /* (384) as ::= ID|STRING */
+   -1,  /* (385) indexed_opt ::= indexed_by */
+    0,  /* (386) returning ::= */
+   -1,  /* (387) expr ::= term */
+   -1,  /* (388) likeop ::= LIKE_KW|MATCH */
+   -1,  /* (389) case_operand ::= expr */
+   -1,  /* (390) exprlist ::= nexprlist */
+   -1,  /* (391) nmnum ::= plus_num */
+   -1,  /* (392) nmnum ::= nm */
+   -1,  /* (393) nmnum ::= ON */
+   -1,  /* (394) nmnum ::= DELETE */
+   -1,  /* (395) nmnum ::= DEFAULT */
+   -1,  /* (396) plus_num ::= INTEGER|FLOAT */
+    0,  /* (397) foreach_clause ::= */
+   -3,  /* (398) foreach_clause ::= FOR EACH ROW */
+    0,  /* (399) tridxby ::= */
+   -1,  /* (400) database_kw_opt ::= DATABASE */
+    0,  /* (401) database_kw_opt ::= */
+    0,  /* (402) kwcolumn_opt ::= */
+   -1,  /* (403) kwcolumn_opt ::= COLUMNKW */
+   -1,  /* (404) vtabarglist ::= vtabarg */
+   -3,  /* (405) vtabarglist ::= vtabarglist COMMA vtabarg */
+   -2,  /* (406) vtabarg ::= vtabarg vtabargtoken */
+    0,  /* (407) anylist ::= */
+   -4,  /* (408) anylist ::= anylist LP anylist RP */
+   -2,  /* (409) anylist ::= anylist ANY */
+    0,  /* (410) with ::= */
    -1,  /* (411) window ::= frame_opt */
 };
 
@@ -188784,16 +190483,16 @@ static YYACTIONTYPE yy_reduce(
 { sqlite3FinishCoding(pParse); }
         break;
       case 3: /* cmd ::= BEGIN transtype trans_opt */
-{sqlite3BeginTransaction(pParse, yymsp[-1].minor.yy144);}
+{sqlite3BeginTransaction(pParse, yymsp[-1].minor.yy502);}
         break;
       case 4: /* transtype ::= */
-{yymsp[1].minor.yy144 = TK_DEFERRED;}
+{yymsp[1].minor.yy502 = TK_DEFERRED;}
         break;
       case 5: /* transtype ::= DEFERRED */
       case 6: /* transtype ::= IMMEDIATE */ yytestcase(yyruleno==6);
       case 7: /* transtype ::= EXCLUSIVE */ yytestcase(yyruleno==7);
-      case 328: /* range_or_rows ::= RANGE|ROWS|GROUPS */ yytestcase(yyruleno==328);
-{yymsp[0].minor.yy144 = yymsp[0].major; /*A-overwrites-X*/}
+      case 329: /* range_or_rows ::= RANGE|ROWS|GROUPS */ yytestcase(yyruleno==329);
+{yymsp[0].minor.yy502 = yymsp[0].major; /*A-overwrites-X*/}
         break;
       case 8: /* cmd ::= COMMIT|END trans_opt */
       case 9: /* cmd ::= ROLLBACK trans_opt */ yytestcase(yyruleno==9);
@@ -188816,7 +190515,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 13: /* create_table ::= createkw temp TABLE ifnotexists nm dbnm */
 {
-   sqlite3StartTable(pParse,&yymsp[-1].minor.yy0,&yymsp[0].minor.yy0,yymsp[-4].minor.yy144,0,0,yymsp[-2].minor.yy144);
+   sqlite3StartTable(pParse,&yymsp[-1].minor.yy0,&yymsp[0].minor.yy0,yymsp[-4].minor.yy502,0,0,yymsp[-2].minor.yy502);
 }
         break;
       case 14: /* createkw ::= CREATE */
@@ -188832,38 +190531,38 @@ static YYACTIONTYPE yy_reduce(
       case 81: /* ifexists ::= */ yytestcase(yyruleno==81);
       case 100: /* distinct ::= */ yytestcase(yyruleno==100);
       case 246: /* collate ::= */ yytestcase(yyruleno==246);
-{yymsp[1].minor.yy144 = 0;}
+{yymsp[1].minor.yy502 = 0;}
         break;
       case 16: /* ifnotexists ::= IF NOT EXISTS */
-{yymsp[-2].minor.yy144 = 1;}
+{yymsp[-2].minor.yy502 = 1;}
         break;
       case 17: /* temp ::= TEMP */
-{yymsp[0].minor.yy144 = pParse->db->init.busy==0;}
+{yymsp[0].minor.yy502 = pParse->db->init.busy==0;}
         break;
       case 19: /* create_table_args ::= LP columnlist conslist_opt RP table_option_set */
 {
-  sqlite3EndTable(pParse,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,yymsp[0].minor.yy391,0);
+  sqlite3EndTable(pParse,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,yymsp[0].minor.yy9,0);
 }
         break;
       case 20: /* create_table_args ::= AS select */
 {
-  sqlite3EndTable(pParse,0,0,0,yymsp[0].minor.yy555);
-  sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy555);
+  sqlite3EndTable(pParse,0,0,0,yymsp[0].minor.yy637);
+  sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy637);
 }
         break;
       case 21: /* table_option_set ::= */
-{yymsp[1].minor.yy391 = 0;}
+{yymsp[1].minor.yy9 = 0;}
         break;
       case 22: /* table_option_set ::= table_option_set COMMA table_option */
-{yylhsminor.yy391 = yymsp[-2].minor.yy391|yymsp[0].minor.yy391;}
-  yymsp[-2].minor.yy391 = yylhsminor.yy391;
+{yylhsminor.yy9 = yymsp[-2].minor.yy9|yymsp[0].minor.yy9;}
+  yymsp[-2].minor.yy9 = yylhsminor.yy9;
         break;
       case 23: /* table_option ::= WITHOUT nm */
 {
   if( yymsp[0].minor.yy0.n==5 && sqlite3_strnicmp(yymsp[0].minor.yy0.z,"rowid",5)==0 ){
-    yymsp[-1].minor.yy391 = TF_WithoutRowid | TF_NoVisibleRowid;
+    yymsp[-1].minor.yy9 = TF_WithoutRowid | TF_NoVisibleRowid;
   }else{
-    yymsp[-1].minor.yy391 = 0;
+    yymsp[-1].minor.yy9 = 0;
     sqlite3ErrorMsg(pParse, "unknown table option: %.*s", yymsp[0].minor.yy0.n, yymsp[0].minor.yy0.z);
   }
 }
@@ -188871,13 +190570,13 @@ static YYACTIONTYPE yy_reduce(
       case 24: /* table_option ::= nm */
 {
   if( yymsp[0].minor.yy0.n==6 && sqlite3_strnicmp(yymsp[0].minor.yy0.z,"strict",6)==0 ){
-    yylhsminor.yy391 = TF_Strict;
+    yylhsminor.yy9 = TF_Strict;
   }else{
-    yylhsminor.yy391 = 0;
+    yylhsminor.yy9 = 0;
     sqlite3ErrorMsg(pParse, "unknown table option: %.*s", yymsp[0].minor.yy0.n, yymsp[0].minor.yy0.z);
   }
 }
-  yymsp[0].minor.yy391 = yylhsminor.yy391;
+  yymsp[0].minor.yy9 = yylhsminor.yy9;
         break;
       case 25: /* columnname ::= nm typetoken */
 {sqlite3AddColumn(pParse,yymsp[-1].minor.yy0,yymsp[0].minor.yy0);}
@@ -188903,7 +190602,7 @@ static YYACTIONTYPE yy_reduce(
       case 30: /* scanpt ::= */
 {
   assert( yyLookahead!=YYNOCODE );
-  yymsp[1].minor.yy168 = yyLookaheadToken.z;
+  yymsp[1].minor.yy342 = yyLookaheadToken.z;
 }
         break;
       case 31: /* scantok ::= */
@@ -188917,17 +190616,17 @@ static YYACTIONTYPE yy_reduce(
 {ASSERT_IS_CREATE; pParse->u1.cr.constraintName = yymsp[0].minor.yy0;}
         break;
       case 33: /* ccons ::= DEFAULT scantok term */
-{sqlite3AddDefaultValue(pParse,yymsp[0].minor.yy454,yymsp[-1].minor.yy0.z,&yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);}
+{sqlite3AddDefaultValue(pParse,yymsp[0].minor.yy590,yymsp[-1].minor.yy0.z,&yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);}
         break;
       case 34: /* ccons ::= DEFAULT LP expr RP */
-{sqlite3AddDefaultValue(pParse,yymsp[-1].minor.yy454,yymsp[-2].minor.yy0.z+1,yymsp[0].minor.yy0.z);}
+{sqlite3AddDefaultValue(pParse,yymsp[-1].minor.yy590,yymsp[-2].minor.yy0.z+1,yymsp[0].minor.yy0.z);}
         break;
       case 35: /* ccons ::= DEFAULT PLUS scantok term */
-{sqlite3AddDefaultValue(pParse,yymsp[0].minor.yy454,yymsp[-2].minor.yy0.z,&yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);}
+{sqlite3AddDefaultValue(pParse,yymsp[0].minor.yy590,yymsp[-2].minor.yy0.z,&yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);}
         break;
       case 36: /* ccons ::= DEFAULT MINUS scantok term */
 {
-  Expr *p = sqlite3PExpr(pParse, TK_UMINUS, yymsp[0].minor.yy454, 0);
+  Expr *p = sqlite3PExpr(pParse, TK_UMINUS, yymsp[0].minor.yy590, 0);
   sqlite3AddDefaultValue(pParse,p,yymsp[-2].minor.yy0.z,&yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);
 }
         break;
@@ -188942,133 +190641,133 @@ static YYACTIONTYPE yy_reduce(
 }
         break;
       case 38: /* ccons ::= NOT NULL onconf */
-{sqlite3AddNotNull(pParse, yymsp[0].minor.yy144);}
+{sqlite3AddNotNull(pParse, yymsp[0].minor.yy502);}
         break;
       case 39: /* ccons ::= PRIMARY KEY sortorder onconf autoinc */
-{sqlite3AddPrimaryKey(pParse,0,yymsp[-1].minor.yy144,yymsp[0].minor.yy144,yymsp[-2].minor.yy144);}
+{sqlite3AddPrimaryKey(pParse,0,yymsp[-1].minor.yy502,yymsp[0].minor.yy502,yymsp[-2].minor.yy502);}
         break;
       case 40: /* ccons ::= UNIQUE onconf */
-{sqlite3CreateIndex(pParse,0,0,0,0,yymsp[0].minor.yy144,0,0,0,0,
+{sqlite3CreateIndex(pParse,0,0,0,0,yymsp[0].minor.yy502,0,0,0,0,
                                    SQLITE_IDXTYPE_UNIQUE);}
         break;
       case 41: /* ccons ::= CHECK LP expr RP */
-{sqlite3AddCheckConstraint(pParse,yymsp[-1].minor.yy454,yymsp[-2].minor.yy0.z,yymsp[0].minor.yy0.z);}
+{sqlite3AddCheckConstraint(pParse,yymsp[-1].minor.yy590,yymsp[-2].minor.yy0.z,yymsp[0].minor.yy0.z);}
         break;
       case 42: /* ccons ::= REFERENCES nm eidlist_opt refargs */
-{sqlite3CreateForeignKey(pParse,0,&yymsp[-2].minor.yy0,yymsp[-1].minor.yy14,yymsp[0].minor.yy144);}
+{sqlite3CreateForeignKey(pParse,0,&yymsp[-2].minor.yy0,yymsp[-1].minor.yy402,yymsp[0].minor.yy502);}
         break;
       case 43: /* ccons ::= defer_subclause */
-{sqlite3DeferForeignKey(pParse,yymsp[0].minor.yy144);}
+{sqlite3DeferForeignKey(pParse,yymsp[0].minor.yy502);}
         break;
       case 44: /* ccons ::= COLLATE ID|STRING */
 {sqlite3AddCollateType(pParse, &yymsp[0].minor.yy0);}
         break;
       case 45: /* generated ::= LP expr RP */
-{sqlite3AddGenerated(pParse,yymsp[-1].minor.yy454,0);}
+{sqlite3AddGenerated(pParse,yymsp[-1].minor.yy590,0);}
         break;
       case 46: /* generated ::= LP expr RP ID */
-{sqlite3AddGenerated(pParse,yymsp[-2].minor.yy454,&yymsp[0].minor.yy0);}
+{sqlite3AddGenerated(pParse,yymsp[-2].minor.yy590,&yymsp[0].minor.yy0);}
         break;
       case 48: /* autoinc ::= AUTOINCR */
-{yymsp[0].minor.yy144 = 1;}
+{yymsp[0].minor.yy502 = 1;}
         break;
       case 49: /* refargs ::= */
-{ yymsp[1].minor.yy144 = OE_None*0x0101; /* EV: R-19803-45884 */}
+{ yymsp[1].minor.yy502 = OE_None*0x0101; /* EV: R-19803-45884 */}
         break;
       case 50: /* refargs ::= refargs refarg */
-{ yymsp[-1].minor.yy144 = (yymsp[-1].minor.yy144 & ~yymsp[0].minor.yy383.mask) | yymsp[0].minor.yy383.value; }
+{ yymsp[-1].minor.yy502 = (yymsp[-1].minor.yy502 & ~yymsp[0].minor.yy481.mask) | yymsp[0].minor.yy481.value; }
         break;
       case 51: /* refarg ::= MATCH nm */
-{ yymsp[-1].minor.yy383.value = 0;     yymsp[-1].minor.yy383.mask = 0x000000; }
+{ yymsp[-1].minor.yy481.value = 0;     yymsp[-1].minor.yy481.mask = 0x000000; }
         break;
       case 52: /* refarg ::= ON INSERT refact */
-{ yymsp[-2].minor.yy383.value = 0;     yymsp[-2].minor.yy383.mask = 0x000000; }
+{ yymsp[-2].minor.yy481.value = 0;     yymsp[-2].minor.yy481.mask = 0x000000; }
         break;
       case 53: /* refarg ::= ON DELETE refact */
-{ yymsp[-2].minor.yy383.value = yymsp[0].minor.yy144;     yymsp[-2].minor.yy383.mask = 0x0000ff; }
+{ yymsp[-2].minor.yy481.value = yymsp[0].minor.yy502;     yymsp[-2].minor.yy481.mask = 0x0000ff; }
         break;
       case 54: /* refarg ::= ON UPDATE refact */
-{ yymsp[-2].minor.yy383.value = yymsp[0].minor.yy144<<8;  yymsp[-2].minor.yy383.mask = 0x00ff00; }
+{ yymsp[-2].minor.yy481.value = yymsp[0].minor.yy502<<8;  yymsp[-2].minor.yy481.mask = 0x00ff00; }
         break;
       case 55: /* refact ::= SET NULL */
-{ yymsp[-1].minor.yy144 = OE_SetNull;  /* EV: R-33326-45252 */}
+{ yymsp[-1].minor.yy502 = OE_SetNull;  /* EV: R-33326-45252 */}
         break;
       case 56: /* refact ::= SET DEFAULT */
-{ yymsp[-1].minor.yy144 = OE_SetDflt;  /* EV: R-33326-45252 */}
+{ yymsp[-1].minor.yy502 = OE_SetDflt;  /* EV: R-33326-45252 */}
         break;
       case 57: /* refact ::= CASCADE */
-{ yymsp[0].minor.yy144 = OE_Cascade;  /* EV: R-33326-45252 */}
+{ yymsp[0].minor.yy502 = OE_Cascade;  /* EV: R-33326-45252 */}
         break;
       case 58: /* refact ::= RESTRICT */
-{ yymsp[0].minor.yy144 = OE_Restrict; /* EV: R-33326-45252 */}
+{ yymsp[0].minor.yy502 = OE_Restrict; /* EV: R-33326-45252 */}
         break;
       case 59: /* refact ::= NO ACTION */
-{ yymsp[-1].minor.yy144 = OE_None;     /* EV: R-33326-45252 */}
+{ yymsp[-1].minor.yy502 = OE_None;     /* EV: R-33326-45252 */}
         break;
       case 60: /* defer_subclause ::= NOT DEFERRABLE init_deferred_pred_opt */
-{yymsp[-2].minor.yy144 = 0;}
+{yymsp[-2].minor.yy502 = 0;}
         break;
       case 61: /* defer_subclause ::= DEFERRABLE init_deferred_pred_opt */
       case 76: /* orconf ::= OR resolvetype */ yytestcase(yyruleno==76);
       case 173: /* insert_cmd ::= INSERT orconf */ yytestcase(yyruleno==173);
-{yymsp[-1].minor.yy144 = yymsp[0].minor.yy144;}
+{yymsp[-1].minor.yy502 = yymsp[0].minor.yy502;}
         break;
       case 63: /* init_deferred_pred_opt ::= INITIALLY DEFERRED */
       case 80: /* ifexists ::= IF EXISTS */ yytestcase(yyruleno==80);
       case 219: /* between_op ::= NOT BETWEEN */ yytestcase(yyruleno==219);
       case 222: /* in_op ::= NOT IN */ yytestcase(yyruleno==222);
       case 247: /* collate ::= COLLATE ID|STRING */ yytestcase(yyruleno==247);
-{yymsp[-1].minor.yy144 = 1;}
+{yymsp[-1].minor.yy502 = 1;}
         break;
       case 64: /* init_deferred_pred_opt ::= INITIALLY IMMEDIATE */
-{yymsp[-1].minor.yy144 = 0;}
+{yymsp[-1].minor.yy502 = 0;}
         break;
       case 66: /* tconscomma ::= COMMA */
 {ASSERT_IS_CREATE; pParse->u1.cr.constraintName.n = 0;}
         break;
       case 68: /* tcons ::= PRIMARY KEY LP sortlist autoinc RP onconf */
-{sqlite3AddPrimaryKey(pParse,yymsp[-3].minor.yy14,yymsp[0].minor.yy144,yymsp[-2].minor.yy144,0);}
+{sqlite3AddPrimaryKey(pParse,yymsp[-3].minor.yy402,yymsp[0].minor.yy502,yymsp[-2].minor.yy502,0);}
         break;
       case 69: /* tcons ::= UNIQUE LP sortlist RP onconf */
-{sqlite3CreateIndex(pParse,0,0,0,yymsp[-2].minor.yy14,yymsp[0].minor.yy144,0,0,0,0,
+{sqlite3CreateIndex(pParse,0,0,0,yymsp[-2].minor.yy402,yymsp[0].minor.yy502,0,0,0,0,
                                        SQLITE_IDXTYPE_UNIQUE);}
         break;
       case 70: /* tcons ::= CHECK LP expr RP onconf */
-{sqlite3AddCheckConstraint(pParse,yymsp[-2].minor.yy454,yymsp[-3].minor.yy0.z,yymsp[-1].minor.yy0.z);}
+{sqlite3AddCheckConstraint(pParse,yymsp[-2].minor.yy590,yymsp[-3].minor.yy0.z,yymsp[-1].minor.yy0.z);}
         break;
       case 71: /* tcons ::= FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt */
 {
-    sqlite3CreateForeignKey(pParse, yymsp[-6].minor.yy14, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy14, yymsp[-1].minor.yy144);
-    sqlite3DeferForeignKey(pParse, yymsp[0].minor.yy144);
+    sqlite3CreateForeignKey(pParse, yymsp[-6].minor.yy402, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy402, yymsp[-1].minor.yy502);
+    sqlite3DeferForeignKey(pParse, yymsp[0].minor.yy502);
 }
         break;
       case 73: /* onconf ::= */
       case 75: /* orconf ::= */ yytestcase(yyruleno==75);
-{yymsp[1].minor.yy144 = OE_Default;}
+{yymsp[1].minor.yy502 = OE_Default;}
         break;
       case 74: /* onconf ::= ON CONFLICT resolvetype */
-{yymsp[-2].minor.yy144 = yymsp[0].minor.yy144;}
+{yymsp[-2].minor.yy502 = yymsp[0].minor.yy502;}
         break;
       case 77: /* resolvetype ::= IGNORE */
-{yymsp[0].minor.yy144 = OE_Ignore;}
+{yymsp[0].minor.yy502 = OE_Ignore;}
         break;
       case 78: /* resolvetype ::= REPLACE */
       case 174: /* insert_cmd ::= REPLACE */ yytestcase(yyruleno==174);
-{yymsp[0].minor.yy144 = OE_Replace;}
+{yymsp[0].minor.yy502 = OE_Replace;}
         break;
       case 79: /* cmd ::= DROP TABLE ifexists fullname */
 {
-  sqlite3DropTable(pParse, yymsp[0].minor.yy203, 0, yymsp[-1].minor.yy144);
+  sqlite3DropTable(pParse, yymsp[0].minor.yy563, 0, yymsp[-1].minor.yy502);
 }
         break;
       case 82: /* cmd ::= createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select */
 {
-  sqlite3CreateView(pParse, &yymsp[-8].minor.yy0, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy14, yymsp[0].minor.yy555, yymsp[-7].minor.yy144, yymsp[-5].minor.yy144);
+  sqlite3CreateView(pParse, &yymsp[-8].minor.yy0, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy402, yymsp[0].minor.yy637, yymsp[-7].minor.yy502, yymsp[-5].minor.yy502);
 }
         break;
       case 83: /* cmd ::= DROP VIEW ifexists fullname */
 {
-  sqlite3DropTable(pParse, yymsp[0].minor.yy203, 1, yymsp[-1].minor.yy144);
+  sqlite3DropTable(pParse, yymsp[0].minor.yy563, 1, yymsp[-1].minor.yy502);
 }
         break;
       case 84: /* cmd ::= select */
@@ -189077,20 +190776,20 @@ static YYACTIONTYPE yy_reduce(
   if( (pParse->db->mDbFlags & DBFLAG_EncodingFixed)!=0
    || sqlite3ReadSchema(pParse)==SQLITE_OK
   ){
-    sqlite3Select(pParse, yymsp[0].minor.yy555, &dest);
+    sqlite3Select(pParse, yymsp[0].minor.yy637, &dest);
   }
-  sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy555);
+  sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy637);
 }
         break;
       case 85: /* select ::= WITH wqlist selectnowith */
-{yymsp[-2].minor.yy555 = attachWithToSelect(pParse,yymsp[0].minor.yy555,yymsp[-1].minor.yy59);}
+{yymsp[-2].minor.yy637 = attachWithToSelect(pParse,yymsp[0].minor.yy637,yymsp[-1].minor.yy125);}
         break;
       case 86: /* select ::= WITH RECURSIVE wqlist selectnowith */
-{yymsp[-3].minor.yy555 = attachWithToSelect(pParse,yymsp[0].minor.yy555,yymsp[-1].minor.yy59);}
+{yymsp[-3].minor.yy637 = attachWithToSelect(pParse,yymsp[0].minor.yy637,yymsp[-1].minor.yy125);}
         break;
       case 87: /* select ::= selectnowith */
 {
-  Select *p = yymsp[0].minor.yy555;
+  Select *p = yymsp[0].minor.yy637;
   if( p ){
     parserDoubleLinkSelect(pParse, p);
   }
@@ -189098,8 +190797,8 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 88: /* selectnowith ::= selectnowith multiselect_op oneselect */
 {
-  Select *pRhs = yymsp[0].minor.yy555;
-  Select *pLhs = yymsp[-2].minor.yy555;
+  Select *pRhs = yymsp[0].minor.yy637;
+  Select *pLhs = yymsp[-2].minor.yy637;
   if( pRhs && pRhs->pPrior ){
     SrcList *pFrom;
     Token x;
@@ -189109,60 +190808,60 @@ static YYACTIONTYPE yy_reduce(
     pRhs = sqlite3SelectNew(pParse,0,pFrom,0,0,0,0,0,0);
   }
   if( pRhs ){
-    pRhs->op = (u8)yymsp[-1].minor.yy144;
+    pRhs->op = (u8)yymsp[-1].minor.yy502;
     pRhs->pPrior = pLhs;
     if( ALWAYS(pLhs) ) pLhs->selFlags &= ~(u32)SF_MultiValue;
     pRhs->selFlags &= ~(u32)SF_MultiValue;
-    if( yymsp[-1].minor.yy144!=TK_ALL ) pParse->hasCompound = 1;
+    if( yymsp[-1].minor.yy502!=TK_ALL ) pParse->hasCompound = 1;
   }else{
     sqlite3SelectDelete(pParse->db, pLhs);
   }
-  yymsp[-2].minor.yy555 = pRhs;
+  yymsp[-2].minor.yy637 = pRhs;
 }
         break;
       case 89: /* multiselect_op ::= UNION */
       case 91: /* multiselect_op ::= EXCEPT|INTERSECT */ yytestcase(yyruleno==91);
-{yymsp[0].minor.yy144 = yymsp[0].major; /*A-overwrites-OP*/}
+{yymsp[0].minor.yy502 = yymsp[0].major; /*A-overwrites-OP*/}
         break;
       case 90: /* multiselect_op ::= UNION ALL */
-{yymsp[-1].minor.yy144 = TK_ALL;}
+{yymsp[-1].minor.yy502 = TK_ALL;}
         break;
       case 92: /* oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt orderby_opt limit_opt */
 {
-  yymsp[-8].minor.yy555 = sqlite3SelectNew(pParse,yymsp[-6].minor.yy14,yymsp[-5].minor.yy203,yymsp[-4].minor.yy454,yymsp[-3].minor.yy14,yymsp[-2].minor.yy454,yymsp[-1].minor.yy14,yymsp[-7].minor.yy144,yymsp[0].minor.yy454);
+  yymsp[-8].minor.yy637 = sqlite3SelectNew(pParse,yymsp[-6].minor.yy402,yymsp[-5].minor.yy563,yymsp[-4].minor.yy590,yymsp[-3].minor.yy402,yymsp[-2].minor.yy590,yymsp[-1].minor.yy402,yymsp[-7].minor.yy502,yymsp[0].minor.yy590);
 }
         break;
       case 93: /* oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt window_clause orderby_opt limit_opt */
 {
-  yymsp[-9].minor.yy555 = sqlite3SelectNew(pParse,yymsp[-7].minor.yy14,yymsp[-6].minor.yy203,yymsp[-5].minor.yy454,yymsp[-4].minor.yy14,yymsp[-3].minor.yy454,yymsp[-1].minor.yy14,yymsp[-8].minor.yy144,yymsp[0].minor.yy454);
-  if( yymsp[-9].minor.yy555 ){
-    yymsp[-9].minor.yy555->pWinDefn = yymsp[-2].minor.yy211;
+  yymsp[-9].minor.yy637 = sqlite3SelectNew(pParse,yymsp[-7].minor.yy402,yymsp[-6].minor.yy563,yymsp[-5].minor.yy590,yymsp[-4].minor.yy402,yymsp[-3].minor.yy590,yymsp[-1].minor.yy402,yymsp[-8].minor.yy502,yymsp[0].minor.yy590);
+  if( yymsp[-9].minor.yy637 ){
+    yymsp[-9].minor.yy637->pWinDefn = yymsp[-2].minor.yy483;
   }else{
-    sqlite3WindowListDelete(pParse->db, yymsp[-2].minor.yy211);
+    sqlite3WindowListDelete(pParse->db, yymsp[-2].minor.yy483);
   }
 }
         break;
       case 94: /* values ::= VALUES LP nexprlist RP */
 {
-  yymsp[-3].minor.yy555 = sqlite3SelectNew(pParse,yymsp[-1].minor.yy14,0,0,0,0,0,SF_Values,0);
+  yymsp[-3].minor.yy637 = sqlite3SelectNew(pParse,yymsp[-1].minor.yy402,0,0,0,0,0,SF_Values,0);
 }
         break;
       case 95: /* oneselect ::= mvalues */
 {
-  sqlite3MultiValuesEnd(pParse, yymsp[0].minor.yy555);
+  sqlite3MultiValuesEnd(pParse, yymsp[0].minor.yy637);
 }
         break;
       case 96: /* mvalues ::= values COMMA LP nexprlist RP */
       case 97: /* mvalues ::= mvalues COMMA LP nexprlist RP */ yytestcase(yyruleno==97);
 {
-  yymsp[-4].minor.yy555 = sqlite3MultiValues(pParse, yymsp[-4].minor.yy555, yymsp[-1].minor.yy14);
+  yymsp[-4].minor.yy637 = sqlite3MultiValues(pParse, yymsp[-4].minor.yy637, yymsp[-1].minor.yy402);
 }
         break;
       case 98: /* distinct ::= DISTINCT */
-{yymsp[0].minor.yy144 = SF_Distinct;}
+{yymsp[0].minor.yy502 = SF_Distinct;}
         break;
       case 99: /* distinct ::= ALL */
-{yymsp[0].minor.yy144 = SF_All;}
+{yymsp[0].minor.yy502 = SF_All;}
         break;
       case 101: /* sclp ::= */
       case 134: /* orderby_opt ::= */ yytestcase(yyruleno==134);
@@ -189170,20 +190869,20 @@ static YYACTIONTYPE yy_reduce(
       case 234: /* exprlist ::= */ yytestcase(yyruleno==234);
       case 237: /* paren_exprlist ::= */ yytestcase(yyruleno==237);
       case 242: /* eidlist_opt ::= */ yytestcase(yyruleno==242);
-{yymsp[1].minor.yy14 = 0;}
+{yymsp[1].minor.yy402 = 0;}
         break;
       case 102: /* selcollist ::= sclp scanpt expr scanpt as */
 {
-   yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[-2].minor.yy454);
-   if( yymsp[0].minor.yy0.n>0 ) sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy14, &yymsp[0].minor.yy0, 1);
-   sqlite3ExprListSetSpan(pParse,yymsp[-4].minor.yy14,yymsp[-3].minor.yy168,yymsp[-1].minor.yy168);
+   yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy402, yymsp[-2].minor.yy590);
+   if( yymsp[0].minor.yy0.n>0 ) sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy402, &yymsp[0].minor.yy0, 1);
+   sqlite3ExprListSetSpan(pParse,yymsp[-4].minor.yy402,yymsp[-3].minor.yy342,yymsp[-1].minor.yy342);
 }
         break;
       case 103: /* selcollist ::= sclp scanpt STAR */
 {
   Expr *p = sqlite3Expr(pParse->db, TK_ASTERISK, 0);
   sqlite3ExprSetErrorOffset(p, (int)(yymsp[0].minor.yy0.z - pParse->zTail));
-  yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-2].minor.yy14, p);
+  yymsp[-2].minor.yy402 = sqlite3ExprListAppend(pParse, yymsp[-2].minor.yy402, p);
 }
         break;
       case 104: /* selcollist ::= sclp scanpt nm DOT STAR */
@@ -189193,7 +190892,7 @@ static YYACTIONTYPE yy_reduce(
   sqlite3ExprSetErrorOffset(pRight, (int)(yymsp[0].minor.yy0.z - pParse->zTail));
   pLeft = tokenExpr(pParse, TK_ID, yymsp[-2].minor.yy0);
   pDot = sqlite3PExpr(pParse, TK_DOT, pLeft, pRight);
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy14, pDot);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy402, pDot);
 }
         break;
       case 105: /* as ::= AS nm */
@@ -189204,50 +190903,50 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 107: /* from ::= */
       case 110: /* stl_prefix ::= */ yytestcase(yyruleno==110);
-{yymsp[1].minor.yy203 = 0;}
+{yymsp[1].minor.yy563 = 0;}
         break;
       case 108: /* from ::= FROM seltablist */
 {
-  yymsp[-1].minor.yy203 = yymsp[0].minor.yy203;
-  sqlite3SrcListShiftJoinType(pParse,yymsp[-1].minor.yy203);
+  yymsp[-1].minor.yy563 = yymsp[0].minor.yy563;
+  sqlite3SrcListShiftJoinType(pParse,yymsp[-1].minor.yy563);
 }
         break;
       case 109: /* stl_prefix ::= seltablist joinop */
 {
-   if( ALWAYS(yymsp[-1].minor.yy203 && yymsp[-1].minor.yy203->nSrc>0) ) yymsp[-1].minor.yy203->a[yymsp[-1].minor.yy203->nSrc-1].fg.jointype = (u8)yymsp[0].minor.yy144;
+   if( ALWAYS(yymsp[-1].minor.yy563 && yymsp[-1].minor.yy563->nSrc>0) ) yymsp[-1].minor.yy563->a[yymsp[-1].minor.yy563->nSrc-1].fg.jointype = (u8)yymsp[0].minor.yy502;
 }
         break;
       case 111: /* seltablist ::= stl_prefix nm dbnm as on_using */
 {
-  yymsp[-4].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-4].minor.yy203,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy269);
+  yymsp[-4].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-4].minor.yy563,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy421);
 }
         break;
       case 112: /* seltablist ::= stl_prefix nm dbnm as indexed_by on_using */
 {
-  yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy203,&yymsp[-4].minor.yy0,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,0,&yymsp[0].minor.yy269);
-  sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy203, &yymsp[-1].minor.yy0);
+  yymsp[-5].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy563,&yymsp[-4].minor.yy0,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,0,&yymsp[0].minor.yy421);
+  sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy563, &yymsp[-1].minor.yy0);
 }
         break;
       case 113: /* seltablist ::= stl_prefix nm dbnm LP exprlist RP as on_using */
 {
-  yymsp[-7].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-7].minor.yy203,&yymsp[-6].minor.yy0,&yymsp[-5].minor.yy0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy269);
-  sqlite3SrcListFuncArgs(pParse, yymsp[-7].minor.yy203, yymsp[-3].minor.yy14);
+  yymsp[-7].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-7].minor.yy563,&yymsp[-6].minor.yy0,&yymsp[-5].minor.yy0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy421);
+  sqlite3SrcListFuncArgs(pParse, yymsp[-7].minor.yy563, yymsp[-3].minor.yy402);
 }
         break;
       case 114: /* seltablist ::= stl_prefix LP select RP as on_using */
 {
-    yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy203,0,0,&yymsp[-1].minor.yy0,yymsp[-3].minor.yy555,&yymsp[0].minor.yy269);
+    yymsp[-5].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy563,0,0,&yymsp[-1].minor.yy0,yymsp[-3].minor.yy637,&yymsp[0].minor.yy421);
   }
         break;
       case 115: /* seltablist ::= stl_prefix LP seltablist RP as on_using */
 {
-    if( yymsp[-5].minor.yy203==0 && yymsp[-1].minor.yy0.n==0 && yymsp[0].minor.yy269.pOn==0 && yymsp[0].minor.yy269.pUsing==0 ){
-      yymsp[-5].minor.yy203 = yymsp[-3].minor.yy203;
-    }else if( ALWAYS(yymsp[-3].minor.yy203!=0) && yymsp[-3].minor.yy203->nSrc==1 ){
-      yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy203,0,0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy269);
-      if( yymsp[-5].minor.yy203 ){
-        SrcItem *pNew = &yymsp[-5].minor.yy203->a[yymsp[-5].minor.yy203->nSrc-1];
-        SrcItem *pOld = yymsp[-3].minor.yy203->a;
+    if( yymsp[-5].minor.yy563==0 && yymsp[-1].minor.yy0.n==0 && yymsp[0].minor.yy421.pOn==0 && yymsp[0].minor.yy421.pUsing==0 ){
+      yymsp[-5].minor.yy563 = yymsp[-3].minor.yy563;
+    }else if( ALWAYS(yymsp[-3].minor.yy563!=0) && yymsp[-3].minor.yy563->nSrc==1 ){
+      yymsp[-5].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy563,0,0,&yymsp[-1].minor.yy0,0,&yymsp[0].minor.yy421);
+      if( yymsp[-5].minor.yy563 ){
+        SrcItem *pNew = &yymsp[-5].minor.yy563->a[yymsp[-5].minor.yy563->nSrc-1];
+        SrcItem *pOld = yymsp[-3].minor.yy563->a;
         assert( pOld->fg.fixedSchema==0 );
         pNew->zName = pOld->zName;
         pOld->zName = 0;
@@ -189278,12 +190977,12 @@ static YYACTIONTYPE yy_reduce(
         }
         pNew->fg.notIndexed = pOld->fg.notIndexed;
       }
-      sqlite3SrcListDelete(pParse->db, yymsp[-3].minor.yy203);
+      sqlite3SrcListDelete(pParse->db, yymsp[-3].minor.yy563);
     }else{
       Select *pSubquery;
-      sqlite3SrcListShiftJoinType(pParse,yymsp[-3].minor.yy203);
-      pSubquery = sqlite3SelectNew(pParse,0,yymsp[-3].minor.yy203,0,0,0,0,SF_NestedFrom,0);
-      yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy203,0,0,&yymsp[-1].minor.yy0,pSubquery,&yymsp[0].minor.yy269);
+      sqlite3SrcListShiftJoinType(pParse,yymsp[-3].minor.yy563);
+      pSubquery = sqlite3SelectNew(pParse,0,yymsp[-3].minor.yy563,0,0,0,0,SF_NestedFrom,0);
+      yymsp[-5].minor.yy563 = sqlite3SrcListAppendFromTerm(pParse,yymsp[-5].minor.yy563,0,0,&yymsp[-1].minor.yy0,pSubquery,&yymsp[0].minor.yy421);
     }
   }
         break;
@@ -189294,63 +190993,63 @@ static YYACTIONTYPE yy_reduce(
       case 118: /* fullname ::= nm */
       case 120: /* xfullname ::= nm */ yytestcase(yyruleno==120);
 {
-  yylhsminor.yy203 = sqlite3SrcListAppend(pParse,0,&yymsp[0].minor.yy0,0);
-  if( IN_RENAME_OBJECT && yylhsminor.yy203 ) sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[0].minor.yy0);
+  yylhsminor.yy563 = sqlite3SrcListAppend(pParse,0,&yymsp[0].minor.yy0,0);
+  if( IN_RENAME_OBJECT && yylhsminor.yy563 ) sqlite3RenameTokenMap(pParse, yylhsminor.yy563->a[0].zName, &yymsp[0].minor.yy0);
 }
-  yymsp[0].minor.yy203 = yylhsminor.yy203;
+  yymsp[0].minor.yy563 = yylhsminor.yy563;
         break;
       case 119: /* fullname ::= nm DOT nm */
       case 121: /* xfullname ::= nm DOT nm */ yytestcase(yyruleno==121);
 {
-  yylhsminor.yy203 = sqlite3SrcListAppend(pParse,0,&yymsp[-2].minor.yy0,&yymsp[0].minor.yy0);
-  if( IN_RENAME_OBJECT && yylhsminor.yy203 ) sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[0].minor.yy0);
+  yylhsminor.yy563 = sqlite3SrcListAppend(pParse,0,&yymsp[-2].minor.yy0,&yymsp[0].minor.yy0);
+  if( IN_RENAME_OBJECT && yylhsminor.yy563 ) sqlite3RenameTokenMap(pParse, yylhsminor.yy563->a[0].zName, &yymsp[0].minor.yy0);
 }
-  yymsp[-2].minor.yy203 = yylhsminor.yy203;
+  yymsp[-2].minor.yy563 = yylhsminor.yy563;
         break;
       case 122: /* xfullname ::= nm AS nm */
 {
-  yylhsminor.yy203 = sqlite3SrcListAppend(pParse,0,&yymsp[-2].minor.yy0,0);
-  if( yylhsminor.yy203 ){
+  yylhsminor.yy563 = sqlite3SrcListAppend(pParse,0,&yymsp[-2].minor.yy0,0);
+  if( yylhsminor.yy563 ){
     if( IN_RENAME_OBJECT ){
-      sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[-2].minor.yy0);
+      sqlite3RenameTokenMap(pParse, yylhsminor.yy563->a[0].zName, &yymsp[-2].minor.yy0);
     }
-    yylhsminor.yy203->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
+    yylhsminor.yy563->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
   }
 }
-  yymsp[-2].minor.yy203 = yylhsminor.yy203;
+  yymsp[-2].minor.yy563 = yylhsminor.yy563;
         break;
       case 123: /* xfullname ::= nm DOT nm AS nm */
 {
-  yylhsminor.yy203 = sqlite3SrcListAppend(pParse,0,&yymsp[-4].minor.yy0,&yymsp[-2].minor.yy0);
-  if( yylhsminor.yy203 ){
+  yylhsminor.yy563 = sqlite3SrcListAppend(pParse,0,&yymsp[-4].minor.yy0,&yymsp[-2].minor.yy0);
+  if( yylhsminor.yy563 ){
     if( IN_RENAME_OBJECT ){
-      sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[-2].minor.yy0);
+      sqlite3RenameTokenMap(pParse, yylhsminor.yy563->a[0].zName, &yymsp[-2].minor.yy0);
     }
-    yylhsminor.yy203->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
+    yylhsminor.yy563->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
   }
 }
-  yymsp[-4].minor.yy203 = yylhsminor.yy203;
+  yymsp[-4].minor.yy563 = yylhsminor.yy563;
         break;
       case 124: /* joinop ::= COMMA|JOIN */
-{ yymsp[0].minor.yy144 = JT_INNER; }
+{ yymsp[0].minor.yy502 = JT_INNER; }
         break;
       case 125: /* joinop ::= JOIN_KW JOIN */
-{yymsp[-1].minor.yy144 = sqlite3JoinType(pParse,&yymsp[-1].minor.yy0,0,0);  /*X-overwrites-A*/}
+{yymsp[-1].minor.yy502 = sqlite3JoinType(pParse,&yymsp[-1].minor.yy0,0,0);  /*X-overwrites-A*/}
         break;
       case 126: /* joinop ::= JOIN_KW nm JOIN */
-{yymsp[-2].minor.yy144 = sqlite3JoinType(pParse,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,0); /*X-overwrites-A*/}
+{yymsp[-2].minor.yy502 = sqlite3JoinType(pParse,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0,0); /*X-overwrites-A*/}
         break;
       case 127: /* joinop ::= JOIN_KW nm nm JOIN */
-{yymsp[-3].minor.yy144 = sqlite3JoinType(pParse,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0);/*X-overwrites-A*/}
+{yymsp[-3].minor.yy502 = sqlite3JoinType(pParse,&yymsp[-3].minor.yy0,&yymsp[-2].minor.yy0,&yymsp[-1].minor.yy0);/*X-overwrites-A*/}
         break;
       case 128: /* on_using ::= ON expr */
-{yymsp[-1].minor.yy269.pOn = yymsp[0].minor.yy454; yymsp[-1].minor.yy269.pUsing = 0;}
+{yymsp[-1].minor.yy421.pOn = yymsp[0].minor.yy590; yymsp[-1].minor.yy421.pUsing = 0;}
         break;
       case 129: /* on_using ::= USING LP idlist RP */
-{yymsp[-3].minor.yy269.pOn = 0; yymsp[-3].minor.yy269.pUsing = yymsp[-1].minor.yy132;}
+{yymsp[-3].minor.yy421.pOn = 0; yymsp[-3].minor.yy421.pUsing = yymsp[-1].minor.yy204;}
         break;
       case 130: /* on_using ::= */
-{yymsp[1].minor.yy269.pOn = 0; yymsp[1].minor.yy269.pUsing = 0;}
+{yymsp[1].minor.yy421.pOn = 0; yymsp[1].minor.yy421.pUsing = 0;}
         break;
       case 132: /* indexed_by ::= INDEXED BY nm */
 {yymsp[-2].minor.yy0 = yymsp[0].minor.yy0;}
@@ -189360,35 +191059,35 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 135: /* orderby_opt ::= ORDER BY sortlist */
       case 145: /* groupby_opt ::= GROUP BY nexprlist */ yytestcase(yyruleno==145);
-{yymsp[-2].minor.yy14 = yymsp[0].minor.yy14;}
+{yymsp[-2].minor.yy402 = yymsp[0].minor.yy402;}
         break;
       case 136: /* sortlist ::= sortlist COMMA expr sortorder nulls */
 {
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy14,yymsp[-2].minor.yy454);
-  sqlite3ExprListSetSortOrder(yymsp[-4].minor.yy14,yymsp[-1].minor.yy144,yymsp[0].minor.yy144);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy402,yymsp[-2].minor.yy590);
+  sqlite3ExprListSetSortOrder(yymsp[-4].minor.yy402,yymsp[-1].minor.yy502,yymsp[0].minor.yy502);
 }
         break;
       case 137: /* sortlist ::= expr sortorder nulls */
 {
-  yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse,0,yymsp[-2].minor.yy454); /*A-overwrites-Y*/
-  sqlite3ExprListSetSortOrder(yymsp[-2].minor.yy14,yymsp[-1].minor.yy144,yymsp[0].minor.yy144);
+  yymsp[-2].minor.yy402 = sqlite3ExprListAppend(pParse,0,yymsp[-2].minor.yy590); /*A-overwrites-Y*/
+  sqlite3ExprListSetSortOrder(yymsp[-2].minor.yy402,yymsp[-1].minor.yy502,yymsp[0].minor.yy502);
 }
         break;
       case 138: /* sortorder ::= ASC */
-{yymsp[0].minor.yy144 = SQLITE_SO_ASC;}
+{yymsp[0].minor.yy502 = SQLITE_SO_ASC;}
         break;
       case 139: /* sortorder ::= DESC */
-{yymsp[0].minor.yy144 = SQLITE_SO_DESC;}
+{yymsp[0].minor.yy502 = SQLITE_SO_DESC;}
         break;
       case 140: /* sortorder ::= */
       case 143: /* nulls ::= */ yytestcase(yyruleno==143);
-{yymsp[1].minor.yy144 = SQLITE_SO_UNDEFINED;}
+{yymsp[1].minor.yy502 = SQLITE_SO_UNDEFINED;}
         break;
       case 141: /* nulls ::= NULLS FIRST */
-{yymsp[-1].minor.yy144 = SQLITE_SO_ASC;}
+{yymsp[-1].minor.yy502 = SQLITE_SO_ASC;}
         break;
       case 142: /* nulls ::= NULLS LAST */
-{yymsp[-1].minor.yy144 = SQLITE_SO_DESC;}
+{yymsp[-1].minor.yy502 = SQLITE_SO_DESC;}
         break;
       case 146: /* having_opt ::= */
       case 148: /* limit_opt ::= */ yytestcase(yyruleno==148);
@@ -189397,42 +191096,42 @@ static YYACTIONTYPE yy_reduce(
       case 232: /* case_else ::= */ yytestcase(yyruleno==232);
       case 233: /* case_operand ::= */ yytestcase(yyruleno==233);
       case 252: /* vinto ::= */ yytestcase(yyruleno==252);
-{yymsp[1].minor.yy454 = 0;}
+{yymsp[1].minor.yy590 = 0;}
         break;
       case 147: /* having_opt ::= HAVING expr */
       case 154: /* where_opt ::= WHERE expr */ yytestcase(yyruleno==154);
       case 156: /* where_opt_ret ::= WHERE expr */ yytestcase(yyruleno==156);
       case 231: /* case_else ::= ELSE expr */ yytestcase(yyruleno==231);
       case 251: /* vinto ::= INTO expr */ yytestcase(yyruleno==251);
-{yymsp[-1].minor.yy454 = yymsp[0].minor.yy454;}
+{yymsp[-1].minor.yy590 = yymsp[0].minor.yy590;}
         break;
       case 149: /* limit_opt ::= LIMIT expr */
-{yymsp[-1].minor.yy454 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[0].minor.yy454,0);}
+{yymsp[-1].minor.yy590 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[0].minor.yy590,0);}
         break;
       case 150: /* limit_opt ::= LIMIT expr OFFSET expr */
-{yymsp[-3].minor.yy454 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[-2].minor.yy454,yymsp[0].minor.yy454);}
+{yymsp[-3].minor.yy590 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[-2].minor.yy590,yymsp[0].minor.yy590);}
         break;
       case 151: /* limit_opt ::= LIMIT expr COMMA expr */
-{yymsp[-3].minor.yy454 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[0].minor.yy454,yymsp[-2].minor.yy454);}
+{yymsp[-3].minor.yy590 = sqlite3PExpr(pParse,TK_LIMIT,yymsp[0].minor.yy590,yymsp[-2].minor.yy590);}
         break;
       case 152: /* cmd ::= with DELETE FROM xfullname indexed_opt where_opt_ret */
 {
-  sqlite3SrcListIndexedBy(pParse, yymsp[-2].minor.yy203, &yymsp[-1].minor.yy0);
-  sqlite3DeleteFrom(pParse,yymsp[-2].minor.yy203,yymsp[0].minor.yy454,0,0);
+  sqlite3SrcListIndexedBy(pParse, yymsp[-2].minor.yy563, &yymsp[-1].minor.yy0);
+  sqlite3DeleteFrom(pParse,yymsp[-2].minor.yy563,yymsp[0].minor.yy590,0,0);
 }
         break;
       case 157: /* where_opt_ret ::= RETURNING selcollist */
-{sqlite3AddReturning(pParse,yymsp[0].minor.yy14); yymsp[-1].minor.yy454 = 0;}
+{sqlite3AddReturning(pParse,yymsp[0].minor.yy402); yymsp[-1].minor.yy590 = 0;}
         break;
       case 158: /* where_opt_ret ::= WHERE expr RETURNING selcollist */
-{sqlite3AddReturning(pParse,yymsp[0].minor.yy14); yymsp[-3].minor.yy454 = yymsp[-2].minor.yy454;}
+{sqlite3AddReturning(pParse,yymsp[0].minor.yy402); yymsp[-3].minor.yy590 = yymsp[-2].minor.yy590;}
         break;
       case 159: /* cmd ::= with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret */
 {
-  sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy203, &yymsp[-4].minor.yy0);
-  sqlite3ExprListCheckLength(pParse,yymsp[-2].minor.yy14,"set list");
-  if( yymsp[-1].minor.yy203 ){
-    SrcList *pFromClause = yymsp[-1].minor.yy203;
+  sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy563, &yymsp[-4].minor.yy0);
+  sqlite3ExprListCheckLength(pParse,yymsp[-2].minor.yy402,"set list");
+  if( yymsp[-1].minor.yy563 ){
+    SrcList *pFromClause = yymsp[-1].minor.yy563;
     if( pFromClause->nSrc>1 ){
       Select *pSubquery;
       Token as;
@@ -189441,90 +191140,90 @@ static YYACTIONTYPE yy_reduce(
       as.z = 0;
       pFromClause = sqlite3SrcListAppendFromTerm(pParse,0,0,0,&as,pSubquery,0);
     }
-    yymsp[-5].minor.yy203 = sqlite3SrcListAppendList(pParse, yymsp[-5].minor.yy203, pFromClause);
+    yymsp[-5].minor.yy563 = sqlite3SrcListAppendList(pParse, yymsp[-5].minor.yy563, pFromClause);
   }
-  sqlite3Update(pParse,yymsp[-5].minor.yy203,yymsp[-2].minor.yy14,yymsp[0].minor.yy454,yymsp[-6].minor.yy144,0,0,0);
+  sqlite3Update(pParse,yymsp[-5].minor.yy563,yymsp[-2].minor.yy402,yymsp[0].minor.yy590,yymsp[-6].minor.yy502,0,0,0);
 }
         break;
       case 160: /* setlist ::= setlist COMMA nm EQ expr */
 {
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[0].minor.yy454);
-  sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy14, &yymsp[-2].minor.yy0, 1);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy402, yymsp[0].minor.yy590);
+  sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy402, &yymsp[-2].minor.yy0, 1);
 }
         break;
       case 161: /* setlist ::= setlist COMMA LP idlist RP EQ expr */
 {
-  yymsp[-6].minor.yy14 = sqlite3ExprListAppendVector(pParse, yymsp[-6].minor.yy14, yymsp[-3].minor.yy132, yymsp[0].minor.yy454);
+  yymsp[-6].minor.yy402 = sqlite3ExprListAppendVector(pParse, yymsp[-6].minor.yy402, yymsp[-3].minor.yy204, yymsp[0].minor.yy590);
 }
         break;
       case 162: /* setlist ::= nm EQ expr */
 {
-  yylhsminor.yy14 = sqlite3ExprListAppend(pParse, 0, yymsp[0].minor.yy454);
-  sqlite3ExprListSetName(pParse, yylhsminor.yy14, &yymsp[-2].minor.yy0, 1);
+  yylhsminor.yy402 = sqlite3ExprListAppend(pParse, 0, yymsp[0].minor.yy590);
+  sqlite3ExprListSetName(pParse, yylhsminor.yy402, &yymsp[-2].minor.yy0, 1);
 }
-  yymsp[-2].minor.yy14 = yylhsminor.yy14;
+  yymsp[-2].minor.yy402 = yylhsminor.yy402;
         break;
       case 163: /* setlist ::= LP idlist RP EQ expr */
 {
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppendVector(pParse, 0, yymsp[-3].minor.yy132, yymsp[0].minor.yy454);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppendVector(pParse, 0, yymsp[-3].minor.yy204, yymsp[0].minor.yy590);
 }
         break;
       case 164: /* cmd ::= with insert_cmd INTO xfullname idlist_opt select upsert */
 {
-  sqlite3Insert(pParse, yymsp[-3].minor.yy203, yymsp[-1].minor.yy555, yymsp[-2].minor.yy132, yymsp[-5].minor.yy144, yymsp[0].minor.yy122);
+  sqlite3Insert(pParse, yymsp[-3].minor.yy563, yymsp[-1].minor.yy637, yymsp[-2].minor.yy204, yymsp[-5].minor.yy502, yymsp[0].minor.yy403);
 }
         break;
       case 165: /* cmd ::= with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning */
 {
-  sqlite3Insert(pParse, yymsp[-4].minor.yy203, 0, yymsp[-3].minor.yy132, yymsp[-6].minor.yy144, 0);
+  sqlite3Insert(pParse, yymsp[-4].minor.yy563, 0, yymsp[-3].minor.yy204, yymsp[-6].minor.yy502, 0);
 }
         break;
       case 166: /* upsert ::= */
-{ yymsp[1].minor.yy122 = 0; }
+{ yymsp[1].minor.yy403 = 0; }
         break;
       case 167: /* upsert ::= RETURNING selcollist */
-{ yymsp[-1].minor.yy122 = 0; sqlite3AddReturning(pParse,yymsp[0].minor.yy14); }
+{ yymsp[-1].minor.yy403 = 0; sqlite3AddReturning(pParse,yymsp[0].minor.yy402); }
         break;
       case 168: /* upsert ::= ON CONFLICT LP sortlist RP where_opt DO UPDATE SET setlist where_opt upsert */
-{ yymsp[-11].minor.yy122 = sqlite3UpsertNew(pParse->db,yymsp[-8].minor.yy14,yymsp[-6].minor.yy454,yymsp[-2].minor.yy14,yymsp[-1].minor.yy454,yymsp[0].minor.yy122);}
+{ yymsp[-11].minor.yy403 = sqlite3UpsertNew(pParse->db,yymsp[-8].minor.yy402,yymsp[-6].minor.yy590,yymsp[-2].minor.yy402,yymsp[-1].minor.yy590,yymsp[0].minor.yy403);}
         break;
       case 169: /* upsert ::= ON CONFLICT LP sortlist RP where_opt DO NOTHING upsert */
-{ yymsp[-8].minor.yy122 = sqlite3UpsertNew(pParse->db,yymsp[-5].minor.yy14,yymsp[-3].minor.yy454,0,0,yymsp[0].minor.yy122); }
+{ yymsp[-8].minor.yy403 = sqlite3UpsertNew(pParse->db,yymsp[-5].minor.yy402,yymsp[-3].minor.yy590,0,0,yymsp[0].minor.yy403); }
         break;
       case 170: /* upsert ::= ON CONFLICT DO NOTHING returning */
-{ yymsp[-4].minor.yy122 = sqlite3UpsertNew(pParse->db,0,0,0,0,0); }
+{ yymsp[-4].minor.yy403 = sqlite3UpsertNew(pParse->db,0,0,0,0,0); }
         break;
       case 171: /* upsert ::= ON CONFLICT DO UPDATE SET setlist where_opt returning */
-{ yymsp[-7].minor.yy122 = sqlite3UpsertNew(pParse->db,0,0,yymsp[-2].minor.yy14,yymsp[-1].minor.yy454,0);}
+{ yymsp[-7].minor.yy403 = sqlite3UpsertNew(pParse->db,0,0,yymsp[-2].minor.yy402,yymsp[-1].minor.yy590,0);}
         break;
       case 172: /* returning ::= RETURNING selcollist */
-{sqlite3AddReturning(pParse,yymsp[0].minor.yy14);}
+{sqlite3AddReturning(pParse,yymsp[0].minor.yy402);}
         break;
       case 175: /* idlist_opt ::= */
-{yymsp[1].minor.yy132 = 0;}
+{yymsp[1].minor.yy204 = 0;}
         break;
       case 176: /* idlist_opt ::= LP idlist RP */
-{yymsp[-2].minor.yy132 = yymsp[-1].minor.yy132;}
+{yymsp[-2].minor.yy204 = yymsp[-1].minor.yy204;}
         break;
       case 177: /* idlist ::= idlist COMMA nm */
-{yymsp[-2].minor.yy132 = sqlite3IdListAppend(pParse,yymsp[-2].minor.yy132,&yymsp[0].minor.yy0);}
+{yymsp[-2].minor.yy204 = sqlite3IdListAppend(pParse,yymsp[-2].minor.yy204,&yymsp[0].minor.yy0);}
         break;
       case 178: /* idlist ::= nm */
-{yymsp[0].minor.yy132 = sqlite3IdListAppend(pParse,0,&yymsp[0].minor.yy0); /*A-overwrites-Y*/}
+{yymsp[0].minor.yy204 = sqlite3IdListAppend(pParse,0,&yymsp[0].minor.yy0); /*A-overwrites-Y*/}
         break;
       case 179: /* expr ::= LP expr RP */
-{yymsp[-2].minor.yy454 = yymsp[-1].minor.yy454;}
+{yymsp[-2].minor.yy590 = yymsp[-1].minor.yy590;}
         break;
       case 180: /* expr ::= ID|INDEXED|JOIN_KW */
-{yymsp[0].minor.yy454=tokenExpr(pParse,TK_ID,yymsp[0].minor.yy0); /*A-overwrites-X*/}
+{yymsp[0].minor.yy590=tokenExpr(pParse,TK_ID,yymsp[0].minor.yy0); /*A-overwrites-X*/}
         break;
       case 181: /* expr ::= nm DOT nm */
 {
   Expr *temp1 = tokenExpr(pParse,TK_ID,yymsp[-2].minor.yy0);
   Expr *temp2 = tokenExpr(pParse,TK_ID,yymsp[0].minor.yy0);
-  yylhsminor.yy454 = sqlite3PExpr(pParse, TK_DOT, temp1, temp2);
+  yylhsminor.yy590 = sqlite3PExpr(pParse, TK_DOT, temp1, temp2);
 }
-  yymsp[-2].minor.yy454 = yylhsminor.yy454;
+  yymsp[-2].minor.yy590 = yylhsminor.yy590;
         break;
       case 182: /* expr ::= nm DOT nm DOT nm */
 {
@@ -189535,32 +191234,32 @@ static YYACTIONTYPE yy_reduce(
   if( IN_RENAME_OBJECT ){
     sqlite3RenameTokenRemap(pParse, 0, temp1);
   }
-  yylhsminor.yy454 = sqlite3PExpr(pParse, TK_DOT, temp1, temp4);
+  yylhsminor.yy590 = sqlite3PExpr(pParse, TK_DOT, temp1, temp4);
 }
-  yymsp[-4].minor.yy454 = yylhsminor.yy454;
+  yymsp[-4].minor.yy590 = yylhsminor.yy590;
         break;
       case 183: /* term ::= NULL|FLOAT|BLOB */
       case 184: /* term ::= STRING */ yytestcase(yyruleno==184);
-{yymsp[0].minor.yy454=tokenExpr(pParse,yymsp[0].major,yymsp[0].minor.yy0); /*A-overwrites-X*/}
+{yymsp[0].minor.yy590=tokenExpr(pParse,yymsp[0].major,yymsp[0].minor.yy0); /*A-overwrites-X*/}
         break;
       case 185: /* term ::= INTEGER */
 {
   int iValue;
   if( sqlite3GetInt32(yymsp[0].minor.yy0.z, &iValue)==0 ){
-    yylhsminor.yy454 = sqlite3ExprAlloc(pParse->db, TK_INTEGER, &yymsp[0].minor.yy0, 0);
+    yylhsminor.yy590 = sqlite3ExprAlloc(pParse->db, TK_INTEGER, &yymsp[0].minor.yy0, 0);
   }else{
-    yylhsminor.yy454 = sqlite3ExprInt32(pParse->db, iValue);
+    yylhsminor.yy590 = sqlite3ExprInt32(pParse->db, iValue);
   }
-  if( yylhsminor.yy454 ) yylhsminor.yy454->w.iOfst = (int)(yymsp[0].minor.yy0.z - pParse->zTail);
+  if( yylhsminor.yy590 ) yylhsminor.yy590->w.iOfst = (int)(yymsp[0].minor.yy0.z - pParse->zTail);
 }
-  yymsp[0].minor.yy454 = yylhsminor.yy454;
+  yymsp[0].minor.yy590 = yylhsminor.yy590;
         break;
       case 186: /* expr ::= VARIABLE */
 {
   if( !(yymsp[0].minor.yy0.z[0]=='#' && sqlite3Isdigit(yymsp[0].minor.yy0.z[1])) ){
     u32 n = yymsp[0].minor.yy0.n;
-    yymsp[0].minor.yy454 = tokenExpr(pParse, TK_VARIABLE, yymsp[0].minor.yy0);
-    sqlite3ExprAssignVarNumber(pParse, yymsp[0].minor.yy454, n);
+    yymsp[0].minor.yy590 = tokenExpr(pParse, TK_VARIABLE, yymsp[0].minor.yy0);
+    sqlite3ExprAssignVarNumber(pParse, yymsp[0].minor.yy590, n);
   }else{
     /* When doing a nested parse, one can include terms in an expression
     ** that look like this:   #1 #2 ...  These terms refer to registers
@@ -189569,82 +191268,82 @@ static YYACTIONTYPE yy_reduce(
     assert( t.n>=2 );
     if( pParse->nested==0 ){
       parserSyntaxError(pParse, &t);
-      yymsp[0].minor.yy454 = 0;
+      yymsp[0].minor.yy590 = 0;
     }else{
-      yymsp[0].minor.yy454 = sqlite3PExpr(pParse, TK_REGISTER, 0, 0);
-      if( yymsp[0].minor.yy454 ) sqlite3GetInt32(&t.z[1], &yymsp[0].minor.yy454->iTable);
+      yymsp[0].minor.yy590 = sqlite3PExpr(pParse, TK_REGISTER, 0, 0);
+      if( yymsp[0].minor.yy590 ) sqlite3GetInt32(&t.z[1], &yymsp[0].minor.yy590->iTable);
     }
   }
 }
         break;
       case 187: /* expr ::= expr COLLATE ID|STRING */
 {
-  yymsp[-2].minor.yy454 = sqlite3ExprAddCollateToken(pParse, yymsp[-2].minor.yy454, &yymsp[0].minor.yy0, 1);
+  yymsp[-2].minor.yy590 = sqlite3ExprAddCollateToken(pParse, yymsp[-2].minor.yy590, &yymsp[0].minor.yy0, 1);
 }
         break;
       case 188: /* expr ::= CAST LP expr AS typetoken RP */
 {
-  yymsp[-5].minor.yy454 = sqlite3ExprAlloc(pParse->db, TK_CAST, &yymsp[-1].minor.yy0, 1);
-  sqlite3ExprAttachSubtrees(pParse->db, yymsp[-5].minor.yy454, yymsp[-3].minor.yy454, 0);
+  yymsp[-5].minor.yy590 = sqlite3ExprAlloc(pParse->db, TK_CAST, &yymsp[-1].minor.yy0, 1);
+  sqlite3ExprAttachSubtrees(pParse->db, yymsp[-5].minor.yy590, yymsp[-3].minor.yy590, 0);
 }
         break;
       case 189: /* expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-1].minor.yy14, &yymsp[-4].minor.yy0, yymsp[-2].minor.yy144);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, yymsp[-1].minor.yy402, &yymsp[-4].minor.yy0, yymsp[-2].minor.yy502);
 }
-  yymsp[-4].minor.yy454 = yylhsminor.yy454;
+  yymsp[-4].minor.yy590 = yylhsminor.yy590;
         break;
       case 190: /* expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-4].minor.yy14, &yymsp[-7].minor.yy0, yymsp[-5].minor.yy144);
-  sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy454, yymsp[-1].minor.yy14);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, yymsp[-4].minor.yy402, &yymsp[-7].minor.yy0, yymsp[-5].minor.yy502);
+  sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy590, yymsp[-1].minor.yy402);
 }
-  yymsp[-7].minor.yy454 = yylhsminor.yy454;
+  yymsp[-7].minor.yy590 = yylhsminor.yy590;
         break;
       case 191: /* expr ::= ID|INDEXED|JOIN_KW LP STAR RP */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, 0, &yymsp[-3].minor.yy0, 0);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, 0, &yymsp[-3].minor.yy0, 0);
 }
-  yymsp[-3].minor.yy454 = yylhsminor.yy454;
+  yymsp[-3].minor.yy590 = yylhsminor.yy590;
         break;
       case 192: /* expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP filter_over */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-2].minor.yy14, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy144);
-  sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, yymsp[-2].minor.yy402, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy502);
+  sqlite3WindowAttach(pParse, yylhsminor.yy590, yymsp[0].minor.yy483);
 }
-  yymsp[-5].minor.yy454 = yylhsminor.yy454;
+  yymsp[-5].minor.yy590 = yylhsminor.yy590;
         break;
       case 193: /* expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP filter_over */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-5].minor.yy14, &yymsp[-8].minor.yy0, yymsp[-6].minor.yy144);
-  sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
-  sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy454, yymsp[-2].minor.yy14);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, yymsp[-5].minor.yy402, &yymsp[-8].minor.yy0, yymsp[-6].minor.yy502);
+  sqlite3WindowAttach(pParse, yylhsminor.yy590, yymsp[0].minor.yy483);
+  sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy590, yymsp[-2].minor.yy402);
 }
-  yymsp[-8].minor.yy454 = yylhsminor.yy454;
+  yymsp[-8].minor.yy590 = yylhsminor.yy590;
         break;
       case 194: /* expr ::= ID|INDEXED|JOIN_KW LP STAR RP filter_over */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, 0, &yymsp[-4].minor.yy0, 0);
-  sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, 0, &yymsp[-4].minor.yy0, 0);
+  sqlite3WindowAttach(pParse, yylhsminor.yy590, yymsp[0].minor.yy483);
 }
-  yymsp[-4].minor.yy454 = yylhsminor.yy454;
+  yymsp[-4].minor.yy590 = yylhsminor.yy590;
         break;
       case 195: /* term ::= CTIME_KW */
 {
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, 0, &yymsp[0].minor.yy0, 0);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, 0, &yymsp[0].minor.yy0, 0);
 }
-  yymsp[0].minor.yy454 = yylhsminor.yy454;
+  yymsp[0].minor.yy590 = yylhsminor.yy590;
         break;
       case 196: /* expr ::= LP nexprlist COMMA expr RP */
 {
-  ExprList *pList = sqlite3ExprListAppend(pParse, yymsp[-3].minor.yy14, yymsp[-1].minor.yy454);
-  yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_VECTOR, 0, 0);
-  if( yymsp[-4].minor.yy454 ){
+  ExprList *pList = sqlite3ExprListAppend(pParse, yymsp[-3].minor.yy402, yymsp[-1].minor.yy590);
+  yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_VECTOR, 0, 0);
+  if( yymsp[-4].minor.yy590 ){
     int i;
-    yymsp[-4].minor.yy454->x.pList = pList;
+    yymsp[-4].minor.yy590->x.pList = pList;
     for(i=0; i<pList->nExpr; i++){
       assert( pList->a[i].pExpr!=0 );
-      yymsp[-4].minor.yy454->flags |= pList->a[i].pExpr->flags & EP_Propagate;
+      yymsp[-4].minor.yy590->flags |= pList->a[i].pExpr->flags & EP_Propagate;
     }
   }else{
     sqlite3ExprListDelete(pParse->db, pList);
@@ -189652,7 +191351,7 @@ static YYACTIONTYPE yy_reduce(
 }
         break;
       case 197: /* expr ::= expr AND expr */
-{yymsp[-2].minor.yy454=sqlite3ExprAnd(pParse,yymsp[-2].minor.yy454,yymsp[0].minor.yy454);}
+{yymsp[-2].minor.yy590=sqlite3ExprAnd(pParse,yymsp[-2].minor.yy590,yymsp[0].minor.yy590);}
         break;
       case 198: /* expr ::= expr OR expr */
       case 199: /* expr ::= expr LT|GT|GE|LE expr */ yytestcase(yyruleno==199);
@@ -189661,7 +191360,7 @@ static YYACTIONTYPE yy_reduce(
       case 202: /* expr ::= expr PLUS|MINUS expr */ yytestcase(yyruleno==202);
       case 203: /* expr ::= expr STAR|SLASH|REM expr */ yytestcase(yyruleno==203);
       case 204: /* expr ::= expr CONCAT expr */ yytestcase(yyruleno==204);
-{yymsp[-2].minor.yy454=sqlite3PExpr(pParse,yymsp[-1].major,yymsp[-2].minor.yy454,yymsp[0].minor.yy454);}
+{yymsp[-2].minor.yy590=sqlite3PExpr(pParse,yymsp[-1].major,yymsp[-2].minor.yy590,yymsp[0].minor.yy590);}
         break;
       case 205: /* likeop ::= NOT LIKE_KW|MATCH */
 {yymsp[-1].minor.yy0=yymsp[0].minor.yy0; yymsp[-1].minor.yy0.n|=0x80000000; /*yymsp[-1].minor.yy0-overwrite-yymsp[0].minor.yy0*/}
@@ -189671,11 +191370,11 @@ static YYACTIONTYPE yy_reduce(
   ExprList *pList;
   int bNot = yymsp[-1].minor.yy0.n & 0x80000000;
   yymsp[-1].minor.yy0.n &= 0x7fffffff;
-  pList = sqlite3ExprListAppend(pParse,0, yymsp[0].minor.yy454);
-  pList = sqlite3ExprListAppend(pParse,pList, yymsp[-2].minor.yy454);
-  yymsp[-2].minor.yy454 = sqlite3ExprFunction(pParse, pList, &yymsp[-1].minor.yy0, 0);
-  if( bNot ) yymsp[-2].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-2].minor.yy454, 0);
-  if( yymsp[-2].minor.yy454 ) yymsp[-2].minor.yy454->flags |= EP_InfixFunc;
+  pList = sqlite3ExprListAppend(pParse,0, yymsp[0].minor.yy590);
+  pList = sqlite3ExprListAppend(pParse,pList, yymsp[-2].minor.yy590);
+  yymsp[-2].minor.yy590 = sqlite3ExprFunction(pParse, pList, &yymsp[-1].minor.yy0, 0);
+  if( bNot ) yymsp[-2].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-2].minor.yy590, 0);
+  if( yymsp[-2].minor.yy590 ) yymsp[-2].minor.yy590->flags |= EP_InfixFunc;
 }
         break;
       case 207: /* expr ::= expr likeop expr ESCAPE expr */
@@ -189683,88 +191382,88 @@ static YYACTIONTYPE yy_reduce(
   ExprList *pList;
   int bNot = yymsp[-3].minor.yy0.n & 0x80000000;
   yymsp[-3].minor.yy0.n &= 0x7fffffff;
-  pList = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy454);
-  pList = sqlite3ExprListAppend(pParse,pList, yymsp[-4].minor.yy454);
-  pList = sqlite3ExprListAppend(pParse,pList, yymsp[0].minor.yy454);
-  yymsp[-4].minor.yy454 = sqlite3ExprFunction(pParse, pList, &yymsp[-3].minor.yy0, 0);
-  if( bNot ) yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy454, 0);
-  if( yymsp[-4].minor.yy454 ) yymsp[-4].minor.yy454->flags |= EP_InfixFunc;
+  pList = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy590);
+  pList = sqlite3ExprListAppend(pParse,pList, yymsp[-4].minor.yy590);
+  pList = sqlite3ExprListAppend(pParse,pList, yymsp[0].minor.yy590);
+  yymsp[-4].minor.yy590 = sqlite3ExprFunction(pParse, pList, &yymsp[-3].minor.yy0, 0);
+  if( bNot ) yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy590, 0);
+  if( yymsp[-4].minor.yy590 ) yymsp[-4].minor.yy590->flags |= EP_InfixFunc;
 }
         break;
       case 208: /* expr ::= expr ISNULL|NOTNULL */
-{yymsp[-1].minor.yy454 = sqlite3PExprIsNull(pParse,yymsp[0].major,yymsp[-1].minor.yy454);}
+{yymsp[-1].minor.yy590 = sqlite3PExprIsNull(pParse,yymsp[0].major,yymsp[-1].minor.yy590);}
         break;
       case 209: /* expr ::= expr NOT NULL */
-{yymsp[-2].minor.yy454 = sqlite3PExprIsNull(pParse,TK_NOTNULL,yymsp[-2].minor.yy454);}
+{yymsp[-2].minor.yy590 = sqlite3PExprIsNull(pParse,TK_NOTNULL,yymsp[-2].minor.yy590);}
         break;
       case 210: /* expr ::= expr IS expr */
 {
-  yymsp[-2].minor.yy454 = sqlite3PExprIs(pParse, TK_IS, yymsp[-2].minor.yy454, yymsp[0].minor.yy454);
+  yymsp[-2].minor.yy590 = sqlite3PExprIs(pParse, TK_IS, yymsp[-2].minor.yy590, yymsp[0].minor.yy590);
 }
         break;
       case 211: /* expr ::= expr IS NOT expr */
 {
-  yymsp[-3].minor.yy454 = sqlite3PExprIs(pParse, TK_ISNOT, yymsp[-3].minor.yy454, yymsp[0].minor.yy454);
+  yymsp[-3].minor.yy590 = sqlite3PExprIs(pParse, TK_ISNOT, yymsp[-3].minor.yy590, yymsp[0].minor.yy590);
 }
         break;
       case 212: /* expr ::= expr IS NOT DISTINCT FROM expr */
 {
-  yymsp[-5].minor.yy454 = sqlite3PExprIs(pParse, TK_IS, yymsp[-5].minor.yy454, yymsp[0].minor.yy454);
+  yymsp[-5].minor.yy590 = sqlite3PExprIs(pParse, TK_IS, yymsp[-5].minor.yy590, yymsp[0].minor.yy590);
 }
         break;
       case 213: /* expr ::= expr IS DISTINCT FROM expr */
 {
-  yymsp[-4].minor.yy454 = sqlite3PExprIs(pParse, TK_ISNOT, yymsp[-4].minor.yy454, yymsp[0].minor.yy454);
+  yymsp[-4].minor.yy590 = sqlite3PExprIs(pParse, TK_ISNOT, yymsp[-4].minor.yy590, yymsp[0].minor.yy590);
 }
         break;
       case 214: /* expr ::= NOT expr */
       case 215: /* expr ::= BITNOT expr */ yytestcase(yyruleno==215);
-{yymsp[-1].minor.yy454 = sqlite3PExpr(pParse, yymsp[-1].major, yymsp[0].minor.yy454, 0);/*A-overwrites-B*/}
+{yymsp[-1].minor.yy590 = sqlite3PExpr(pParse, yymsp[-1].major, yymsp[0].minor.yy590, 0);/*A-overwrites-B*/}
         break;
       case 216: /* expr ::= PLUS|MINUS expr */
 {
-  Expr *p = yymsp[0].minor.yy454;
+  Expr *p = yymsp[0].minor.yy590;
   u8 op = yymsp[-1].major + (TK_UPLUS-TK_PLUS);
   assert( TK_UPLUS>TK_PLUS );
   assert( TK_UMINUS == TK_MINUS + (TK_UPLUS - TK_PLUS) );
   if( p && p->op==TK_UPLUS ){
     p->op = op;
-    yymsp[-1].minor.yy454 = p;
+    yymsp[-1].minor.yy590 = p;
   }else{
-    yymsp[-1].minor.yy454 = sqlite3PExpr(pParse, op, p, 0);
+    yymsp[-1].minor.yy590 = sqlite3PExpr(pParse, op, p, 0);
     /*A-overwrites-B*/
   }
 }
         break;
       case 217: /* expr ::= expr PTR expr */
 {
-  ExprList *pList = sqlite3ExprListAppend(pParse, 0, yymsp[-2].minor.yy454);
-  pList = sqlite3ExprListAppend(pParse, pList, yymsp[0].minor.yy454);
-  yylhsminor.yy454 = sqlite3ExprFunction(pParse, pList, &yymsp[-1].minor.yy0, 0);
+  ExprList *pList = sqlite3ExprListAppend(pParse, 0, yymsp[-2].minor.yy590);
+  pList = sqlite3ExprListAppend(pParse, pList, yymsp[0].minor.yy590);
+  yylhsminor.yy590 = sqlite3ExprFunction(pParse, pList, &yymsp[-1].minor.yy0, 0);
 }
-  yymsp[-2].minor.yy454 = yylhsminor.yy454;
+  yymsp[-2].minor.yy590 = yylhsminor.yy590;
         break;
       case 218: /* between_op ::= BETWEEN */
       case 221: /* in_op ::= IN */ yytestcase(yyruleno==221);
-{yymsp[0].minor.yy144 = 0;}
+{yymsp[0].minor.yy502 = 0;}
         break;
       case 220: /* expr ::= expr between_op expr AND expr */
 {
-  ExprList *pList = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy454);
-  pList = sqlite3ExprListAppend(pParse,pList, yymsp[0].minor.yy454);
-  yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_BETWEEN, yymsp[-4].minor.yy454, 0);
-  if( yymsp[-4].minor.yy454 ){
-    yymsp[-4].minor.yy454->x.pList = pList;
-    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+  ExprList *pList = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy590);
+  pList = sqlite3ExprListAppend(pParse,pList, yymsp[0].minor.yy590);
+  yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_BETWEEN, yymsp[-4].minor.yy590, 0);
+  if( yymsp[-4].minor.yy590 ){
+    yymsp[-4].minor.yy590->x.pList = pList;
+    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy590);
   }else{
     sqlite3ExprListDelete(pParse->db, pList);
   }
-  if( yymsp[-3].minor.yy144 ) yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy454, 0);
+  if( yymsp[-3].minor.yy502 ) yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy590, 0);
 }
         break;
       case 223: /* expr ::= expr in_op LP exprlist RP */
 {
-    if( yymsp[-1].minor.yy14==0 ){
+    if( yymsp[-1].minor.yy402==0 ){
       /* Expressions of the form
       **
       **      expr1 IN ()
@@ -189777,61 +191476,61 @@ static YYACTIONTYPE yy_reduce(
       ** it is or not) and if it is an aggregate, that could change the meaning
       ** of the whole query.
       */
-      Expr *pB = sqlite3ExprInt32(pParse->db, yymsp[-3].minor.yy144!=0);
-      if( !ExprHasProperty(yymsp[-4].minor.yy454, EP_HasFunc) ){
+      Expr *pB = sqlite3ExprInt32(pParse->db, yymsp[-3].minor.yy502!=0);
+      if( !ExprHasProperty(yymsp[-4].minor.yy590, EP_HasFunc) ){
         if( pB ) pB->op2 = 1;
-        sqlite3ExprUnmapAndDelete(pParse, yymsp[-4].minor.yy454);
-        yymsp[-4].minor.yy454 = pB;
+        sqlite3ExprUnmapAndDelete(pParse, yymsp[-4].minor.yy590);
+        yymsp[-4].minor.yy590 = pB;
       }else{
-        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, yymsp[-3].minor.yy144 ? TK_OR : TK_AND, pB, yymsp[-4].minor.yy454);
+        yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, yymsp[-3].minor.yy502 ? TK_OR : TK_AND, pB, yymsp[-4].minor.yy590);
       }
     }else{
-      Expr *pRHS = yymsp[-1].minor.yy14->a[0].pExpr;
-      if( yymsp[-1].minor.yy14->nExpr==1
+      Expr *pRHS = yymsp[-1].minor.yy402->a[0].pExpr;
+      if( yymsp[-1].minor.yy402->nExpr==1
        && sqlite3ExprIsConstant(pParse,pRHS)
        && ExprHasProperty(pRHS, EP_Collate)==0
-       && yymsp[-4].minor.yy454->op!=TK_VECTOR
+       && yymsp[-4].minor.yy590->op!=TK_VECTOR
       ){
-        yymsp[-1].minor.yy14->a[0].pExpr = 0;
-        sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
+        yymsp[-1].minor.yy402->a[0].pExpr = 0;
+        sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy402);
         pRHS = sqlite3PExpr(pParse, TK_UPLUS, pRHS, 0);
-        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_EQ, yymsp[-4].minor.yy454, pRHS);
-      }else if( yymsp[-1].minor.yy14->nExpr==1 && pRHS->op==TK_SELECT ){
-        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy454, 0);
-        sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pRHS->x.pSelect);
+        yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_EQ, yymsp[-4].minor.yy590, pRHS);
+      }else if( yymsp[-1].minor.yy402->nExpr==1 && pRHS->op==TK_SELECT ){
+        yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy590, 0);
+        sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy590, pRHS->x.pSelect);
         pRHS->x.pSelect = 0;
-        sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
+        sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy402);
       }else{
-        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy454, 0);
-        if( yymsp[-4].minor.yy454==0 ){
-          sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
-        }else if( yymsp[-4].minor.yy454->pLeft->op==TK_VECTOR ){
-          int nExpr = yymsp[-4].minor.yy454->pLeft->x.pList->nExpr;
-          Select *pSelectRHS = sqlite3ExprListToValues(pParse, nExpr, yymsp[-1].minor.yy14);
+        yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy590, 0);
+        if( yymsp[-4].minor.yy590==0 ){
+          sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy402);
+        }else if( yymsp[-4].minor.yy590->pLeft->op==TK_VECTOR ){
+          int nExpr = yymsp[-4].minor.yy590->pLeft->x.pList->nExpr;
+          Select *pSelectRHS = sqlite3ExprListToValues(pParse, nExpr, yymsp[-1].minor.yy402);
           if( pSelectRHS ){
             parserDoubleLinkSelect(pParse, pSelectRHS);
-            sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pSelectRHS);
+            sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy590, pSelectRHS);
           }
         }else{
-          yymsp[-4].minor.yy454->x.pList = yymsp[-1].minor.yy14;
-          sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+          yymsp[-4].minor.yy590->x.pList = yymsp[-1].minor.yy402;
+          sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy590);
         }
       }
-      if( yymsp[-3].minor.yy144 ) yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy454, 0);
+      if( yymsp[-3].minor.yy502 ) yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy590, 0);
     }
   }
         break;
       case 224: /* expr ::= LP select RP */
 {
-    yymsp[-2].minor.yy454 = sqlite3PExpr(pParse, TK_SELECT, 0, 0);
-    sqlite3PExprAddSelect(pParse, yymsp[-2].minor.yy454, yymsp[-1].minor.yy555);
+    yymsp[-2].minor.yy590 = sqlite3PExpr(pParse, TK_SELECT, 0, 0);
+    sqlite3PExprAddSelect(pParse, yymsp[-2].minor.yy590, yymsp[-1].minor.yy637);
   }
         break;
       case 225: /* expr ::= expr in_op LP select RP */
 {
-    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy454, 0);
-    sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, yymsp[-1].minor.yy555);
-    if( yymsp[-3].minor.yy144 ) yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy454, 0);
+    yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy590, 0);
+    sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy590, yymsp[-1].minor.yy637);
+    if( yymsp[-3].minor.yy502 ) yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy590, 0);
   }
         break;
       case 226: /* expr ::= expr in_op nm dbnm paren_exprlist */
@@ -189841,58 +191540,58 @@ static YYACTIONTYPE yy_reduce(
     if( pSelect && IN_RENAME_OBJECT ){
       sqlite3RenameTokenMap(pParse, pSrc->a[0].zName, yymsp[-1].minor.yy0.z ? &yymsp[-1].minor.yy0 : &yymsp[-2].minor.yy0);
     }
-    if( yymsp[0].minor.yy14 )  sqlite3SrcListFuncArgs(pParse, pSelect ? pSrc : 0, yymsp[0].minor.yy14);
-    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy454, 0);
-    sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pSelect);
-    if( yymsp[-3].minor.yy144 ) yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy454, 0);
+    if( yymsp[0].minor.yy402 )  sqlite3SrcListFuncArgs(pParse, pSelect ? pSrc : 0, yymsp[0].minor.yy402);
+    yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_IN, yymsp[-4].minor.yy590, 0);
+    sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy590, pSelect);
+    if( yymsp[-3].minor.yy502 ) yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_NOT, yymsp[-4].minor.yy590, 0);
   }
         break;
       case 227: /* expr ::= EXISTS LP select RP */
 {
     Expr *p;
-    p = yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, TK_EXISTS, 0, 0);
-    sqlite3PExprAddSelect(pParse, p, yymsp[-1].minor.yy555);
+    p = yymsp[-3].minor.yy590 = sqlite3PExpr(pParse, TK_EXISTS, 0, 0);
+    sqlite3PExprAddSelect(pParse, p, yymsp[-1].minor.yy637);
   }
         break;
       case 228: /* expr ::= CASE case_operand case_exprlist case_else END */
 {
-  yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, TK_CASE, yymsp[-3].minor.yy454, 0);
-  if( yymsp[-4].minor.yy454 ){
-    yymsp[-4].minor.yy454->x.pList = yymsp[-1].minor.yy454 ? sqlite3ExprListAppend(pParse,yymsp[-2].minor.yy14,yymsp[-1].minor.yy454) : yymsp[-2].minor.yy14;
-    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+  yymsp[-4].minor.yy590 = sqlite3PExpr(pParse, TK_CASE, yymsp[-3].minor.yy590, 0);
+  if( yymsp[-4].minor.yy590 ){
+    yymsp[-4].minor.yy590->x.pList = yymsp[-1].minor.yy590 ? sqlite3ExprListAppend(pParse,yymsp[-2].minor.yy402,yymsp[-1].minor.yy590) : yymsp[-2].minor.yy402;
+    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy590);
   }else{
-    sqlite3ExprListDelete(pParse->db, yymsp[-2].minor.yy14);
-    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy454);
+    sqlite3ExprListDelete(pParse->db, yymsp[-2].minor.yy402);
+    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy590);
   }
 }
         break;
       case 229: /* case_exprlist ::= case_exprlist WHEN expr THEN expr */
 {
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy14, yymsp[-2].minor.yy454);
-  yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy14, yymsp[0].minor.yy454);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy402, yymsp[-2].minor.yy590);
+  yymsp[-4].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-4].minor.yy402, yymsp[0].minor.yy590);
 }
         break;
       case 230: /* case_exprlist ::= WHEN expr THEN expr */
 {
-  yymsp[-3].minor.yy14 = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy454);
-  yymsp[-3].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-3].minor.yy14, yymsp[0].minor.yy454);
+  yymsp[-3].minor.yy402 = sqlite3ExprListAppend(pParse,0, yymsp[-2].minor.yy590);
+  yymsp[-3].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-3].minor.yy402, yymsp[0].minor.yy590);
 }
         break;
       case 235: /* nexprlist ::= nexprlist COMMA expr */
-{yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse,yymsp[-2].minor.yy14,yymsp[0].minor.yy454);}
+{yymsp[-2].minor.yy402 = sqlite3ExprListAppend(pParse,yymsp[-2].minor.yy402,yymsp[0].minor.yy590);}
         break;
       case 236: /* nexprlist ::= expr */
-{yymsp[0].minor.yy14 = sqlite3ExprListAppend(pParse,0,yymsp[0].minor.yy454); /*A-overwrites-Y*/}
+{yymsp[0].minor.yy402 = sqlite3ExprListAppend(pParse,0,yymsp[0].minor.yy590); /*A-overwrites-Y*/}
         break;
       case 238: /* paren_exprlist ::= LP exprlist RP */
       case 243: /* eidlist_opt ::= LP eidlist RP */ yytestcase(yyruleno==243);
-{yymsp[-2].minor.yy14 = yymsp[-1].minor.yy14;}
+{yymsp[-2].minor.yy402 = yymsp[-1].minor.yy402;}
         break;
       case 239: /* cmd ::= createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt */
 {
   sqlite3CreateIndex(pParse, &yymsp[-7].minor.yy0, &yymsp[-6].minor.yy0,
-                     sqlite3SrcListAppend(pParse,0,&yymsp[-4].minor.yy0,0), yymsp[-2].minor.yy14, yymsp[-10].minor.yy144,
-                      &yymsp[-11].minor.yy0, yymsp[0].minor.yy454, SQLITE_SO_ASC, yymsp[-8].minor.yy144, SQLITE_IDXTYPE_APPDEF);
+                     sqlite3SrcListAppend(pParse,0,&yymsp[-4].minor.yy0,0), yymsp[-2].minor.yy402, yymsp[-10].minor.yy502,
+                      &yymsp[-11].minor.yy0, yymsp[0].minor.yy590, SQLITE_SO_ASC, yymsp[-8].minor.yy502, SQLITE_IDXTYPE_APPDEF);
   if( IN_RENAME_OBJECT && pParse->pNewIndex ){
     sqlite3RenameTokenMap(pParse, pParse->pNewIndex->zName, &yymsp[-4].minor.yy0);
   }
@@ -189900,29 +191599,29 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 240: /* uniqueflag ::= UNIQUE */
       case 281: /* raisetype ::= ABORT */ yytestcase(yyruleno==281);
-{yymsp[0].minor.yy144 = OE_Abort;}
+{yymsp[0].minor.yy502 = OE_Abort;}
         break;
       case 241: /* uniqueflag ::= */
-{yymsp[1].minor.yy144 = OE_None;}
+{yymsp[1].minor.yy502 = OE_None;}
         break;
       case 244: /* eidlist ::= eidlist COMMA nm collate sortorder */
 {
-  yymsp[-4].minor.yy14 = parserAddExprIdListTerm(pParse, yymsp[-4].minor.yy14, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy144, yymsp[0].minor.yy144);
+  yymsp[-4].minor.yy402 = parserAddExprIdListTerm(pParse, yymsp[-4].minor.yy402, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy502, yymsp[0].minor.yy502);
 }
         break;
       case 245: /* eidlist ::= nm collate sortorder */
 {
-  yymsp[-2].minor.yy14 = parserAddExprIdListTerm(pParse, 0, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy144, yymsp[0].minor.yy144); /*A-overwrites-Y*/
+  yymsp[-2].minor.yy402 = parserAddExprIdListTerm(pParse, 0, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy502, yymsp[0].minor.yy502); /*A-overwrites-Y*/
 }
         break;
       case 248: /* cmd ::= DROP INDEX ifexists fullname */
-{sqlite3DropIndex(pParse, yymsp[0].minor.yy203, yymsp[-1].minor.yy144);}
+{sqlite3DropIndex(pParse, yymsp[0].minor.yy563, yymsp[-1].minor.yy502);}
         break;
       case 249: /* cmd ::= VACUUM vinto */
-{sqlite3Vacuum(pParse,0,yymsp[0].minor.yy454);}
+{sqlite3Vacuum(pParse,0,yymsp[0].minor.yy590);}
         break;
       case 250: /* cmd ::= VACUUM nm vinto */
-{sqlite3Vacuum(pParse,&yymsp[-1].minor.yy0,yymsp[0].minor.yy454);}
+{sqlite3Vacuum(pParse,&yymsp[-1].minor.yy0,yymsp[0].minor.yy590);}
         break;
       case 253: /* cmd ::= PRAGMA nm dbnm */
 {sqlite3Pragma(pParse,&yymsp[-1].minor.yy0,&yymsp[0].minor.yy0,0,0);}
@@ -189944,12 +191643,12 @@ static YYACTIONTYPE yy_reduce(
   Token all;
   all.z = yymsp[-3].minor.yy0.z;
   all.n = (int)(yymsp[0].minor.yy0.z - yymsp[-3].minor.yy0.z) + yymsp[0].minor.yy0.n;
-  sqlite3FinishTrigger(pParse, yymsp[-1].minor.yy427, &all);
+  sqlite3FinishTrigger(pParse, yymsp[-1].minor.yy319, &all);
 }
         break;
       case 261: /* trigger_decl ::= temp TRIGGER ifnotexists nm dbnm trigger_time trigger_event ON fullname foreach_clause when_clause */
 {
-  sqlite3BeginTrigger(pParse, &yymsp[-7].minor.yy0, &yymsp[-6].minor.yy0, yymsp[-5].minor.yy144, yymsp[-4].minor.yy286.a, yymsp[-4].minor.yy286.b, yymsp[-2].minor.yy203, yymsp[0].minor.yy454, yymsp[-10].minor.yy144, yymsp[-8].minor.yy144);
+  sqlite3BeginTrigger(pParse, &yymsp[-7].minor.yy0, &yymsp[-6].minor.yy0, yymsp[-5].minor.yy502, yymsp[-4].minor.yy28.a, yymsp[-4].minor.yy28.b, yymsp[-2].minor.yy563, yymsp[0].minor.yy590, yymsp[-10].minor.yy502, yymsp[-8].minor.yy502);
   yymsp[-10].minor.yy0 = (yymsp[-6].minor.yy0.n==0?yymsp[-7].minor.yy0:yymsp[-6].minor.yy0); /*A-overwrites-T*/
 #ifdef SQLITE_DEBUG
   assert( pParse->isCreate ); /* Set by createkw reduce action */
@@ -189958,38 +191657,38 @@ static YYACTIONTYPE yy_reduce(
 }
         break;
       case 262: /* trigger_time ::= BEFORE|AFTER */
-{ yymsp[0].minor.yy144 = yymsp[0].major; /*A-overwrites-X*/ }
+{ yymsp[0].minor.yy502 = yymsp[0].major; /*A-overwrites-X*/ }
         break;
       case 263: /* trigger_time ::= INSTEAD OF */
-{ yymsp[-1].minor.yy144 = TK_INSTEAD;}
+{ yymsp[-1].minor.yy502 = TK_INSTEAD;}
         break;
       case 264: /* trigger_time ::= */
-{ yymsp[1].minor.yy144 = TK_BEFORE; }
+{ yymsp[1].minor.yy502 = TK_BEFORE; }
         break;
       case 265: /* trigger_event ::= DELETE|INSERT */
       case 266: /* trigger_event ::= UPDATE */ yytestcase(yyruleno==266);
-{yymsp[0].minor.yy286.a = yymsp[0].major; /*A-overwrites-X*/ yymsp[0].minor.yy286.b = 0;}
+{yymsp[0].minor.yy28.a = yymsp[0].major; /*A-overwrites-X*/ yymsp[0].minor.yy28.b = 0;}
         break;
       case 267: /* trigger_event ::= UPDATE OF idlist */
-{yymsp[-2].minor.yy286.a = TK_UPDATE; yymsp[-2].minor.yy286.b = yymsp[0].minor.yy132;}
+{yymsp[-2].minor.yy28.a = TK_UPDATE; yymsp[-2].minor.yy28.b = yymsp[0].minor.yy204;}
         break;
       case 268: /* when_clause ::= */
       case 286: /* key_opt ::= */ yytestcase(yyruleno==286);
-{ yymsp[1].minor.yy454 = 0; }
+{ yymsp[1].minor.yy590 = 0; }
         break;
       case 269: /* when_clause ::= WHEN expr */
       case 287: /* key_opt ::= KEY expr */ yytestcase(yyruleno==287);
-{ yymsp[-1].minor.yy454 = yymsp[0].minor.yy454; }
+{ yymsp[-1].minor.yy590 = yymsp[0].minor.yy590; }
         break;
       case 270: /* trigger_cmd_list ::= trigger_cmd_list trigger_cmd SEMI */
 {
-  yymsp[-2].minor.yy427->pLast->pNext = yymsp[-1].minor.yy427;
-  yymsp[-2].minor.yy427->pLast = yymsp[-1].minor.yy427;
+  yymsp[-2].minor.yy319->pLast->pNext = yymsp[-1].minor.yy319;
+  yymsp[-2].minor.yy319->pLast = yymsp[-1].minor.yy319;
 }
         break;
       case 271: /* trigger_cmd_list ::= trigger_cmd SEMI */
 {
-  yymsp[-1].minor.yy427->pLast = yymsp[-1].minor.yy427;
+  yymsp[-1].minor.yy319->pLast = yymsp[-1].minor.yy319;
 }
         break;
       case 272: /* tridxby ::= INDEXED BY nm */
@@ -190007,58 +191706,58 @@ static YYACTIONTYPE yy_reduce(
 }
         break;
       case 274: /* trigger_cmd ::= UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt */
-{yylhsminor.yy427 = sqlite3TriggerUpdateStep(pParse, yymsp[-6].minor.yy203, yymsp[-2].minor.yy203, yymsp[-3].minor.yy14, yymsp[-1].minor.yy454, yymsp[-7].minor.yy144, yymsp[-8].minor.yy0.z, yymsp[0].minor.yy168);}
-  yymsp[-8].minor.yy427 = yylhsminor.yy427;
+{yylhsminor.yy319 = sqlite3TriggerUpdateStep(pParse, yymsp[-6].minor.yy563, yymsp[-2].minor.yy563, yymsp[-3].minor.yy402, yymsp[-1].minor.yy590, yymsp[-7].minor.yy502, yymsp[-8].minor.yy0.z, yymsp[0].minor.yy342);}
+  yymsp[-8].minor.yy319 = yylhsminor.yy319;
         break;
       case 275: /* trigger_cmd ::= scanpt insert_cmd INTO xfullname idlist_opt select upsert scanpt */
 {
-   yylhsminor.yy427 = sqlite3TriggerInsertStep(pParse,yymsp[-4].minor.yy203,yymsp[-3].minor.yy132,yymsp[-2].minor.yy555,yymsp[-6].minor.yy144,yymsp[-1].minor.yy122,yymsp[-7].minor.yy168,yymsp[0].minor.yy168);/*yylhsminor.yy427-overwrites-yymsp[-6].minor.yy144*/
+   yylhsminor.yy319 = sqlite3TriggerInsertStep(pParse,yymsp[-4].minor.yy563,yymsp[-3].minor.yy204,yymsp[-2].minor.yy637,yymsp[-6].minor.yy502,yymsp[-1].minor.yy403,yymsp[-7].minor.yy342,yymsp[0].minor.yy342);/*yylhsminor.yy319-overwrites-yymsp[-6].minor.yy502*/
 }
-  yymsp[-7].minor.yy427 = yylhsminor.yy427;
+  yymsp[-7].minor.yy319 = yylhsminor.yy319;
         break;
       case 276: /* trigger_cmd ::= DELETE FROM xfullname tridxby where_opt scanpt */
-{yylhsminor.yy427 = sqlite3TriggerDeleteStep(pParse, yymsp[-3].minor.yy203, yymsp[-1].minor.yy454, yymsp[-5].minor.yy0.z, yymsp[0].minor.yy168);}
-  yymsp[-5].minor.yy427 = yylhsminor.yy427;
+{yylhsminor.yy319 = sqlite3TriggerDeleteStep(pParse, yymsp[-3].minor.yy563, yymsp[-1].minor.yy590, yymsp[-5].minor.yy0.z, yymsp[0].minor.yy342);}
+  yymsp[-5].minor.yy319 = yylhsminor.yy319;
         break;
       case 277: /* trigger_cmd ::= scanpt select scanpt */
-{yylhsminor.yy427 = sqlite3TriggerSelectStep(pParse->db, yymsp[-1].minor.yy555, yymsp[-2].minor.yy168, yymsp[0].minor.yy168); /*yylhsminor.yy427-overwrites-yymsp[-1].minor.yy555*/}
-  yymsp[-2].minor.yy427 = yylhsminor.yy427;
+{yylhsminor.yy319 = sqlite3TriggerSelectStep(pParse->db, yymsp[-1].minor.yy637, yymsp[-2].minor.yy342, yymsp[0].minor.yy342); /*yylhsminor.yy319-overwrites-yymsp[-1].minor.yy637*/}
+  yymsp[-2].minor.yy319 = yylhsminor.yy319;
         break;
       case 278: /* expr ::= RAISE LP IGNORE RP */
 {
-  yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, TK_RAISE, 0, 0);
-  if( yymsp[-3].minor.yy454 ){
-    yymsp[-3].minor.yy454->affExpr = OE_Ignore;
+  yymsp[-3].minor.yy590 = sqlite3PExpr(pParse, TK_RAISE, 0, 0);
+  if( yymsp[-3].minor.yy590 ){
+    yymsp[-3].minor.yy590->affExpr = OE_Ignore;
   }
 }
         break;
       case 279: /* expr ::= RAISE LP raisetype COMMA expr RP */
 {
-  yymsp[-5].minor.yy454 = sqlite3PExpr(pParse, TK_RAISE, yymsp[-1].minor.yy454, 0);
-  if( yymsp[-5].minor.yy454 ) {
-    yymsp[-5].minor.yy454->affExpr = (char)yymsp[-3].minor.yy144;
+  yymsp[-5].minor.yy590 = sqlite3PExpr(pParse, TK_RAISE, yymsp[-1].minor.yy590, 0);
+  if( yymsp[-5].minor.yy590 ) {
+    yymsp[-5].minor.yy590->affExpr = (char)yymsp[-3].minor.yy502;
   }
 }
         break;
       case 280: /* raisetype ::= ROLLBACK */
-{yymsp[0].minor.yy144 = OE_Rollback;}
+{yymsp[0].minor.yy502 = OE_Rollback;}
         break;
       case 282: /* raisetype ::= FAIL */
-{yymsp[0].minor.yy144 = OE_Fail;}
+{yymsp[0].minor.yy502 = OE_Fail;}
         break;
       case 283: /* cmd ::= DROP TRIGGER ifexists fullname */
 {
-  sqlite3DropTrigger(pParse,yymsp[0].minor.yy203,yymsp[-1].minor.yy144);
+  sqlite3DropTrigger(pParse,yymsp[0].minor.yy563,yymsp[-1].minor.yy502);
 }
         break;
       case 284: /* cmd ::= ATTACH database_kw_opt expr AS expr key_opt */
 {
-  sqlite3Attach(pParse, yymsp[-3].minor.yy454, yymsp[-1].minor.yy454, yymsp[0].minor.yy454);
+  sqlite3Attach(pParse, yymsp[-3].minor.yy590, yymsp[-1].minor.yy590, yymsp[0].minor.yy590);
 }
         break;
       case 285: /* cmd ::= DETACH database_kw_opt expr */
 {
-  sqlite3Detach(pParse, yymsp[0].minor.yy454);
+  sqlite3Detach(pParse, yymsp[0].minor.yy590);
 }
         break;
       case 288: /* cmd ::= REINDEX */
@@ -190075,7 +191774,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 292: /* cmd ::= ALTER TABLE fullname RENAME TO nm */
 {
-  sqlite3AlterRenameTable(pParse,yymsp[-3].minor.yy203,&yymsp[0].minor.yy0);
+  sqlite3AlterRenameTable(pParse,yymsp[-3].minor.yy563,&yymsp[0].minor.yy0);
 }
         break;
       case 293: /* cmd ::= alter_add carglist */
@@ -190087,44 +191786,44 @@ static YYACTIONTYPE yy_reduce(
       case 294: /* alter_add ::= ALTER TABLE fullname ADD kwcolumn_opt nm typetoken */
 {
   disableLookaside(pParse);
-  sqlite3AlterBeginAddColumn(pParse, yymsp[-4].minor.yy203);
+  sqlite3AlterBeginAddColumn(pParse, yymsp[-4].minor.yy563);
   sqlite3AddColumn(pParse, yymsp[-1].minor.yy0, yymsp[0].minor.yy0);
   yymsp[-6].minor.yy0 = yymsp[-1].minor.yy0;
 }
         break;
       case 295: /* cmd ::= ALTER TABLE fullname DROP kwcolumn_opt nm */
 {
-  sqlite3AlterDropColumn(pParse, yymsp[-3].minor.yy203, &yymsp[0].minor.yy0);
+  sqlite3AlterDropColumn(pParse, yymsp[-3].minor.yy563, &yymsp[0].minor.yy0);
 }
         break;
       case 296: /* cmd ::= ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm */
 {
-  sqlite3AlterRenameColumn(pParse, yymsp[-5].minor.yy203, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0);
+  sqlite3AlterRenameColumn(pParse, yymsp[-5].minor.yy563, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0);
 }
         break;
       case 297: /* cmd ::= ALTER TABLE fullname DROP CONSTRAINT nm */
 {
-  sqlite3AlterDropConstraint(pParse, yymsp[-3].minor.yy203, &yymsp[0].minor.yy0, 0);
+  sqlite3AlterDropConstraint(pParse, yymsp[-3].minor.yy563, &yymsp[0].minor.yy0, 0);
 }
         break;
       case 298: /* cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL */
 {
-  sqlite3AlterDropConstraint(pParse, yymsp[-6].minor.yy203, 0, &yymsp[-3].minor.yy0);
+  sqlite3AlterDropConstraint(pParse, yymsp[-6].minor.yy563, 0, &yymsp[-3].minor.yy0);
 }
         break;
       case 299: /* cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf */
 {
-  sqlite3AlterSetNotNull(pParse, yymsp[-7].minor.yy203, &yymsp[-4].minor.yy0, &yymsp[-2].minor.yy0);
+  sqlite3AlterSetNotNull(pParse, yymsp[-7].minor.yy563, &yymsp[-4].minor.yy0, &yymsp[-2].minor.yy0);
 }
         break;
       case 300: /* cmd ::= ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf */
 {
-  sqlite3AlterAddConstraint(pParse, yymsp[-8].minor.yy203, &yymsp[-6].minor.yy0, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy0.z+1, (yymsp[-1].minor.yy0.z-yymsp[-3].minor.yy0.z-1), yymsp[-2].minor.yy454);
+  sqlite3AlterAddConstraint(pParse, yymsp[-8].minor.yy563, &yymsp[-6].minor.yy0, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy0.z+1, (yymsp[-1].minor.yy0.z-yymsp[-3].minor.yy0.z-1), yymsp[-2].minor.yy590);
 }
         break;
       case 301: /* cmd ::= ALTER TABLE fullname ADD CHECK LP expr RP onconf */
 {
-  sqlite3AlterAddConstraint(pParse, yymsp[-6].minor.yy203, &yymsp[-4].minor.yy0, 0, yymsp[-3].minor.yy0.z+1, (yymsp[-1].minor.yy0.z-yymsp[-3].minor.yy0.z-1), yymsp[-2].minor.yy454);
+  sqlite3AlterAddConstraint(pParse, yymsp[-6].minor.yy563, &yymsp[-4].minor.yy0, 0, yymsp[-3].minor.yy0.z+1, (yymsp[-1].minor.yy0.z-yymsp[-3].minor.yy0.z-1), yymsp[-2].minor.yy590);
 }
         break;
       case 302: /* cmd ::= create_vtab */
@@ -190135,7 +191834,7 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 304: /* create_vtab ::= createkw VIRTUAL TABLE ifnotexists nm dbnm USING nm */
 {
-    sqlite3VtabBeginParse(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0, yymsp[-4].minor.yy144);
+    sqlite3VtabBeginParse(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0, yymsp[-4].minor.yy502);
 }
         break;
       case 305: /* vtabarg ::= */
@@ -190148,20 +191847,20 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 309: /* with ::= WITH wqlist */
       case 310: /* with ::= WITH RECURSIVE wqlist */ yytestcase(yyruleno==310);
-{ sqlite3WithPush(pParse, yymsp[0].minor.yy59, 1); }
+{ sqlite3WithPush(pParse, yymsp[0].minor.yy125, 1); }
         break;
       case 311: /* wqas ::= AS */
-{yymsp[0].minor.yy462 = M10d_Any;}
+{yymsp[0].minor.yy444 = M10d_Any;}
         break;
       case 312: /* wqas ::= AS MATERIALIZED */
-{yymsp[-1].minor.yy462 = M10d_Yes;}
+{yymsp[-1].minor.yy444 = M10d_Yes;}
         break;
       case 313: /* wqas ::= AS NOT MATERIALIZED */
-{yymsp[-2].minor.yy462 = M10d_No;}
+{yymsp[-2].minor.yy444 = M10d_No;}
         break;
       case 314: /* wqitem ::= withnm eidlist_opt wqas LP select RP */
 {
-  yymsp[-5].minor.yy67 = sqlite3CteNew(pParse, &yymsp[-5].minor.yy0, yymsp[-4].minor.yy14, yymsp[-1].minor.yy555, yymsp[-3].minor.yy462); /*A-overwrites-X*/
+  yymsp[-5].minor.yy361 = sqlite3CteNew(pParse, &yymsp[-5].minor.yy0, yymsp[-4].minor.yy402, yymsp[-1].minor.yy637, yymsp[-3].minor.yy444); /*A-overwrites-X*/
 }
         break;
       case 315: /* withnm ::= nm */
@@ -190169,225 +191868,224 @@ static YYACTIONTYPE yy_reduce(
         break;
       case 316: /* wqlist ::= wqitem */
 {
-  yymsp[0].minor.yy59 = sqlite3WithAdd(pParse, 0, yymsp[0].minor.yy67); /*A-overwrites-X*/
+  yymsp[0].minor.yy125 = sqlite3WithAdd(pParse, 0, yymsp[0].minor.yy361); /*A-overwrites-X*/
 }
         break;
       case 317: /* wqlist ::= wqlist COMMA wqitem */
 {
-  yymsp[-2].minor.yy59 = sqlite3WithAdd(pParse, yymsp[-2].minor.yy59, yymsp[0].minor.yy67);
+  yymsp[-2].minor.yy125 = sqlite3WithAdd(pParse, yymsp[-2].minor.yy125, yymsp[0].minor.yy361);
 }
         break;
-      case 318: /* windowdefn_list ::= windowdefn_list COMMA windowdefn */
+      case 318: /* windowdefn_list ::= windowdefn */
+      case 343: /* filter_over ::= over_clause */ yytestcase(yyruleno==343);
 {
-  assert( yymsp[0].minor.yy211!=0 );
-  sqlite3WindowChain(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy211);
-  yymsp[0].minor.yy211->pNextWin = yymsp[-2].minor.yy211;
-  yylhsminor.yy211 = yymsp[0].minor.yy211;
+  yylhsminor.yy483 = yymsp[0].minor.yy483;
 }
-  yymsp[-2].minor.yy211 = yylhsminor.yy211;
+  yymsp[0].minor.yy483 = yylhsminor.yy483;
         break;
-      case 319: /* windowdefn ::= nm AS LP window RP */
+      case 319: /* windowdefn_list ::= windowdefn_list COMMA windowdefn */
 {
-  if( ALWAYS(yymsp[-1].minor.yy211) ){
-    yymsp[-1].minor.yy211->zName = sqlite3DbStrNDup(pParse->db, yymsp[-4].minor.yy0.z, yymsp[-4].minor.yy0.n);
+  assert( yymsp[0].minor.yy483!=0 );
+  yymsp[0].minor.yy483->pNextWin = yymsp[-2].minor.yy483;
+  yylhsminor.yy483 = yymsp[0].minor.yy483;
+}
+  yymsp[-2].minor.yy483 = yylhsminor.yy483;
+        break;
+      case 320: /* windowdefn ::= nm AS LP window RP */
+{
+  if( ALWAYS(yymsp[-1].minor.yy483) ){
+    yymsp[-1].minor.yy483->zName = sqlite3DbStrNDup(pParse->db, yymsp[-4].minor.yy0.z, yymsp[-4].minor.yy0.n);
   }
-  yylhsminor.yy211 = yymsp[-1].minor.yy211;
+  yylhsminor.yy483 = yymsp[-1].minor.yy483;
 }
-  yymsp[-4].minor.yy211 = yylhsminor.yy211;
+  yymsp[-4].minor.yy483 = yylhsminor.yy483;
         break;
-      case 320: /* window ::= PARTITION BY nexprlist orderby_opt frame_opt */
+      case 321: /* window ::= PARTITION BY nexprlist orderby_opt frame_opt */
 {
-  yymsp[-4].minor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy14, yymsp[-1].minor.yy14, 0);
-}
-        break;
-      case 321: /* window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
-{
-  yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy14, yymsp[-1].minor.yy14, &yymsp[-5].minor.yy0);
-}
-  yymsp[-5].minor.yy211 = yylhsminor.yy211;
-        break;
-      case 322: /* window ::= ORDER BY sortlist frame_opt */
-{
-  yymsp[-3].minor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, 0, yymsp[-1].minor.yy14, 0);
+  yymsp[-4].minor.yy483 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy483, yymsp[-2].minor.yy402, yymsp[-1].minor.yy402, 0);
 }
         break;
-      case 323: /* window ::= nm ORDER BY sortlist frame_opt */
+      case 322: /* window ::= nm PARTITION BY nexprlist orderby_opt frame_opt */
 {
-  yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, 0, yymsp[-1].minor.yy14, &yymsp[-4].minor.yy0);
+  yylhsminor.yy483 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy483, yymsp[-2].minor.yy402, yymsp[-1].minor.yy402, &yymsp[-5].minor.yy0);
 }
-  yymsp[-4].minor.yy211 = yylhsminor.yy211;
+  yymsp[-5].minor.yy483 = yylhsminor.yy483;
         break;
-      case 324: /* window ::= nm frame_opt */
+      case 323: /* window ::= ORDER BY sortlist frame_opt */
 {
-  yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, 0, 0, &yymsp[-1].minor.yy0);
-}
-  yymsp[-1].minor.yy211 = yylhsminor.yy211;
-        break;
-      case 325: /* frame_opt ::= */
-{
-  yymsp[1].minor.yy211 = sqlite3WindowAlloc(pParse, 0, TK_UNBOUNDED, 0, TK_CURRENT, 0, 0);
+  yymsp[-3].minor.yy483 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy483, 0, yymsp[-1].minor.yy402, 0);
 }
         break;
-      case 326: /* frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
+      case 324: /* window ::= nm ORDER BY sortlist frame_opt */
 {
-  yylhsminor.yy211 = sqlite3WindowAlloc(pParse, yymsp[-2].minor.yy144, yymsp[-1].minor.yy509.eType, yymsp[-1].minor.yy509.pExpr, TK_CURRENT, 0, yymsp[0].minor.yy462);
+  yylhsminor.yy483 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy483, 0, yymsp[-1].minor.yy402, &yymsp[-4].minor.yy0);
 }
-  yymsp[-2].minor.yy211 = yylhsminor.yy211;
+  yymsp[-4].minor.yy483 = yylhsminor.yy483;
         break;
-      case 327: /* frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
+      case 325: /* window ::= nm frame_opt */
 {
-  yylhsminor.yy211 = sqlite3WindowAlloc(pParse, yymsp[-5].minor.yy144, yymsp[-3].minor.yy509.eType, yymsp[-3].minor.yy509.pExpr, yymsp[-1].minor.yy509.eType, yymsp[-1].minor.yy509.pExpr, yymsp[0].minor.yy462);
+  yylhsminor.yy483 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy483, 0, 0, &yymsp[-1].minor.yy0);
 }
-  yymsp[-5].minor.yy211 = yylhsminor.yy211;
+  yymsp[-1].minor.yy483 = yylhsminor.yy483;
         break;
-      case 329: /* frame_bound_s ::= frame_bound */
-      case 331: /* frame_bound_e ::= frame_bound */ yytestcase(yyruleno==331);
-{yylhsminor.yy509 = yymsp[0].minor.yy509;}
-  yymsp[0].minor.yy509 = yylhsminor.yy509;
-        break;
-      case 330: /* frame_bound_s ::= UNBOUNDED PRECEDING */
-      case 332: /* frame_bound_e ::= UNBOUNDED FOLLOWING */ yytestcase(yyruleno==332);
-      case 334: /* frame_bound ::= CURRENT ROW */ yytestcase(yyruleno==334);
-{yylhsminor.yy509.eType = yymsp[-1].major; yylhsminor.yy509.pExpr = 0;}
-  yymsp[-1].minor.yy509 = yylhsminor.yy509;
-        break;
-      case 333: /* frame_bound ::= expr PRECEDING|FOLLOWING */
-{yylhsminor.yy509.eType = yymsp[0].major; yylhsminor.yy509.pExpr = yymsp[-1].minor.yy454;}
-  yymsp[-1].minor.yy509 = yylhsminor.yy509;
-        break;
-      case 335: /* frame_exclude_opt ::= */
-{yymsp[1].minor.yy462 = 0;}
-        break;
-      case 336: /* frame_exclude_opt ::= EXCLUDE frame_exclude */
-{yymsp[-1].minor.yy462 = yymsp[0].minor.yy462;}
-        break;
-      case 337: /* frame_exclude ::= NO OTHERS */
-      case 338: /* frame_exclude ::= CURRENT ROW */ yytestcase(yyruleno==338);
-{yymsp[-1].minor.yy462 = yymsp[-1].major; /*A-overwrites-X*/}
-        break;
-      case 339: /* frame_exclude ::= GROUP|TIES */
-{yymsp[0].minor.yy462 = yymsp[0].major; /*A-overwrites-X*/}
-        break;
-      case 340: /* window_clause ::= WINDOW windowdefn_list */
-{ yymsp[-1].minor.yy211 = yymsp[0].minor.yy211; }
-        break;
-      case 341: /* filter_over ::= filter_clause over_clause */
+      case 326: /* frame_opt ::= */
 {
-  if( yymsp[0].minor.yy211 ){
-    yymsp[0].minor.yy211->pFilter = yymsp[-1].minor.yy454;
+  yymsp[1].minor.yy483 = sqlite3WindowAlloc(pParse, 0, TK_UNBOUNDED, 0, TK_CURRENT, 0, 0);
+}
+        break;
+      case 327: /* frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt */
+{
+  yylhsminor.yy483 = sqlite3WindowAlloc(pParse, yymsp[-2].minor.yy502, yymsp[-1].minor.yy205.eType, yymsp[-1].minor.yy205.pExpr, TK_CURRENT, 0, yymsp[0].minor.yy444);
+}
+  yymsp[-2].minor.yy483 = yylhsminor.yy483;
+        break;
+      case 328: /* frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt */
+{
+  yylhsminor.yy483 = sqlite3WindowAlloc(pParse, yymsp[-5].minor.yy502, yymsp[-3].minor.yy205.eType, yymsp[-3].minor.yy205.pExpr, yymsp[-1].minor.yy205.eType, yymsp[-1].minor.yy205.pExpr, yymsp[0].minor.yy444);
+}
+  yymsp[-5].minor.yy483 = yylhsminor.yy483;
+        break;
+      case 330: /* frame_bound_s ::= frame_bound */
+      case 332: /* frame_bound_e ::= frame_bound */ yytestcase(yyruleno==332);
+{yylhsminor.yy205 = yymsp[0].minor.yy205;}
+  yymsp[0].minor.yy205 = yylhsminor.yy205;
+        break;
+      case 331: /* frame_bound_s ::= UNBOUNDED PRECEDING */
+      case 333: /* frame_bound_e ::= UNBOUNDED FOLLOWING */ yytestcase(yyruleno==333);
+      case 335: /* frame_bound ::= CURRENT ROW */ yytestcase(yyruleno==335);
+{yylhsminor.yy205.eType = yymsp[-1].major; yylhsminor.yy205.pExpr = 0;}
+  yymsp[-1].minor.yy205 = yylhsminor.yy205;
+        break;
+      case 334: /* frame_bound ::= expr PRECEDING|FOLLOWING */
+{yylhsminor.yy205.eType = yymsp[0].major; yylhsminor.yy205.pExpr = yymsp[-1].minor.yy590;}
+  yymsp[-1].minor.yy205 = yylhsminor.yy205;
+        break;
+      case 336: /* frame_exclude_opt ::= */
+{yymsp[1].minor.yy444 = 0;}
+        break;
+      case 337: /* frame_exclude_opt ::= EXCLUDE frame_exclude */
+{yymsp[-1].minor.yy444 = yymsp[0].minor.yy444;}
+        break;
+      case 338: /* frame_exclude ::= NO OTHERS */
+      case 339: /* frame_exclude ::= CURRENT ROW */ yytestcase(yyruleno==339);
+{yymsp[-1].minor.yy444 = yymsp[-1].major; /*A-overwrites-X*/}
+        break;
+      case 340: /* frame_exclude ::= GROUP|TIES */
+{yymsp[0].minor.yy444 = yymsp[0].major; /*A-overwrites-X*/}
+        break;
+      case 341: /* window_clause ::= WINDOW windowdefn_list */
+{ yymsp[-1].minor.yy483 = yymsp[0].minor.yy483; }
+        break;
+      case 342: /* filter_over ::= filter_clause over_clause */
+{
+  if( yymsp[0].minor.yy483 ){
+    yymsp[0].minor.yy483->pFilter = yymsp[-1].minor.yy590;
   }else{
-    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy454);
+    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy590);
   }
-  yylhsminor.yy211 = yymsp[0].minor.yy211;
+  yylhsminor.yy483 = yymsp[0].minor.yy483;
 }
-  yymsp[-1].minor.yy211 = yylhsminor.yy211;
+  yymsp[-1].minor.yy483 = yylhsminor.yy483;
         break;
-      case 342: /* filter_over ::= over_clause */
+      case 344: /* filter_over ::= filter_clause */
 {
-  yylhsminor.yy211 = yymsp[0].minor.yy211;
-}
-  yymsp[0].minor.yy211 = yylhsminor.yy211;
-        break;
-      case 343: /* filter_over ::= filter_clause */
-{
-  yylhsminor.yy211 = (Window*)sqlite3DbMallocZero(pParse->db, sizeof(Window));
-  if( yylhsminor.yy211 ){
-    yylhsminor.yy211->eFrmType = TK_FILTER;
-    yylhsminor.yy211->pFilter = yymsp[0].minor.yy454;
+  yylhsminor.yy483 = (Window*)sqlite3DbMallocZero(pParse->db, sizeof(Window));
+  if( yylhsminor.yy483 ){
+    yylhsminor.yy483->eFrmType = TK_FILTER;
+    yylhsminor.yy483->pFilter = yymsp[0].minor.yy590;
   }else{
-    sqlite3ExprDelete(pParse->db, yymsp[0].minor.yy454);
+    sqlite3ExprDelete(pParse->db, yymsp[0].minor.yy590);
   }
 }
-  yymsp[0].minor.yy211 = yylhsminor.yy211;
+  yymsp[0].minor.yy483 = yylhsminor.yy483;
         break;
-      case 344: /* over_clause ::= OVER LP window RP */
+      case 345: /* over_clause ::= OVER LP window RP */
 {
-  yymsp[-3].minor.yy211 = yymsp[-1].minor.yy211;
-  assert( yymsp[-3].minor.yy211!=0 );
+  yymsp[-3].minor.yy483 = yymsp[-1].minor.yy483;
+  assert( yymsp[-3].minor.yy483!=0 );
 }
         break;
-      case 345: /* over_clause ::= OVER nm */
+      case 346: /* over_clause ::= OVER nm */
 {
-  yymsp[-1].minor.yy211 = (Window*)sqlite3DbMallocZero(pParse->db, sizeof(Window));
-  if( yymsp[-1].minor.yy211 ){
-    yymsp[-1].minor.yy211->zName = sqlite3DbStrNDup(pParse->db, yymsp[0].minor.yy0.z, yymsp[0].minor.yy0.n);
+  yymsp[-1].minor.yy483 = (Window*)sqlite3DbMallocZero(pParse->db, sizeof(Window));
+  if( yymsp[-1].minor.yy483 ){
+    yymsp[-1].minor.yy483->zName = sqlite3DbStrNDup(pParse->db, yymsp[0].minor.yy0.z, yymsp[0].minor.yy0.n);
   }
 }
         break;
-      case 346: /* filter_clause ::= FILTER LP WHERE expr RP */
-{ yymsp[-4].minor.yy454 = yymsp[-1].minor.yy454; }
+      case 347: /* filter_clause ::= FILTER LP WHERE expr RP */
+{ yymsp[-4].minor.yy590 = yymsp[-1].minor.yy590; }
         break;
-      case 347: /* term ::= QNUMBER */
+      case 348: /* term ::= QNUMBER */
 {
-  yylhsminor.yy454=tokenExpr(pParse,yymsp[0].major,yymsp[0].minor.yy0);
-  sqlite3DequoteNumber(pParse, yylhsminor.yy454);
+  yylhsminor.yy590=tokenExpr(pParse,yymsp[0].major,yymsp[0].minor.yy0);
+  sqlite3DequoteNumber(pParse, yylhsminor.yy590);
 }
-  yymsp[0].minor.yy454 = yylhsminor.yy454;
+  yymsp[0].minor.yy590 = yylhsminor.yy590;
         break;
       default:
-      /* (348) input ::= cmdlist */ yytestcase(yyruleno==348);
-      /* (349) cmdlist ::= cmdlist ecmd */ yytestcase(yyruleno==349);
-      /* (350) cmdlist ::= ecmd (OPTIMIZED OUT) */ assert(yyruleno!=350);
-      /* (351) ecmd ::= SEMI */ yytestcase(yyruleno==351);
-      /* (352) ecmd ::= cmdx SEMI */ yytestcase(yyruleno==352);
-      /* (353) ecmd ::= explain cmdx SEMI (NEVER REDUCES) */ assert(yyruleno!=353);
-      /* (354) trans_opt ::= */ yytestcase(yyruleno==354);
-      /* (355) trans_opt ::= TRANSACTION */ yytestcase(yyruleno==355);
-      /* (356) trans_opt ::= TRANSACTION nm */ yytestcase(yyruleno==356);
-      /* (357) savepoint_opt ::= SAVEPOINT */ yytestcase(yyruleno==357);
-      /* (358) savepoint_opt ::= */ yytestcase(yyruleno==358);
-      /* (359) cmd ::= create_table create_table_args */ yytestcase(yyruleno==359);
-      /* (360) table_option_set ::= table_option (OPTIMIZED OUT) */ assert(yyruleno!=360);
-      /* (361) columnlist ::= columnlist COMMA columnname carglist */ yytestcase(yyruleno==361);
-      /* (362) columnlist ::= columnname carglist */ yytestcase(yyruleno==362);
-      /* (363) nm ::= ID|INDEXED|JOIN_KW */ yytestcase(yyruleno==363);
-      /* (364) nm ::= STRING */ yytestcase(yyruleno==364);
-      /* (365) typetoken ::= typename */ yytestcase(yyruleno==365);
-      /* (366) typename ::= ID|STRING */ yytestcase(yyruleno==366);
-      /* (367) signed ::= plus_num (OPTIMIZED OUT) */ assert(yyruleno!=367);
-      /* (368) signed ::= minus_num (OPTIMIZED OUT) */ assert(yyruleno!=368);
-      /* (369) carglist ::= carglist ccons */ yytestcase(yyruleno==369);
-      /* (370) carglist ::= */ yytestcase(yyruleno==370);
-      /* (371) ccons ::= NULL onconf */ yytestcase(yyruleno==371);
-      /* (372) ccons ::= GENERATED ALWAYS AS generated */ yytestcase(yyruleno==372);
-      /* (373) ccons ::= AS generated */ yytestcase(yyruleno==373);
-      /* (374) conslist_opt ::= COMMA conslist */ yytestcase(yyruleno==374);
-      /* (375) conslist ::= conslist tconscomma tcons */ yytestcase(yyruleno==375);
-      /* (376) conslist ::= tcons (OPTIMIZED OUT) */ assert(yyruleno!=376);
-      /* (377) tconscomma ::= */ yytestcase(yyruleno==377);
-      /* (378) defer_subclause_opt ::= defer_subclause (OPTIMIZED OUT) */ assert(yyruleno!=378);
-      /* (379) resolvetype ::= raisetype (OPTIMIZED OUT) */ assert(yyruleno!=379);
-      /* (380) selectnowith ::= oneselect (OPTIMIZED OUT) */ assert(yyruleno!=380);
-      /* (381) oneselect ::= values */ yytestcase(yyruleno==381);
-      /* (382) sclp ::= selcollist COMMA */ yytestcase(yyruleno==382);
-      /* (383) as ::= ID|STRING */ yytestcase(yyruleno==383);
-      /* (384) indexed_opt ::= indexed_by (OPTIMIZED OUT) */ assert(yyruleno!=384);
-      /* (385) returning ::= */ yytestcase(yyruleno==385);
-      /* (386) expr ::= term (OPTIMIZED OUT) */ assert(yyruleno!=386);
-      /* (387) likeop ::= LIKE_KW|MATCH */ yytestcase(yyruleno==387);
-      /* (388) case_operand ::= expr */ yytestcase(yyruleno==388);
-      /* (389) exprlist ::= nexprlist */ yytestcase(yyruleno==389);
-      /* (390) nmnum ::= plus_num (OPTIMIZED OUT) */ assert(yyruleno!=390);
-      /* (391) nmnum ::= nm (OPTIMIZED OUT) */ assert(yyruleno!=391);
-      /* (392) nmnum ::= ON */ yytestcase(yyruleno==392);
-      /* (393) nmnum ::= DELETE */ yytestcase(yyruleno==393);
-      /* (394) nmnum ::= DEFAULT */ yytestcase(yyruleno==394);
-      /* (395) plus_num ::= INTEGER|FLOAT */ yytestcase(yyruleno==395);
-      /* (396) foreach_clause ::= */ yytestcase(yyruleno==396);
-      /* (397) foreach_clause ::= FOR EACH ROW */ yytestcase(yyruleno==397);
-      /* (398) tridxby ::= */ yytestcase(yyruleno==398);
-      /* (399) database_kw_opt ::= DATABASE */ yytestcase(yyruleno==399);
-      /* (400) database_kw_opt ::= */ yytestcase(yyruleno==400);
-      /* (401) kwcolumn_opt ::= */ yytestcase(yyruleno==401);
-      /* (402) kwcolumn_opt ::= COLUMNKW */ yytestcase(yyruleno==402);
-      /* (403) vtabarglist ::= vtabarg */ yytestcase(yyruleno==403);
-      /* (404) vtabarglist ::= vtabarglist COMMA vtabarg */ yytestcase(yyruleno==404);
-      /* (405) vtabarg ::= vtabarg vtabargtoken */ yytestcase(yyruleno==405);
-      /* (406) anylist ::= */ yytestcase(yyruleno==406);
-      /* (407) anylist ::= anylist LP anylist RP */ yytestcase(yyruleno==407);
-      /* (408) anylist ::= anylist ANY */ yytestcase(yyruleno==408);
-      /* (409) with ::= */ yytestcase(yyruleno==409);
-      /* (410) windowdefn_list ::= windowdefn (OPTIMIZED OUT) */ assert(yyruleno!=410);
+      /* (349) input ::= cmdlist */ yytestcase(yyruleno==349);
+      /* (350) cmdlist ::= cmdlist ecmd */ yytestcase(yyruleno==350);
+      /* (351) cmdlist ::= ecmd (OPTIMIZED OUT) */ assert(yyruleno!=351);
+      /* (352) ecmd ::= SEMI */ yytestcase(yyruleno==352);
+      /* (353) ecmd ::= cmdx SEMI */ yytestcase(yyruleno==353);
+      /* (354) ecmd ::= explain cmdx SEMI (NEVER REDUCES) */ assert(yyruleno!=354);
+      /* (355) trans_opt ::= */ yytestcase(yyruleno==355);
+      /* (356) trans_opt ::= TRANSACTION */ yytestcase(yyruleno==356);
+      /* (357) trans_opt ::= TRANSACTION nm */ yytestcase(yyruleno==357);
+      /* (358) savepoint_opt ::= SAVEPOINT */ yytestcase(yyruleno==358);
+      /* (359) savepoint_opt ::= */ yytestcase(yyruleno==359);
+      /* (360) cmd ::= create_table create_table_args */ yytestcase(yyruleno==360);
+      /* (361) table_option_set ::= table_option (OPTIMIZED OUT) */ assert(yyruleno!=361);
+      /* (362) columnlist ::= columnlist COMMA columnname carglist */ yytestcase(yyruleno==362);
+      /* (363) columnlist ::= columnname carglist */ yytestcase(yyruleno==363);
+      /* (364) nm ::= ID|INDEXED|JOIN_KW */ yytestcase(yyruleno==364);
+      /* (365) nm ::= STRING */ yytestcase(yyruleno==365);
+      /* (366) typetoken ::= typename */ yytestcase(yyruleno==366);
+      /* (367) typename ::= ID|STRING */ yytestcase(yyruleno==367);
+      /* (368) signed ::= plus_num (OPTIMIZED OUT) */ assert(yyruleno!=368);
+      /* (369) signed ::= minus_num (OPTIMIZED OUT) */ assert(yyruleno!=369);
+      /* (370) carglist ::= carglist ccons */ yytestcase(yyruleno==370);
+      /* (371) carglist ::= */ yytestcase(yyruleno==371);
+      /* (372) ccons ::= NULL onconf */ yytestcase(yyruleno==372);
+      /* (373) ccons ::= GENERATED ALWAYS AS generated */ yytestcase(yyruleno==373);
+      /* (374) ccons ::= AS generated */ yytestcase(yyruleno==374);
+      /* (375) conslist_opt ::= COMMA conslist */ yytestcase(yyruleno==375);
+      /* (376) conslist ::= conslist tconscomma tcons */ yytestcase(yyruleno==376);
+      /* (377) conslist ::= tcons (OPTIMIZED OUT) */ assert(yyruleno!=377);
+      /* (378) tconscomma ::= */ yytestcase(yyruleno==378);
+      /* (379) defer_subclause_opt ::= defer_subclause (OPTIMIZED OUT) */ assert(yyruleno!=379);
+      /* (380) resolvetype ::= raisetype (OPTIMIZED OUT) */ assert(yyruleno!=380);
+      /* (381) selectnowith ::= oneselect (OPTIMIZED OUT) */ assert(yyruleno!=381);
+      /* (382) oneselect ::= values */ yytestcase(yyruleno==382);
+      /* (383) sclp ::= selcollist COMMA */ yytestcase(yyruleno==383);
+      /* (384) as ::= ID|STRING */ yytestcase(yyruleno==384);
+      /* (385) indexed_opt ::= indexed_by (OPTIMIZED OUT) */ assert(yyruleno!=385);
+      /* (386) returning ::= */ yytestcase(yyruleno==386);
+      /* (387) expr ::= term (OPTIMIZED OUT) */ assert(yyruleno!=387);
+      /* (388) likeop ::= LIKE_KW|MATCH */ yytestcase(yyruleno==388);
+      /* (389) case_operand ::= expr */ yytestcase(yyruleno==389);
+      /* (390) exprlist ::= nexprlist */ yytestcase(yyruleno==390);
+      /* (391) nmnum ::= plus_num (OPTIMIZED OUT) */ assert(yyruleno!=391);
+      /* (392) nmnum ::= nm (OPTIMIZED OUT) */ assert(yyruleno!=392);
+      /* (393) nmnum ::= ON */ yytestcase(yyruleno==393);
+      /* (394) nmnum ::= DELETE */ yytestcase(yyruleno==394);
+      /* (395) nmnum ::= DEFAULT */ yytestcase(yyruleno==395);
+      /* (396) plus_num ::= INTEGER|FLOAT */ yytestcase(yyruleno==396);
+      /* (397) foreach_clause ::= */ yytestcase(yyruleno==397);
+      /* (398) foreach_clause ::= FOR EACH ROW */ yytestcase(yyruleno==398);
+      /* (399) tridxby ::= */ yytestcase(yyruleno==399);
+      /* (400) database_kw_opt ::= DATABASE */ yytestcase(yyruleno==400);
+      /* (401) database_kw_opt ::= */ yytestcase(yyruleno==401);
+      /* (402) kwcolumn_opt ::= */ yytestcase(yyruleno==402);
+      /* (403) kwcolumn_opt ::= COLUMNKW */ yytestcase(yyruleno==403);
+      /* (404) vtabarglist ::= vtabarg */ yytestcase(yyruleno==404);
+      /* (405) vtabarglist ::= vtabarglist COMMA vtabarg */ yytestcase(yyruleno==405);
+      /* (406) vtabarg ::= vtabarg vtabargtoken */ yytestcase(yyruleno==406);
+      /* (407) anylist ::= */ yytestcase(yyruleno==407);
+      /* (408) anylist ::= anylist LP anylist RP */ yytestcase(yyruleno==408);
+      /* (409) anylist ::= anylist ANY */ yytestcase(yyruleno==409);
+      /* (410) with ::= */ yytestcase(yyruleno==410);
       /* (411) window ::= frame_opt (OPTIMIZED OUT) */ assert(yyruleno!=411);
         break;
 /********** End reduce actions ************************************************/
@@ -190566,20 +192264,23 @@ SQLITE_PRIVATE void sqlite3Parser(
 
       /* Check that the stack is large enough to grow by a single entry
       ** if the RHS of the rule is empty.  This ensures that there is room
-      ** enough on the stack to push the LHS value */
-      if( yyRuleInfoNRhs[yyruleno]==0 ){
+      ** enough on the stack to push the LHS value.  Test the stack pointer
+      ** first, as it is rarely at the end of the stack. */
 #ifdef YYTRACKMAXSTACKDEPTH
-        if( (int)(yypParser->yytos - yypParser->yystack)>yypParser->yyhwm ){
-          yypParser->yyhwm++;
-          assert( yypParser->yyhwm ==
-                  (int)(yypParser->yytos - yypParser->yystack));
-        }
+      if( yyRuleInfoNRhs[yyruleno]==0
+       && (int)(yypParser->yytos - yypParser->yystack)>yypParser->yyhwm
+      ){
+        yypParser->yyhwm++;
+        assert( yypParser->yyhwm ==
+                (int)(yypParser->yytos - yypParser->yystack));
+      }
 #endif
-        if( yypParser->yytos>=yypParser->yystackEnd ){
-          if( yyGrowStack(yypParser) ){
-            yyStackOverflow(yypParser);
-            break;
-          }
+      if( yypParser->yytos>=yypParser->yystackEnd
+       && yyRuleInfoNRhs[yyruleno]==0
+      ){
+        if( yyGrowStack(yypParser) ){
+          yyStackOverflow(yypParser);
+          break;
         }
       }
       yyact = yy_reduce(yypParser,yyruleno,yymajor,yyminor sqlite3ParserCTX_PARAM);
@@ -190837,7 +192538,7 @@ static const unsigned char aiClass[] = {
 ** Used by keywordhash.h
 */
 #ifdef SQLITE_ASCII
-# define charMap(X) sqlite3UpperToLower[(unsigned char)X]
+# define charMap(X) ((unsigned char)(X)|0x20)
 #endif
 #ifdef SQLITE_EBCDIC
 # define charMap(X) ebcdicToAscii[(unsigned char)X]
@@ -190942,17 +192643,17 @@ static const char zKWText[666] = {
   'B','Y','I','N','I','T','I','A','L','L','Y','P','R','I','M','A','R','Y',
 };
 /* aKWHash[i] is the hash value for the i-th keyword */
-static const unsigned char aKWHash[127] = {
-    84,  92, 134,  82, 105,  29,   0,   0,  94,   0,  85,  72,   0,
-    53,  35,  86,  15,   0,  42,  97,  54,  89, 135,  19,   0,   0,
-   140,   0,  40, 129,   0,  22, 107,   0,   9,   0,   0, 123,  80,
-     0,  78,   6,   0,  65, 103, 147,   0, 136, 115,   0,   0,  48,
-     0,  90,  24,   0,  17,   0,  27,  70,  23,  26,   5,  60, 142,
-   110, 122,   0,  73,  91,  71, 145,  61, 120,  74,   0,  49,   0,
-    11,  41,   0, 113,   0,   0,   0, 109,  10, 111, 116, 125,  14,
-    50, 124,   0, 100,   0,  18, 121, 144,  56, 130, 139,  88,  83,
-    37,  30, 126,   0,   0, 108,  51, 131, 128,   0,  34,   0,   0,
-   132,   0,  98,  38,  39,   0,  20,  45, 117,  93,
+static const unsigned char aKWHash[128] = {
+     0, 134,  82, 105,  29,   0,   0,  94,   0,  85,  72,   0,  53,
+    35,  86,  15,   0,  42,  97,  54,  89, 135,  19,   0,   0, 140,
+     0,  40, 129,   0,  22, 107,   0,   9,   0,   0, 123,  80,   0,
+    78,   6,   0,  65, 103, 147,   0, 136, 115,   0,   0,  48,   0,
+    90,  24,   0,  17,   0,  27,  70,  23,  26,   5,  60, 142, 110,
+   122,   0,  73,  91,  71, 145,  61, 120,  74,   0,  49,   0,  11,
+    41,   0, 113,   0,   0,   0, 109,  10, 111, 116, 125,  14,  50,
+   124,   0, 100,   0,  18, 121, 144,  56, 130, 139,  88,  83,  37,
+    30, 126,   0,   0, 108,  51, 131, 128,   0,  34,   0,   0, 132,
+     0,  98,  38,  39,   0,  20,  45, 117,  93,  84,  92,
 };
 /* aKWNext[] forms the hash collision chain.  If aKWHash[i]==0
 ** then the i-th keyword has no more hash collisions.  Otherwise,
@@ -191036,133 +192737,134 @@ static const unsigned char aKWCode[148] = {0,
   TK_ALL,        TK_PRIMARY,
 };
 /* Hash table decoded:
-**   0: INSERT
-**   1: IS
-**   2: ROLLBACK TRIGGER
-**   3: IMMEDIATE
-**   4: PARTITION
-**   5: TEMP
+**   0:
+**   1: ROLLBACK TRIGGER
+**   2: IMMEDIATE
+**   3: PARTITION
+**   4: TEMP
+**   5:
 **   6:
-**   7:
-**   8: VALUES WITHOUT
-**   9:
-**  10: MATCH
-**  11: NOTHING
-**  12:
-**  13: OF
-**  14: TIES IGNORE
-**  15: PLAN
-**  16: INSTEAD INDEXED
-**  17:
-**  18: TRANSACTION RIGHT
-**  19: WHEN
-**  20: SET HAVING
-**  21: MATERIALIZED IF
-**  22: ROWS
-**  23: SELECT
+**   7: VALUES WITHOUT
+**   8:
+**   9: MATCH
+**  10: NOTHING
+**  11:
+**  12: OF
+**  13: TIES IGNORE
+**  14: PLAN
+**  15: INSTEAD INDEXED
+**  16:
+**  17: TRANSACTION RIGHT
+**  18: WHEN
+**  19: SET HAVING
+**  20: MATERIALIZED IF
+**  21: ROWS
+**  22: SELECT
+**  23:
 **  24:
-**  25:
-**  26: VACUUM SAVEPOINT
-**  27:
-**  28: LIKE UNION VIRTUAL REFERENCES
-**  29: RESTRICT
-**  30:
-**  31: THEN REGEXP
-**  32: TO
-**  33:
-**  34: BEFORE
+**  25: VACUUM SAVEPOINT
+**  26:
+**  27: LIKE UNION VIRTUAL REFERENCES
+**  28: RESTRICT
+**  29:
+**  30: THEN REGEXP
+**  31: TO
+**  32:
+**  33: BEFORE
+**  34:
 **  35:
-**  36:
-**  37: FOLLOWING COLLATE CASCADE
-**  38: CREATE
-**  39:
-**  40: CASE REINDEX
-**  41: EACH
-**  42:
-**  43: QUERY
-**  44: AND ADD
-**  45: PRIMARY ANALYZE
-**  46:
-**  47: ROW ASC DETACH
-**  48: CURRENT_TIME CURRENT_DATE
+**  36: FOLLOWING COLLATE CASCADE
+**  37: CREATE
+**  38:
+**  39: CASE REINDEX
+**  40: EACH
+**  41:
+**  42: QUERY
+**  43: AND ADD
+**  44: PRIMARY ANALYZE
+**  45:
+**  46: ROW ASC DETACH
+**  47: CURRENT_TIME CURRENT_DATE
+**  48:
 **  49:
-**  50:
-**  51: EXCLUSIVE TEMPORARY
-**  52:
-**  53: DEFERRED
-**  54: DEFERRABLE
-**  55:
-**  56: DATABASE
-**  57:
-**  58: DELETE VIEW GENERATED
-**  59: ATTACH
-**  60: END
-**  61: EXCLUDE
-**  62: ESCAPE DESC
-**  63: GLOB
-**  64: WINDOW ELSE
-**  65: COLUMN
-**  66: FIRST
-**  67:
-**  68: GROUPS ALL
-**  69: DISTINCT DROP KEY
-**  70: BETWEEN
-**  71: INITIALLY
-**  72: BEGIN
-**  73: FILTER CHECK ACTION
-**  74: GROUP INDEX
-**  75:
-**  76: EXISTS DEFAULT
-**  77:
-**  78: FOR CURRENT_TIMESTAMP
-**  79: EXCEPT
-**  80:
-**  81: CROSS
+**  50: EXCLUSIVE TEMPORARY
+**  51:
+**  52: DEFERRED
+**  53: DEFERRABLE
+**  54:
+**  55: DATABASE
+**  56:
+**  57: DELETE VIEW GENERATED
+**  58: ATTACH
+**  59: END
+**  60: EXCLUDE
+**  61: ESCAPE DESC
+**  62: GLOB
+**  63: WINDOW ELSE
+**  64: COLUMN
+**  65: FIRST
+**  66:
+**  67: GROUPS ALL
+**  68: DISTINCT DROP KEY
+**  69: BETWEEN
+**  70: INITIALLY
+**  71: BEGIN
+**  72: FILTER CHECK ACTION
+**  73: GROUP INDEX
+**  74:
+**  75: EXISTS DEFAULT
+**  76:
+**  77: FOR CURRENT_TIMESTAMP
+**  78: EXCEPT
+**  79:
+**  80: CROSS
+**  81:
 **  82:
 **  83:
-**  84:
-**  85: CAST
-**  86: FOREIGN AUTOINCREMENT
-**  87: COMMIT
-**  88: CURRENT AFTER ALTER
-**  89: FULL FAIL CONFLICT
-**  90: EXPLAIN
-**  91: CONSTRAINT
-**  92: FROM ALWAYS
-**  93:
-**  94: ABORT
-**  95:
-**  96: AS DO
-**  97: REPLACE WITH RELEASE
-**  98: BY RENAME
-**  99: RANGE RAISE
-** 100: OTHERS
-** 101: USING NULLS
-** 102: PRAGMA
-** 103: JOIN ISNULL OFFSET
-** 104: NOT
-** 105: OR LAST LEFT
-** 106: LIMIT
+**  84: CAST
+**  85: FOREIGN AUTOINCREMENT
+**  86: COMMIT
+**  87: CURRENT AFTER ALTER
+**  88: FULL FAIL CONFLICT
+**  89: EXPLAIN
+**  90: CONSTRAINT
+**  91: FROM ALWAYS
+**  92:
+**  93: ABORT
+**  94:
+**  95: AS DO
+**  96: REPLACE WITH RELEASE
+**  97: BY RENAME
+**  98: RANGE RAISE
+**  99: OTHERS
+** 100: USING NULLS
+** 101: PRAGMA
+** 102: JOIN ISNULL OFFSET
+** 103: NOT
+** 104: OR LAST LEFT
+** 105: LIMIT
+** 106:
 ** 107:
-** 108:
-** 109: IN
-** 110: INTO
-** 111: OVER RECURSIVE
-** 112: ORDER OUTER
-** 113:
-** 114: INTERSECT UNBOUNDED
+** 108: IN
+** 109: INTO
+** 110: OVER RECURSIVE
+** 111: ORDER OUTER
+** 112:
+** 113: INTERSECT UNBOUNDED
+** 114:
 ** 115:
-** 116:
-** 117: RETURNING ON
-** 118:
-** 119: WHERE
-** 120: NO INNER
-** 121: NULL
-** 122:
-** 123: TABLE
-** 124: NATURAL NOTNULL
-** 125: PRECEDING
-** 126: UPDATE UNIQUE
+** 116: RETURNING ON
+** 117:
+** 118: WHERE
+** 119: NO INNER
+** 120: NULL
+** 121:
+** 122: TABLE
+** 123: NATURAL NOTNULL
+** 124: PRECEDING
+** 125: UPDATE UNIQUE
+** 126: INSERT
+** 127: IS
 */
 /* Check to see if z[0..n-1] is a keyword. If it is, write the
 ** parser symbol code for that keyword into *pType.  Always
@@ -191171,7 +192873,7 @@ static i64 keywordCode(const char *z, i64 n, int *pType){
   i64 i, j;
   const char *zKW;
   assert( n>=2 );
-  i = ((charMap(z[0])*4) ^ (charMap(z[n-1])*3) ^ n*1) % 127;
+  i = ((charMap(z[0])*4) ^ (charMap(z[n-1])*3) ^ n*1) & 127;
   for(i=(int)aKWHash[i]; i>0; i=aKWNext[i]){
     if( aKWLen[i]!=n ) continue;
     zKW = &zKWText[aKWOffset[i]];
@@ -191179,7 +192881,11 @@ static i64 keywordCode(const char *z, i64 n, int *pType){
     if( (z[0]&~0x20)!=zKW[0] ) continue;
     if( (z[1]&~0x20)!=zKW[1] ) continue;
     j = 2;
-    while( j<n && (z[j]&~0x20)==zKW[j] ){ j++; }
+    if( j<n ){
+      do{
+        if( (z[j]&~0x20)!=zKW[j] ) break;
+      }while( ++j<n );
+    }
 #endif
 #ifdef SQLITE_EBCDIC
     if( toupper(z[0])!=zKW[0] ) continue;
@@ -191751,13 +193457,12 @@ SQLITE_PRIVATE i64 sqlite3GetToken(const unsigned char *z, int *tokenType){
       return i;
     }
     case CC_KYWD0: {
-      if( aiClass[z[1]]>CC_KYWD ){ i = 1;  break; }
+      if( aiClass[z[1]]>CC_KYWD ){ i = 0;  break; }
       for(i=2; aiClass[z[i]]<=CC_KYWD; i++){}
       if( IdChar(z[i]) ){
         /* This token started out using characters that can appear in keywords,
         ** but z[i] is a character not allowed within keywords, so this must
         ** be an identifier instead */
-        i++;
         break;
       }
       *tokenType = TK_ID;
@@ -191783,7 +193488,7 @@ SQLITE_PRIVATE i64 sqlite3GetToken(const unsigned char *z, int *tokenType){
     }
     case CC_KYWD:
     case CC_ID: {
-      i = 1;
+      i = 0;
       break;
     }
     case CC_BOM: {
@@ -191791,7 +193496,7 @@ SQLITE_PRIVATE i64 sqlite3GetToken(const unsigned char *z, int *tokenType){
         *tokenType = TK_SPACE;
         return 3;
       }
-      i = 1;
+      i = 0;
       break;
     }
     case CC_NUL: {
@@ -191803,7 +193508,7 @@ SQLITE_PRIVATE i64 sqlite3GetToken(const unsigned char *z, int *tokenType){
       return 1;
     }
   }
-  while( IdChar(z[i]) ){ i++; }
+  do{ i++; }while( IdChar(z[i]) );
   *tokenType = TK_ID;
   return i;
 }
@@ -191857,11 +193562,16 @@ SQLITE_PRIVATE int sqlite3RunParser(Parse *pParse, const char *zSql){
   pParentParse = db->pParse;
   db->pParse = pParse;
   while( 1 ){
+    if( zSql[0]==' ' && AtomicLoad(&db->u1.isInterrupted)==0 ){
+      /* A single space is common. Skip it here to avoid unnecessary work. */
+      zSql++;
+      mxSqlLen--;
+    }
     n = sqlite3GetToken((u8*)zSql, &tokenType);
     mxSqlLen -= n;
     if( mxSqlLen<0 ){
       pParse->rc = SQLITE_TOOBIG;
-      pParse->nErr++;
+      sqlite3ParseErrorIncr(pParse);
       break;
     }
 #ifndef SQLITE_OMIT_WINDOWFUNC
@@ -191878,7 +193588,7 @@ SQLITE_PRIVATE int sqlite3RunParser(Parse *pParse, const char *zSql){
 #endif /* SQLITE_OMIT_WINDOWFUNC */
       if( AtomicLoad(&db->u1.isInterrupted) ){
         pParse->rc = SQLITE_INTERRUPT;
-        pParse->nErr++;
+        sqlite3ParseErrorIncr(pParse);
         break;
       }
       if( tokenType==TK_SPACE ){
@@ -192319,6 +194029,7 @@ SQLITE_API sqlite3_int64 sqlite3_incomplete(const char *zSql){
       case '\r':
       case '\t':
       case '\n':
+      case '\v':
       case '\f': {  /* White space is ignored */
         token = tkWS;
         break;
@@ -192374,6 +194085,37 @@ SQLITE_API sqlite3_int64 sqlite3_incomplete(const char *zSql){
         token = tkOTHER;
         break;
       }
+      case '$':     /* Variables.  This must match sqlite3GetToken(). */
+      case '@':
+      case ':':
+      case '#': {
+#ifdef SQLITE_EBCDIC
+        unsigned char c;     /* for IdChar() */
+#endif
+        int i;
+        int n = 0;
+        for(i=1; zSql[i]; i++){
+          if( IdChar((u8)zSql[i]) ){
+            n++;
+#ifndef SQLITE_OMIT_TCL_VARIABLE
+          }else if( zSql[i]=='(' && n>0 ){
+            /* Quotes and semicolons inside of "$x(...)" are not special */
+            do{
+              i++;
+            }while( zSql[i] && !sqlite3Isspace(zSql[i]) && zSql[i]!=')' );
+            if( zSql[i]==')' ) i++;
+            break;
+          }else if( zSql[i]==':' && zSql[i+1]==':' ){
+            i++;
+#endif
+          }else{
+            break;
+          }
+        }
+        zSql += i-1;
+        token = tkOTHER;
+        break;
+      }
       case '(': {
         nParen++;
         token = tkOTHER;
@@ -192388,7 +194130,11 @@ SQLITE_API sqlite3_int64 sqlite3_incomplete(const char *zSql){
 #ifdef SQLITE_EBCDIC
         unsigned char c;
 #endif
-        if( IdChar((u8)*zSql) ){
+        if( (u8)zSql[0]==0xef && (u8)zSql[1]==0xbb && (u8)zSql[2]==0xbf ){
+          /* A byte-order mark is white space */
+          zSql += 2;
+          token = tkWS;
+        }else if( IdChar((u8)*zSql) ){
           /* Keywords and unquoted identifiers */
           int nId;
           for(nId=1; IdChar(zSql[nId]); nId++){}
@@ -193840,6 +195586,10 @@ static void disconnectAllVtab(sqlite3 *db){
       }
     }
   }
+  /* Call xDisconnect only now, after the walk, since it might change the
+  ** schema.  Do it before the eponymous tables are disconnected below,
+  ** since the xDisconnect SQL might use those tables. */
+  sqlite3VtabUnlockList(db);
   for(p=sqliteHashFirst(&db->aModule); p; p=sqliteHashNext(p)){
     Module *pMod = (Module *)sqliteHashData(p);
     if( pMod->pEpoTab ){
@@ -193888,7 +195638,11 @@ static int sqlite3Close(sqlite3 *db, int forceZombie){
     db->trace.xV2(SQLITE_TRACE_CLOSE, db->pTraceArg, db, 0);
   }
 
-  /* Force xDisconnect calls on all virtual tables */
+  /* Force xDisconnect calls on all virtual tables.  SQL run by the
+  ** xDisconnect methods might reconnect some virtual tables, so do it
+  ** a second time, this time with reconnection disabled. */
+  disconnectAllVtab(db);
+  db->mDbFlags |= DBFLAG_Closing;
   disconnectAllVtab(db);
 
   /* If a transaction is open, the disconnectAllVtab() call above
@@ -193904,6 +195658,7 @@ static int sqlite3Close(sqlite3 *db, int forceZombie){
   ** SQLITE_BUSY if the connection can not be closed immediately.
   */
   if( !forceZombie && connectionIsBusy(db) ){
+    db->mDbFlags &= ~DBFLAG_Closing;
     sqlite3ErrorWithMsg(db, SQLITE_BUSY, "unable to close due to unfinalized "
        "statements or unfinished backups");
     sqlite3_mutex_leave(db->mutex);
@@ -194134,6 +195889,10 @@ SQLITE_PRIVATE void sqlite3RollbackAll(sqlite3 *db, int tripCode){
   if( schemaChange ){
     sqlite3ExpirePreparedStatements(db, 0);
     sqlite3ResetAllSchemasOfConnection(db);
+  }else if( db->nVdbeExec>1 ){
+    /* Outer statements that are still running must not continue to
+    ** write using the transaction that was just rolled back. */
+    sqlite3ExpireRunningStatements(db);
   }
   sqlite3BtreeLeaveAll(db);
 
@@ -194802,7 +196561,14 @@ SQLITE_API int sqlite3_create_function16(
   sqlite3_mutex_enter(db->mutex);
   assert( !db->mallocFailed );
   zFunc8 = sqlite3Utf16to8(db, zFunctionName, -1, SQLITE_UTF16NATIVE);
-  rc = sqlite3CreateFunc(db, zFunc8, nArg, eTextRep, p, xSFunc,xStep,xFinal,0,0,0);
+  if( zFunc8==0 && !db->mallocFailed ){
+    /* The name is longer than SQLITE_LIMIT_LENGTH */
+    sqlite3Error(db, SQLITE_TOOBIG);
+    rc = SQLITE_TOOBIG;
+  }else{
+    rc = sqlite3CreateFunc(db, zFunc8, nArg, eTextRep, p,
+                           xSFunc, xStep, xFinal, 0, 0, 0);
+  }
   sqlite3DbFree(db, zFunc8);
   rc = sqlite3ApiExit(db, rc);
   sqlite3_mutex_leave(db->mutex);
@@ -195588,6 +197354,7 @@ static const int aHardLimit[] = {
   SQLITE_MAX_SCHEMA,
   SQLITE_MAX_TRIGGER_STEPS,
   SQLITE_MAX_CTES,
+  SQLITE_MAX_RECURSION,
 };
 
 /*
@@ -195631,6 +197398,13 @@ static const int aHardLimit[] = {
 #endif
 #if SQLITE_MAX_TRIGGER_STEPS<0 || SQLITE_MAX_TRIGGER_STEPS>65535
 # error SQLITE_MAX_TRIGGER_STEPS must be between 0 and 65535
+#endif
+#if SQLITE_MAX_CTES<0 || SQLITE_DEFAULT_CTES<0
+# error SQLITE_MAX_CTES and SQLITE_DEFAULT_CTES must not be negative
+#endif
+#if SQLITE_MAX_RECURSION<0 \
+ || (SQLITE_MAX_RECURSION>0 && SQLITE_MAX_RECURSION<5)
+# error SQLITE_MAX_RECURSION must be either 0 or at least 5
 #endif
 
 
@@ -195676,7 +197450,8 @@ SQLITE_API int sqlite3_limit(sqlite3 *db, int limitId, int newLimit){
   assert( aHardLimit[SQLITE_LIMIT_SCHEMA]==SQLITE_MAX_SCHEMA );
   assert( aHardLimit[SQLITE_LIMIT_TRIGGER_STEPS]==SQLITE_MAX_TRIGGER_STEPS );
   assert( aHardLimit[SQLITE_LIMIT_CTES]==SQLITE_MAX_CTES );
-  assert( SQLITE_LIMIT_CTES==(SQLITE_N_LIMIT-1) );
+  assert( aHardLimit[SQLITE_LIMIT_RECURSION]==SQLITE_MAX_RECURSION );
+  assert( SQLITE_LIMIT_RECURSION==(SQLITE_N_LIMIT-1) );
 
 
   if( limitId<0 || limitId>=SQLITE_N_LIMIT ){
@@ -195690,6 +197465,16 @@ SQLITE_API int sqlite3_limit(sqlite3 *db, int limitId, int newLimit){
     }else if( newLimit<SQLITE_MIN_LENGTH && limitId==SQLITE_LIMIT_LENGTH ){
       newLimit = SQLITE_MIN_LENGTH;
     }
+#if SQLITE_MAX_RECURSION>0
+    if( limitId==SQLITE_LIMIT_RECURSION ){
+      /* Do not let the limit fall below the current recursion depth,
+      ** and keep the highwater mark no greater than the limit. */
+      if( newLimit<db->nVdbeExec+db->nPrepare ){
+        newLimit = db->nVdbeExec+db->nPrepare;
+      }
+      if( db->mxRecursion>newLimit ) db->mxRecursion = newLimit;
+    }
+#endif
     db->aLimit[limitId] = newLimit;
   }
   sqlite3_mutex_leave(db->mutex);
@@ -196068,6 +197853,7 @@ static int openDatabase(
   assert( sizeof(db->aLimit)==sizeof(aHardLimit) );
   memcpy(db->aLimit, aHardLimit, sizeof(db->aLimit));
   db->aLimit[SQLITE_LIMIT_WORKER_THREADS] = SQLITE_DEFAULT_WORKER_THREADS;
+  db->aLimit[SQLITE_LIMIT_CTES] = SQLITE_DEFAULT_CTES;
   db->autoCommit = 1;
   db->nextAutovac = -1;
   db->szMmap = sqlite3GlobalConfig.szMmap;
@@ -196458,6 +198244,10 @@ SQLITE_API int sqlite3_create_collation16(
   if( zName8 ){
     rc = createCollation(db, zName8, (u8)enc, pCtx, xCompare, 0);
     sqlite3DbFree(db, zName8);
+  }else if( !db->mallocFailed ){
+    /* The name is longer than SQLITE_LIMIT_LENGTH */
+    sqlite3Error(db, SQLITE_TOOBIG);
+    rc = SQLITE_TOOBIG;
   }
   rc = sqlite3ApiExit(db, rc);
   sqlite3_mutex_leave(db->mutex);
@@ -196927,6 +198717,25 @@ SQLITE_API int sqlite3_test_control(int op, ...){
       if( db && (y = db->aDb[0].pSchema->schema_cookie)!=0 ){ x = y; }
       sqlite3Config.iPrngSeed = x;
       sqlite3_randomness(0,0);
+      break;
+    }
+#endif
+
+    /*  sqlite3_test_control(SQLITE_TESTCTRL_MXHASH, unsigned int n);
+    **
+    ** Set the maximum number of entries that can be added to a symbol
+    ** hash table.  The default is 0xffffffff which is believed to be
+    ** unreachable due to other limitations.  (Reaching that value would
+    ** require, for example, over four billion CREATE TABLE statements
+    ** in the schema.)  Even though the limit is unreachable, the code
+    ** contains checks for reaching the limit, as having those checks in
+    ** place helps static analyzers prove the code correct.  This test-
+    ** control exists to reduce the limit to something small so that it
+    ** can be tested.
+    */
+#ifndef SQLITE_OMIT_WSD
+    case SQLITE_TESTCTRL_MXHASH: {
+      sqlite3Config.mxHash = va_arg(ap, unsigned int);
       break;
     }
 #endif
@@ -200391,7 +202200,7 @@ static int fts3ContentColumns(
   if( !zSql ){
     rc = SQLITE_NOMEM;
   }else{
-    rc = sqlite3_prepare(db, zSql, -1, &pStmt, 0);
+    rc = sqlite3_prepare_v3(db, zSql, -1, SQLITE_PREPARE_FROM_DDL, &pStmt, 0);
     if( rc!=SQLITE_OK ){
       sqlite3Fts3ErrMsg(pzErr, "%s", sqlite3_errmsg(db));
     }
@@ -201357,9 +203166,15 @@ static int fts3SelectLeaf(
 /*
 ** This function is used to create delta-encoded serialized lists of FTS3
 ** varints. Each call to this function appends a single varint to a list.
+**
+** Parameter pEnd points to the first byte past the end of the output
+** buffer. If there is not enough space in the buffer for the varint,
+** nothing is written and FTS_CORRUPT_VTAB is returned. This only happens
+** with a corrupt db. Otherwise, SQLITE_OK is returned.
 */
-static void fts3PutDeltaVarint(
+static int fts3PutDeltaVarint(
   char **pp,                      /* IN/OUT: Output pointer */
+  char *pEnd,                     /* First byte past end of output buffer */
   sqlite3_int64 *piPrev,          /* IN/OUT: Previous value written to list */
   sqlite3_int64 iVal              /* Write this value to the list */
 ){
@@ -201368,9 +203183,13 @@ static void fts3PutDeltaVarint(
     /* Refuse to write a negative delta integer. This only happens with a
     ** corrupt db (see the assert above) and can cause buffer overwrites
     ** in some cases.  */
+    if( sqlite3Fts3VarintLen(iVal-*piPrev)>(pEnd - *pp) ){
+      return FTS_CORRUPT_VTAB;
+    }
     *pp += sqlite3Fts3PutVarint(*pp, iVal-*piPrev);
     *piPrev = iVal;
   }
+  return SQLITE_OK;
 }
 
 /*
@@ -201432,9 +203251,15 @@ static void fts3PoslistCopy(char **pp, char **ppPoslist){
 ** If pp is not NULL, then the contents of the column-list are copied
 ** to *pp. *pp is set to point to the first byte past the last byte copied
 ** before this function returns.  The POS_COLUMN or POS_END terminator
-** is not copied into *pp.
+** is not copied into *pp. In this case pOutEnd must point to the first
+** byte past the end of the output buffer. If the column-list will not fit
+** in the space remaining, nothing is copied, neither *pp nor *ppPoslist
+** is modified and FTS_CORRUPT_VTAB is returned. This only happens with a
+** corrupt db.
+**
+** SQLITE_OK is returned if no error occurs.
 */
-static void fts3ColumnlistCopy(char **pp, char **ppPoslist){
+static int fts3ColumnlistCopy(char **pp, char *pOutEnd, char **ppPoslist){
   char *pEnd = *ppPoslist;
   char c = 0;
 
@@ -201448,11 +203273,13 @@ static void fts3ColumnlistCopy(char **pp, char **ppPoslist){
   if( pp ){
     int n = (int)(pEnd - *ppPoslist);
     char *p = *pp;
+    if( n>(pOutEnd - p) ) return FTS_CORRUPT_VTAB;
     memcpy(p, *ppPoslist, n);
     p += n;
     *pp = p;
   }
   *ppPoslist = pEnd;
+  return SQLITE_OK;
 }
 
 /*
@@ -201502,11 +203329,16 @@ static void fts3ReadNextPos(
 ** Set *pp to point to the byte just after the last byte written before
 ** returning (do not modify it if iCol==0). Return the total number of bytes
 ** written (0 if iCol==0).
+**
+** Or, if there is not enough space between *pp and pEnd (the first byte
+** past the end of the output buffer) for the column number, write nothing
+** and return -1. This only happens with a corrupt db.
 */
-static int fts3PutColNumber(char **pp, int iCol){
+static int fts3PutColNumber(char **pp, char *pEnd, int iCol){
   int n = 0;                      /* Number of bytes written */
   if( iCol ){
     char *p = *pp;                /* Output pointer */
+    if( 1+sqlite3Fts3VarintLen(iCol)>(pEnd - p) ) return -1;
     n = 1 + sqlite3Fts3PutVarint(&p[1], iCol);
     *p = 0x01;
     *pp = &p[n];
@@ -201518,11 +203350,19 @@ static int fts3PutColNumber(char **pp, int iCol){
 ** Compute the union of two position lists.  The output written
 ** into *pp contains all positions of both *pp1 and *pp2 in sorted
 ** order and with any duplicates removed.  All pointers are
-** updated appropriately.   The caller is responsible for insuring
-** that there is enough space in *pp to hold the complete output.
+** updated appropriately.
+**
+** Parameter pEnd points to the first byte past the end of the output
+** buffer. If the output does not fit, FTS_CORRUPT_VTAB is returned and
+** none of *pp, *pp1 or *pp2 are modified (although some data may have
+** been written to the output buffer). With a well-formed db the output
+** is never larger than the two inputs combined. Or, if the output is
+** written over one of the inputs, it is never larger than that input.
+** So the caller can make sure this never happens if the db is not corrupt.
 */
 static int fts3PoslistMerge(
   char **pp,                      /* Output buffer */
+  char *pEnd,                     /* First byte past end of output buffer */
   char **pp1,                     /* Left input list */
   char **pp2                      /* Right input list */
 ){
@@ -201561,7 +203401,8 @@ static int fts3PoslistMerge(
       sqlite3_int64 i1 = 0;       /* Last position from pp1 */
       sqlite3_int64 i2 = 0;       /* Last position from pp2 */
       sqlite3_int64 iPrev = 0;
-      int n = fts3PutColNumber(&p, iCol1);
+      int n = fts3PutColNumber(&p, pEnd, iCol1);
+      if( n<0 ) return FTS_CORRUPT_VTAB;
       p1 += n;
       p2 += n;
       iPrevCol1 = iPrevCol2 = iCol1;
@@ -201583,7 +203424,9 @@ static int fts3PoslistMerge(
       do {
         sqlite3_int64 iOld1 = i1;
         sqlite3_int64 iOld2 = i2;
-        fts3PutDeltaVarint(&p, &iPrev, (i1<i2) ? i1 : i2);
+        if( fts3PutDeltaVarint(&p, pEnd, &iPrev, (i1<i2) ? i1 : i2) ){
+          return FTS_CORRUPT_VTAB;
+        }
         iPrev -= 2;
         if( i1==i2 ){
           fts3ReadNextPos(&p1, &i1);
@@ -201598,16 +203441,21 @@ static int fts3PoslistMerge(
         }
       }while( i1!=POSITION_LIST_END || i2!=POSITION_LIST_END );
     }else if( iCol1<iCol2 ){
+      int n = fts3PutColNumber(&p, pEnd, iCol1);
       iPrevCol1 = iCol1;
-      p1 += fts3PutColNumber(&p, iCol1);
-      fts3ColumnlistCopy(&p, &p1);
+      if( n<0 ) return FTS_CORRUPT_VTAB;
+      p1 += n;
+      if( fts3ColumnlistCopy(&p, pEnd, &p1) ) return FTS_CORRUPT_VTAB;
     }else{
+      int n = fts3PutColNumber(&p, pEnd, iCol2);
       iPrevCol2 = iCol2;
-      p2 += fts3PutColNumber(&p, iCol2);
-      fts3ColumnlistCopy(&p, &p2);
+      if( n<0 ) return FTS_CORRUPT_VTAB;
+      p2 += n;
+      if( fts3ColumnlistCopy(&p, pEnd, &p2) ) return FTS_CORRUPT_VTAB;
     }
   }
 
+  if( p>=pEnd ) return FTS_CORRUPT_VTAB;
   *p++ = POS_END;
   *pp = p;
   *pp1 = p1 + 1;
@@ -201644,14 +203492,25 @@ static int fts3PoslistMerge(
 ** slots before it.
 **
 ** e.g. nToken==1 searches for adjacent positions.
+**
+** Non-zero is returned if one or more positions are written to the output.
+** Parameter pEnd points to the first byte past the end of the output
+** buffer. If the output does not fit, *pRc is set to FTS_CORRUPT_VTAB, zero
+** is returned and none of *pp, *pp1 or *pp2 are modified (although some
+** data may have been written to the output buffer). With a well-formed db
+** the output is never larger than whichever of the inputs it is a subset
+** of, so the caller can make sure this never happens if the db is not
+** corrupt.
 */
 static int fts3PoslistPhraseMerge(
   char **pp,                      /* IN/OUT: Preallocated output buffer */
+  char *pEnd,                     /* First byte past end of output buffer */
   int nToken,                     /* Maximum difference in token positions */
   int isSaveLeft,                 /* Save the left position */
   int isExact,                    /* If *pp1 is exactly nTokens before *pp2 */
   char **pp1,                     /* IN/OUT: Left input list */
-  char **pp2                      /* IN/OUT: Right input list */
+  char **pp2,                     /* IN/OUT: Right input list */
+  int *pRc                        /* OUT: Set to FTS_CORRUPT_VTAB on overflow */
 ){
   char *p = *pp;
   char *p1 = *pp1;
@@ -201685,6 +203544,10 @@ static int fts3PoslistPhraseMerge(
       sqlite3_int64 iPos2 = 0;
 
       if( iCol1 ){
+        if( 1+sqlite3Fts3VarintLen(iCol1)>(pEnd - p) ){
+          *pRc = FTS_CORRUPT_VTAB;
+          return 0;
+        }
         *p++ = POS_COLUMN;
         p += sqlite3Fts3PutVarint(p, iCol1);
       }
@@ -201694,7 +203557,10 @@ static int fts3PoslistPhraseMerge(
       ** expressions like (iPos1+nToken) below cannot overflow.  */
       fts3GetDeltaVarint(&p1, &iPos1);
       fts3GetDeltaVarint(&p2, &iPos2);
-      if( !FTS3_POSVAL_OK(iPos1) || !FTS3_POSVAL_OK(iPos2) ) break;
+      if( !FTS3_POSVAL_OK(iPos1) || !FTS3_POSVAL_OK(iPos2) ){
+        *pRc = FTS_CORRUPT_VTAB;
+        return 0;
+      }
       iPos1 -= 2;
       iPos2 -= 2;
 
@@ -201704,19 +203570,29 @@ static int fts3PoslistPhraseMerge(
         ){
           sqlite3_int64 iSave;
           iSave = isSaveLeft ? iPos1 : iPos2;
-          fts3PutDeltaVarint(&p, &iPrev, iSave+2); iPrev -= 2;
+          if( fts3PutDeltaVarint(&p, pEnd, &iPrev, iSave+2) ){
+            *pRc = FTS_CORRUPT_VTAB;
+            return 0;
+          }
+          iPrev -= 2;
           pSave = 0;
           assert( p );
         }
         if( (!isSaveLeft && iPos2<=(iPos1+nToken)) || iPos2<=iPos1 ){
           if( (*p2&0xFE)==0 ) break;
           fts3GetDeltaVarint(&p2, &iPos2);
-          if( !FTS3_POSVAL_OK(iPos2) ) break;
+          if( !FTS3_POSVAL_OK(iPos2) ){
+            *pRc = FTS_CORRUPT_VTAB;
+            return 0;
+          }
           iPos2 -= 2;
         }else{
           if( (*p1&0xFE)==0 ) break;
           fts3GetDeltaVarint(&p1, &iPos1);
-          if( !FTS3_POSVAL_OK(iPos1) ) break;
+          if( !FTS3_POSVAL_OK(iPos1) ){
+            *pRc = FTS_CORRUPT_VTAB;
+            return 0;
+          }
           iPos1 -= 2;
         }
       }
@@ -201726,8 +203602,8 @@ static int fts3PoslistPhraseMerge(
         p = pSave;
       }
 
-      fts3ColumnlistCopy(0, &p1);
-      fts3ColumnlistCopy(0, &p2);
+      fts3ColumnlistCopy(0, 0, &p1);
+      fts3ColumnlistCopy(0, 0, &p2);
       assert( (*p1&0xFE)==0 && (*p2&0xFE)==0 );
       if( 0==*p1 || 0==*p2 ) break;
 
@@ -201743,18 +203619,22 @@ static int fts3PoslistPhraseMerge(
     ** column-number in the position list.
     */
     else if( iCol1<iCol2 ){
-      fts3ColumnlistCopy(0, &p1);
+      fts3ColumnlistCopy(0, 0, &p1);
       if( 0==*p1 ) break;
       p1++;
       p1 += fts3GetVarint32(p1, &iCol1);
     }else{
-      fts3ColumnlistCopy(0, &p2);
+      fts3ColumnlistCopy(0, 0, &p2);
       if( 0==*p2 ) break;
       p2++;
       p2 += fts3GetVarint32(p2, &iCol2);
     }
   }
 
+  if( *pp!=p && p>=pEnd ){
+    *pRc = FTS_CORRUPT_VTAB;
+    return 0;
+  }
   fts3PoslistCopy(0, &p2);
   fts3PoslistCopy(0, &p1);
   *pp1 = p1;
@@ -201781,14 +203661,25 @@ static int fts3PoslistPhraseMerge(
 **
 ** The output position list - written to *pp - is a copy of *pp2 with those
 ** entries that are not sufficiently NEAR entries in *pp1 removed.
+**
+** The output may be written over the *pp2 input list (as it is by
+** fts3EvalNearTrim()). So that a corrupt input list cannot cause a buffer
+** overwrite, it is not allowed to be larger than the *pp2 list. If it
+** would be, or if the space between aTmp and aTmpEnd is exhausted, *pRc
+** is set to FTS_CORRUPT_VTAB and zero is returned.
+**
+** Otherwise, zero is returned if the output is empty, or non-zero if it
+** is not.
 */
 static int fts3PoslistNearMerge(
   char **pp,                      /* Output buffer */
   char *aTmp,                     /* Temporary buffer space */
+  char *aTmpEnd,                  /* First byte past end of aTmp[] */
   int nRight,                     /* Maximum difference in token positions */
   int nLeft,                      /* Maximum difference in token positions */
   char **pp1,                     /* IN/OUT: Left input list */
-  char **pp2                      /* IN/OUT: Right input list */
+  char **pp2,                     /* IN/OUT: Right input list */
+  int *pRc                        /* OUT: Set to FTS_CORRUPT_VTAB on overflow */
 ){
   char *p1 = *pp1;
   char *p2 = *pp2;
@@ -201796,23 +203687,45 @@ static int fts3PoslistNearMerge(
   char *pTmp1 = aTmp;
   char *pTmp2;
   char *aTmp2;
+  char *pEnd;                     /* First byte past end of output space */
+  int rc = SQLITE_OK;
   int res = 1;
 
-  fts3PoslistPhraseMerge(&pTmp1, nRight, 0, 0, pp1, pp2);
+  fts3PoslistPhraseMerge(&pTmp1, aTmpEnd, nRight, 0, 0, pp1, pp2, &rc);
+
+  /* The output may be as large as the *pp2 input list, and no larger. The
+  ** first fts3PoslistPhraseMerge() call leaves *pp2 pointing to the byte
+  ** just past the end of that list.  */
+  pEnd = &(*pp)[*pp2 - p2];
+
   aTmp2 = pTmp2 = pTmp1;
   *pp1 = p1;
   *pp2 = p2;
-  fts3PoslistPhraseMerge(&pTmp2, nLeft, 1, 0, pp2, pp1);
-  if( pTmp1!=aTmp && pTmp2!=aTmp2 ){
-    fts3PoslistMerge(pp, &aTmp, &aTmp2);
-  }else if( pTmp1!=aTmp ){
-    fts3PoslistCopy(pp, &aTmp);
-  }else if( pTmp2!=aTmp2 ){
-    fts3PoslistCopy(pp, &aTmp2);
-  }else{
-    res = 0;
+  if( rc==SQLITE_OK ){
+    fts3PoslistPhraseMerge(&pTmp2, aTmpEnd, nLeft, 1, 0, pp2, pp1, &rc);
+  }
+  if( rc==SQLITE_OK ){
+    if( pTmp1!=aTmp && pTmp2!=aTmp2 ){
+      rc = fts3PoslistMerge(pp, pEnd, &aTmp, &aTmp2);
+    }else if( pTmp1!=aTmp || pTmp2!=aTmp2 ){
+      /* Only one of the merges above produced any output. Copy it. */
+      char *aCopy = (pTmp1!=aTmp) ? aTmp : aTmp2;
+      i64 nCopy = (pTmp1!=aTmp) ? (pTmp1 - aTmp) : (pTmp2 - aTmp2);
+      if( nCopy>(pEnd - *pp) ){
+        rc = FTS_CORRUPT_VTAB;
+      }else{
+        memcpy(*pp, aCopy, nCopy);
+        *pp += nCopy;
+      }
+    }else{
+      res = 0;
+    }
   }
 
+  if( rc!=SQLITE_OK ){
+    *pRc = rc;
+    res = 0;
+  }
   return res;
 }
 
@@ -201984,7 +203897,9 @@ static int fts3DoclistOrMerge(
 
     if( p2 && p1 && iDiff==0 ){
       fts3PutDeltaVarint3(&p, bDescDoclist, &iPrev, &bFirstOut, i1);
-      rc = fts3PoslistMerge(&p, &p1, &p2);
+      rc = fts3PoslistMerge(
+          &p, &aOut[(i64)n1+n2+FTS3_VARINT_MAX-1], &p1, &p2
+      );
       if( rc ) break;
       fts3GetDeltaVarint3(&p1, pEnd1, bDescDoclist, &i1);
       fts3GetDeltaVarint3(&p2, pEnd2, bDescDoclist, &i2);
@@ -202042,13 +203957,19 @@ static int fts3DoclistPhraseMerge(
   char *p;
   int bFirstOut = 0;
   char *aOut;
+  char *pOutEnd;                  /* First byte past end of aOut[] */
+  int rc = SQLITE_OK;
 
   assert( nDist>0 );
   if( bDescDoclist ){
-    aOut = sqlite3_malloc64((sqlite3_int64)*pnRight + FTS3_VARINT_MAX);
+    aOut = sqlite3_malloc64(
+        (sqlite3_int64)*pnRight + FTS3_VARINT_MAX + FTS3_BUFFER_PADDING
+    );
     if( aOut==0 ) return SQLITE_NOMEM;
+    pOutEnd = &aOut[*pnRight + FTS3_VARINT_MAX];
   }else{
     aOut = aRight;
+    pOutEnd = pEnd2;
   }
   p = aOut;
 
@@ -202061,12 +203982,15 @@ static int fts3DoclistPhraseMerge(
       char *pSave = p;
       sqlite3_int64 iPrevSave = iPrev;
       int bFirstOutSave = bFirstOut;
+      int bOut;                   /* True if fts3PoslistPhraseMerge() output */
 
       fts3PutDeltaVarint3(&p, bDescDoclist, &iPrev, &bFirstOut, i1);
-      if( 0==fts3PoslistPhraseMerge(&p, nDist, 0, 1, &p1, &p2) ){
+      bOut = fts3PoslistPhraseMerge(&p, pOutEnd, nDist, 0, 1, &p1, &p2, &rc);
+      if( bOut==0 ){
         p = pSave;
         iPrev = iPrevSave;
         bFirstOut = bFirstOutSave;
+        if( rc!=SQLITE_OK ) break;
       }
       fts3GetDeltaVarint3(&p1, pEnd1, bDescDoclist, &i1);
       fts3GetDeltaVarint3(&p2, pEnd2, bDescDoclist, &i2);
@@ -202081,11 +204005,12 @@ static int fts3DoclistPhraseMerge(
 
   *pnRight = (int)(p - aOut);
   if( bDescDoclist ){
+    memset(p, 0, FTS3_BUFFER_PADDING);
     sqlite3_free(aRight);
     *paRight = aOut;
   }
 
-  return SQLITE_OK;
+  return rc;
 }
 
 /*
@@ -202113,7 +204038,7 @@ SQLITE_PRIVATE int sqlite3Fts3FirstFilter(
       pOut[nOut++] = 0x02;
       bWritten = 1;
     }
-    fts3ColumnlistCopy(0, &p);
+    fts3ColumnlistCopy(0, 0, &p);
   }
 
   while( p<pEnd ){
@@ -202129,7 +204054,7 @@ SQLITE_PRIVATE int sqlite3Fts3FirstFilter(
       nOut += sqlite3Fts3PutVarint(&pOut[nOut], iCol);
       pOut[nOut++] = 0x02;
     }
-    fts3ColumnlistCopy(0, &p);
+    fts3ColumnlistCopy(0, 0, &p);
   }
   if( bWritten ){
     pOut[nOut++] = 0x00;
@@ -203745,6 +205670,7 @@ static int fts3EvalDeferredPhrase(Fts3Cursor *pCsr, Fts3Phrase *pPhrase){
   int nPoslist = 0;               /* Number of bytes in aPoslist */
   int iPrev = -1;                 /* Token number of previous deferred token */
   char *aFree = (pPhrase->doclist.bFreeList ? pPhrase->doclist.pList : 0);
+  int rc = SQLITE_OK;             /* Return code */
 
   for(iToken=0; iToken<pPhrase->nToken; iToken++){
     Fts3PhraseToken *pToken = &pPhrase->aToken[iToken];
@@ -203753,7 +205679,7 @@ static int fts3EvalDeferredPhrase(Fts3Cursor *pCsr, Fts3Phrase *pPhrase){
     if( pDeferred ){
       char *pList;
       int nList;
-      int rc = sqlite3Fts3DeferredTokenList(pDeferred, &pList, &nList);
+      rc = sqlite3Fts3DeferredTokenList(pDeferred, &pList, &nList);
       if( rc!=SQLITE_OK ){
         sqlite3_free(aPoslist);
         return rc;
@@ -203776,16 +205702,19 @@ static int fts3EvalDeferredPhrase(Fts3Cursor *pCsr, Fts3Phrase *pPhrase){
         char *p2 = aOut;
 
         assert( iPrev>=0 );
-        fts3PoslistPhraseMerge(&aOut, iToken-iPrev, 0, 1, &p1, &p2);
+        fts3PoslistPhraseMerge(
+            &aOut, &pList[nList], iToken-iPrev, 0, 1, &p1, &p2, &rc
+        );
         sqlite3_free(aPoslist);
         aPoslist = pList;
         nPoslist = (int)(aOut - aPoslist);
         if( nPoslist==0 ){
+          /* If an error occurred, nothing was written, so nPoslist==0. */
           sqlite3_free(aPoslist);
           sqlite3_free(aFree);
           pPhrase->doclist.pList = 0;
           pPhrase->doclist.nList = 0;
-          return SQLITE_OK;
+          return rc;
         }
       }
       iPrev = iToken;
@@ -203830,10 +205759,14 @@ static int fts3EvalDeferredPhrase(Fts3Cursor *pCsr, Fts3Phrase *pPhrase){
 
       pPhrase->doclist.pList = aOut;
       assert( p1 && p2 );
-      if( fts3PoslistPhraseMerge(&aOut, nDistance, 0, 1, &p1, &p2) ){
+      if( fts3PoslistPhraseMerge(
+            &aOut, &aOut[nAlloc], nDistance, 0, 1, &p1, &p2, &rc
+      )){
         pPhrase->doclist.bFreeList = 1;
         pPhrase->doclist.nList = (int)(aOut - pPhrase->doclist.pList);
       }else{
+        /* If an error occurred, aOut was not advanced. So it still points
+        ** to the start of the allocation.  */
         sqlite3_free(aOut);
         pPhrase->doclist.pList = 0;
         pPhrase->doclist.nList = 0;
@@ -203843,7 +205776,7 @@ static int fts3EvalDeferredPhrase(Fts3Cursor *pCsr, Fts3Phrase *pPhrase){
   }
 
   if( pPhrase->doclist.pList!=aFree ) sqlite3_free(aFree);
-  return SQLITE_OK;
+  return rc;
 }
 #endif /* SQLITE_DISABLE_FTS4_DEFERRED */
 
@@ -204158,7 +206091,7 @@ static int fts3EvalIncrPhraseNext(
     assert( p->nToken<=MAX_INCR_PHRASE_TOKENS );
     assert( p->iDoclistToken<MAX_INCR_PHRASE_TOKENS );
 
-    while( bEof==0 ){
+    while( bEof==0 && rc==SQLITE_OK ){
       int bMaxSet = 0;
       sqlite3_int64 iMax = 0;     /* Largest docid for all iterators */
       int i;                      /* Used to iterate through tokens */
@@ -204202,7 +206135,9 @@ static int fts3EvalIncrPhraseNext(
             char *pR = aDoclist;
             char *pOut = aDoclist;
             int nDist = p->nToken-1-i;
-            int res = fts3PoslistPhraseMerge(&pOut, nDist, 0, 1, &pL, &pR);
+            int res = fts3PoslistPhraseMerge(
+                &pOut, &aDoclist[nByte+1], nDist, 0, 1, &pL, &pR, &rc
+            );
             if( res==0 ) break;
             nList = (int)(pOut - aDoclist);
           }
@@ -204657,13 +206592,18 @@ static void fts3EvalInvalidatePoslist(Fts3Phrase *pPhrase){
 ** Before returning, *paPoslist is set to point to the position lsit
 ** associated with pPhrase. And *pnToken is set to the number of tokens in
 ** pPhrase.
+**
+** If the position lists are found to be corrupt, *pRc is set to
+** FTS_CORRUPT_VTAB and zero is returned.
 */
 static int fts3EvalNearTrim(
   int nNear,                      /* NEAR distance. As in "NEAR/nNear". */
   char *aTmp,                     /* Temporary space to use */
+  char *aTmpEnd,                  /* First byte past end of aTmp[] */
   char **paPoslist,               /* IN/OUT: Position list */
   int *pnToken,                   /* IN/OUT: Tokens in phrase of *paPoslist */
-  Fts3Phrase *pPhrase             /* The phrase object to trim the doclist of */
+  Fts3Phrase *pPhrase,            /* The phrase object to trim the doclist of */
+  int *pRc                        /* OUT: Set to FTS_CORRUPT_VTAB if corrupt */
 ){
   int nParam1 = nNear + pPhrase->nToken;
   int nParam2 = nNear + *pnToken;
@@ -204676,7 +206616,7 @@ static int fts3EvalNearTrim(
 
   p2 = pOut = pPhrase->doclist.pList;
   res = fts3PoslistNearMerge(
-    &pOut, aTmp, nParam1, nParam2, paPoslist, &p2
+    &pOut, aTmp, aTmpEnd, nParam1, nParam2, paPoslist, &p2, pRc
   );
   if( res ){
     nNew = (int)(pOut - pPhrase->doclist.pList) - 1;
@@ -204918,13 +206858,16 @@ static int fts3EvalNearTest(Fts3Expr *pExpr, int *pRc){
       *pRc = SQLITE_NOMEM;
       res = 0;
     }else{
+      char *aTmpEnd = &aTmp[nTmp*2 + FTS3_VARINT_MAX];
       char *aPoslist = p->pPhrase->doclist.pList;
       int nToken = p->pPhrase->nToken;
 
       for(p=p->pParent;res && p && p->eType==FTSQUERY_NEAR; p=p->pParent){
         Fts3Phrase *pPhrase = p->pRight->pPhrase;
         int nNear = p->nNear;
-        res = fts3EvalNearTrim(nNear, aTmp, &aPoslist, &nToken, pPhrase);
+        res = fts3EvalNearTrim(
+            nNear, aTmp, aTmpEnd, &aPoslist, &nToken, pPhrase, pRc
+        );
       }
 
       aPoslist = pExpr->pRight->pPhrase->doclist.pList;
@@ -204937,7 +206880,9 @@ static int fts3EvalNearTest(Fts3Expr *pExpr, int *pRc){
         pPhrase = (
             p->eType==FTSQUERY_NEAR ? p->pRight->pPhrase : p->pPhrase
         );
-        res = fts3EvalNearTrim(nNear, aTmp, &aPoslist, &nToken, pPhrase);
+        res = fts3EvalNearTrim(
+            nNear, aTmp, aTmpEnd, &aPoslist, &nToken, pPhrase, pRc
+        );
       }
     }
 
@@ -205023,7 +206968,8 @@ static int fts3EvalTestExpr(
       default: {
 #ifndef SQLITE_DISABLE_FTS4_DEFERRED
         if( pCsr->pDeferred && (pExpr->bDeferred || (
-            pExpr->iDocid==pCsr->iPrevId && pExpr->pPhrase->doclist.pList
+            pExpr->bEof==0 && pExpr->iDocid==pCsr->iPrevId
+         && pExpr->pPhrase->doclist.pList
         ))){
           Fts3Phrase *pPhrase = pExpr->pPhrase;
           if( pExpr->bDeferred ){
@@ -205070,8 +207016,11 @@ static int fts3EvalTestExpr(
 **
 ** Or, if no error occurs and it seems the current row does match the FTS
 ** query, return 0.
+**
+** Expression pExpr may be the root of the cursor expression, or it may be
+** the root of any sub-expression.
 */
-SQLITE_PRIVATE int sqlite3Fts3EvalTestDeferred(Fts3Cursor *pCsr, int *pRc){
+static int fts3EvalTestDeferred(Fts3Cursor *pCsr, Fts3Expr *pExpr, int *pRc){
   int rc = *pRc;
   int bMiss = 0;
   if( rc==SQLITE_OK ){
@@ -205088,13 +207037,20 @@ SQLITE_PRIVATE int sqlite3Fts3EvalTestDeferred(Fts3Cursor *pCsr, int *pRc){
         rc = sqlite3Fts3CacheDeferredDoclists(pCsr);
       }
     }
-    bMiss = (0==fts3EvalTestExpr(pCsr, pCsr->pExpr, &rc));
+    bMiss = (0==fts3EvalTestExpr(pCsr, pExpr, &rc));
 
     /* Free the position-lists accumulated for each deferred token above. */
     sqlite3Fts3FreeDeferredDoclists(pCsr);
     *pRc = rc;
   }
   return (rc==SQLITE_OK && bMiss);
+}
+
+/*
+** Invoke fts3EvalTestDeferred() on the entire cursor expression.
+*/
+SQLITE_PRIVATE int sqlite3Fts3EvalTestDeferred(Fts3Cursor *pCsr, int *pRc){
+  return fts3EvalTestDeferred(pCsr, pCsr->pExpr, pRc);
 }
 
 /*
@@ -205209,7 +207165,11 @@ SQLITE_PRIVATE int sqlite3Fts3MsrCancel(Fts3Cursor *pCsr, Fts3Expr *pExpr){
 static void fts3EvalUpdateCounts(Fts3Expr *pExpr, int nCol){
   if( pExpr ){
     Fts3Phrase *pPhrase = pExpr->pPhrase;
-    if( pPhrase && pPhrase->doclist.pList ){
+
+    /* Fts3Expr.aMI is NULL for phrases on the right-hand side of a NOT, as
+    ** sqlite3Fts3ExprIterate() does not visit them. Such phrases do not
+    ** require statistics.  */
+    if( pExpr->aMI && pPhrase && pPhrase->doclist.pList ){
       int iCol = 0;
       char *p = pPhrase->doclist.pList;
 
@@ -205273,48 +207233,60 @@ static int fts3EvalGatherStats(
   assert( pExpr->eType==FTSQUERY_PHRASE );
   if( pExpr->aMI==0 ){
     Fts3Table *pTab = (Fts3Table *)pCsr->base.pVtab;
-    Fts3Expr *pRoot;                /* Root of NEAR expression */
+    Fts3Expr *pNear;                /* Root of NEAR expression, or pExpr */
+    Fts3Expr *pRoot;                /* Expression to iterate through */
 
     sqlite3_int64 iPrevId = pCsr->iPrevId;
     sqlite3_int64 iDocid;
     u8 bEof;
 
     /* Find the root of the NEAR expression */
-    pRoot = pExpr;
-    while( pRoot->pParent
-        && (pRoot->pParent->eType==FTSQUERY_NEAR || pRoot->bDeferred)
-    ){
+    pNear = pExpr;
+    while( pNear->pParent && pNear->pParent->eType==FTSQUERY_NEAR ){
+      pNear = pNear->pParent;
+    }
+
+    /* If the NEAR expression consists entirely of deferred tokens, then it
+    ** has no doclist to iterate through. In this case iterate through the
+    ** rows visited by the closest ancestor that is not entirely deferred.  */
+    pRoot = pNear;
+    while( pRoot->pParent && pRoot->bDeferred ){
       pRoot = pRoot->pParent;
     }
     iDocid = pRoot->iDocid;
     bEof = pRoot->bEof;
     assert( pRoot->bStart );
 
-    /* Allocate space for the aMSI[] array of each FTSQUERY_PHRASE node */
-    rc = sqlite3Fts3ExprIterate(pRoot, fts3AllocateMSI, (void*)pTab);
+    /* Allocate space for the aMI[] array of each phrase in the NEAR. Phrases
+    ** that are part of pRoot but not pNear are not populated here. */
+    rc = sqlite3Fts3ExprIterate(pNear, fts3AllocateMSI, (void*)pTab);
     if( rc!=SQLITE_OK ) return rc;
     fts3EvalRestart(pCsr, pRoot, &rc);
 
     while( pCsr->isEof==0 && rc==SQLITE_OK ){
+      int bMiss = 0;
 
-      do {
-        /* Ensure the %_content statement is reset. */
-        if( pCsr->isRequireSeek==0 ) sqlite3_reset(pCsr->pStmt);
-        assert( sqlite3_data_count(pCsr->pStmt)==0 );
+      /* Ensure the %_content statement is reset. */
+      if( pCsr->isRequireSeek==0 ) sqlite3_reset(pCsr->pStmt);
+      assert( sqlite3_data_count(pCsr->pStmt)==0 );
 
-        /* Advance to the next document */
-        fts3EvalNextRow(pCsr, pRoot, &rc);
-        pCsr->isEof = pRoot->bEof;
-        pCsr->isRequireSeek = 1;
-        pCsr->isMatchinfoNeeded = 1;
-        pCsr->iPrevId = pRoot->iDocid;
-      }while( pCsr->isEof==0
-           && pRoot->eType==FTSQUERY_NEAR
-           && sqlite3Fts3EvalTestDeferred(pCsr, &rc)
-      );
+      /* Advance to the next document */
+      fts3EvalNextRow(pCsr, pRoot, &rc);
+      pCsr->isEof = pRoot->bEof;
+      pCsr->isRequireSeek = 1;
+      pCsr->isMatchinfoNeeded = 1;
+      pCsr->iPrevId = pRoot->iDocid;
 
-      if( rc==SQLITE_OK && pCsr->isEof==0 ){
-        fts3EvalUpdateCounts(pRoot, pTab->nColumn);
+      /* If this is a NEAR expression, load the position lists for any
+      ** deferred tokens and check that the NEAR really matches the row. Test
+      ** pNear only, not the entire query, as expression nodes that are not
+      ** part of pRoot do not currently point to this row.  */
+      if( pCsr->isEof==0 && pNear!=pExpr ){
+        bMiss = fts3EvalTestDeferred(pCsr, pNear, &rc);
+      }
+
+      if( rc==SQLITE_OK && pCsr->isEof==0 && bMiss==0 ){
+        fts3EvalUpdateCounts(pNear, pTab->nColumn);
       }
     }
 
@@ -205370,6 +207342,12 @@ static int fts3EvalGatherStats(
 **
 **   * If the phrase is part of a NEAR expression, then only phrase instances
 **     that meet the NEAR constraint are included in the counts.
+**
+**   * If the phrase is part of a NEAR expression that consists entirely of
+**     deferred tokens, then only those rows visited by the closest ancestor
+**     of the NEAR that is not entirely deferred are considered. For example,
+**     if all tokens in the NEAR of "(a NEAR b) AND c" are deferred, instances
+**     of "a" and "b" in rows that do not contain "c" are not counted.
 */
 SQLITE_PRIVATE int sqlite3Fts3EvalPhraseStats(
   Fts3Cursor *pCsr,               /* FTS cursor handle */
@@ -205542,7 +207520,7 @@ SQLITE_PRIVATE int sqlite3Fts3EvalPhrasePoslist(
     iThis = 0;
   }
   while( iThis<iCol ){
-    fts3ColumnlistCopy(0, &pIter);
+    fts3ColumnlistCopy(0, 0, &pIter);
     if( *pIter==0x00 ) return SQLITE_OK;
     pIter++;
     pIter += fts3GetVarint32(pIter, &iThis);
@@ -212128,8 +214106,8 @@ static int fts3SegWriterAdd(
   ** compared with BINARY collation. This indicates corruption.  */
   if( nSuffix<=0 ) return FTS_CORRUPT_VTAB;
 
-  /* Figure out how many bytes are required by this new entry */
-  nReq = sqlite3Fts3VarintLen(nPrefix) +    /* varint containing prefix size */
+  /* Figure out how many bytes are required by this new entry. */
+  nReq = (i64)sqlite3Fts3VarintLen(nPrefix) + /* varint for prefix size */
     sqlite3Fts3VarintLen(nSuffix) +         /* varint containing suffix size */
     nSuffix +                               /* Term suffix */
     sqlite3Fts3VarintLen(nDoclist) +        /* Size of doclist */
@@ -212165,12 +214143,14 @@ static int fts3SegWriterAdd(
 
     nPrefix = 0;
     nSuffix = nTerm;
-    nReq = 1 +                              /* varint containing prefix size */
+    nReq = (i64)1 +                         /* varint containing prefix size */
       sqlite3Fts3VarintLen(nTerm) +         /* varint containing suffix size */
       nTerm +                               /* Term suffix */
       sqlite3Fts3VarintLen(nDoclist) +      /* Size of doclist */
       nDoclist;                             /* Doclist data */
   }
+
+  if( nReq>0x7FFFFFFF ) return FTS_CORRUPT_VTAB;
 
   /* Increase the total number of bytes written to account for the new entry. */
   pWriter->nLeafData += nReq;
@@ -213125,6 +215105,11 @@ static int fts3SegmentMerge(
     ** fts3AllocateSegdirIdx() will merge the segments at level iLevel+1 to
     ** a single iLevel+2 segment if necessary.  */
     assert( FTS3_SEGCURSOR_PENDING==-1 );
+    if( iLevel+1>=FTS3_SEGDIR_MAXLEVEL ){
+      /* This is only possible if the %_segdir table is corrupt. */
+      rc = FTS_CORRUPT_VTAB;
+      goto finished;
+    }
     iNewLevel = getAbsoluteLevel(p, iLangid, iIndex, iLevel+1);
     rc = fts3AllocateSegdirIdx(p, iLangid, iIndex, iLevel+1, &iIdx);
     bIgnoreEmpty = (iLevel!=FTS3_SEGCURSOR_PENDING) && (iNewLevel>iMaxLevel);
@@ -213689,6 +215674,10 @@ static void nodeReaderRelease(NodeReader *p){
 ** If successful, SQLITE_OK is returned and the NodeReader object set to
 ** point to the first entry on the node (if any). Otherwise, an SQLite
 ** error code is returned.
+**
+** Buffer aNode[] must be followed by at least FTS3_NODE_PADDING bytes of
+** zeroed padding, so that a varint that is truncated by the end of a corrupt
+** node may be safely decoded.
 */
 static int nodeReaderInit(NodeReader *p, const char *aNode, int nNode){
   memset(p, 0, sizeof(NodeReader));
@@ -213699,6 +215688,7 @@ static int nodeReaderInit(NodeReader *p, const char *aNode, int nNode){
   if( aNode && aNode[0] ){
     /* An internal node. */
     p->iOff = 1 + sqlite3Fts3GetVarint(&p->aNode[1], &p->iChild);
+    if( p->iOff>nNode ) return FTS_CORRUPT_VTAB;
   }else{
     p->iOff = 1;
   }
@@ -214490,7 +216480,7 @@ static void fts3StartNode(Blob *pNode, int iHeight, sqlite3_int64 iChild){
 ** or greater than zTerm/nTerm (for internal nodes) from aNode/nNode.
 */
 static int fts3TruncateNode(
-  const char *aNode,              /* Current node image */
+  const char *aNode,              /* Current node image (with padding) */
   int nNode,                      /* Size of aNode in bytes */
   Blob *pNew,                     /* OUT: Write new node image here */
   const char *zTerm,              /* Omit all terms smaller than this */
@@ -214557,11 +216547,15 @@ static int fts3TruncateSegment(
   int rc = SQLITE_OK;             /* Return code */
   Blob root = {0,0,0};            /* New root page image */
   Blob block = {0,0,0};           /* Buffer used for any other block */
+  int iHeight = 0;
   sqlite3_int64 iBlock = 0;       /* Block id */
   sqlite3_int64 iNewStart = 0;    /* New value for iStartBlock */
   sqlite3_int64 iOldStart = 0;    /* Old value for iStartBlock */
   sqlite3_stmt *pFetch = 0;       /* Statement used to fetch segdir */
 
+  /* Locate the %_segdir entry for the segment being modified. This block
+  ** also trims terms from the start of the segment root node (found
+  ** in %_segdir.root) if required.  */
   rc = fts3SqlStmt(p, SQL_SELECT_SEGDIR, &pFetch, 0);
   if( rc==SQLITE_OK ){
     int rc2;                      /* sqlite3_reset() return code */
@@ -214570,13 +216564,25 @@ static int fts3TruncateSegment(
     if( SQLITE_ROW==sqlite3_step(pFetch) ){
       const char *aRoot = sqlite3_column_blob(pFetch, 4);
       int nRoot = sqlite3_column_bytes(pFetch, 4);
+      char *aCopy;                /* Copy of aRoot[] with padding added */
+
       iOldStart = sqlite3_column_int64(pFetch, 1);
-      rc = fts3TruncateNode(aRoot, nRoot, &root, zTerm, nTerm, &iBlock);
+      aCopy = (char*)sqlite3_malloc64((i64)nRoot + FTS3_NODE_PADDING);
+      if( aCopy==0 ){
+        rc = SQLITE_NOMEM;
+      }else{
+        if( nRoot>0 ) memcpy(aCopy, aRoot, nRoot);
+        memset(&aCopy[nRoot], 0, FTS3_NODE_PADDING);
+        rc = fts3TruncateNode(aCopy, nRoot, &root, zTerm, nTerm, &iBlock);
+        if( rc==SQLITE_OK ) fts3GetVarint32(aCopy, &iHeight);
+        sqlite3_free(aCopy);
+      }
     }
     rc2 = sqlite3_reset(pFetch);
     if( rc==SQLITE_OK ) rc = rc2;
   }
 
+  /* Each iteration of this loop descends one level in the segment b-tree. */
   while( rc==SQLITE_OK && iBlock ){
     char *aBlock = 0;
     int nBlock = 0;
@@ -214587,7 +216593,14 @@ static int fts3TruncateSegment(
       rc = fts3TruncateNode(aBlock, nBlock, &block, zTerm, nTerm, &iBlock);
     }
     if( rc==SQLITE_OK ){
-      rc = fts3WriteSegment(p, iNewStart, block.a, block.n);
+      int iNew = 0;
+      fts3GetVarint32(aBlock, &iNew);
+      if( iNew!=iHeight-1 ){
+        rc = FTS_CORRUPT_VTAB;
+      }else{
+        rc = fts3WriteSegment(p, iNewStart, block.a, block.n);
+        iHeight = iNew;
+      }
     }
     sqlite3_free(aBlock);
   }
@@ -214872,7 +216885,11 @@ SQLITE_PRIVATE int sqlite3Fts3Incrmerge(Fts3Table *p, int nMerge, int nMin){
     if( nSeg<=0 ) break;
 
     assert( nMod<=0x7FFFFFFF );
-    if( iAbsLevel<0 || iAbsLevel>(nMod<<32) ){
+    if( iAbsLevel<0 || iAbsLevel>(nMod<<32)
+     || (iAbsLevel % FTS3_SEGDIR_MAXLEVEL)==FTS3_SEGDIR_MAXLEVEL-1
+    ){
+      /* The %_segdir table or merge-hint is corrupt. In the third case, the
+      ** output level (iAbsLevel+1) would belong to a different index.  */
       rc = FTS_CORRUPT_VTAB;
       break;
     }
@@ -216197,6 +218214,10 @@ static int fts3SnippetFindPositions(Fts3Expr *pExpr, int iPhrase, void *ctx){
   char *pCsr;
   int rc;
 
+  /* Discard any pointers set by an earlier call for the same phrase. The
+  ** position list they point to may have been freed since then. */
+  pPhrase->pList = pPhrase->pHead = pPhrase->pTail = 0;
+
   pPhrase->nToken = pExpr->pPhrase->nToken;
   rc = sqlite3Fts3EvalPhrasePoslist(p->pCsr, pExpr, p->iCol, &pCsr);
   assert( rc==SQLITE_OK || pCsr==0 );
@@ -216212,10 +218233,6 @@ static int fts3SnippetFindPositions(Fts3Expr *pExpr, int iPhrase, void *ctx){
       pPhrase->iHead = iFirst;
       pPhrase->iTail = iFirst;
     }
-  }else{
-    assert( rc!=SQLITE_OK || (
-       pPhrase->pList==0 && pPhrase->pHead==0 && pPhrase->pTail==0
-    ));
   }
 
   return rc;
@@ -216283,7 +218300,7 @@ static int fts3BestSnippet(
   rc = sqlite3Fts3ExprIterate(pExpr, fts3SnippetFindPositions, (void*)&sIter);
   if( rc==SQLITE_OK ){
     /* Iterate through the expression twice, in case pointers garnered during
-    ** the first iteration are invalidated by a call to fts5EvalRestart(). */
+    ** the first iteration are invalidated by a call to fts3EvalRestart(). */
     rc = sqlite3Fts3ExprIterate(pExpr, fts3SnippetFindPositions, (void*)&sIter);
   }
   if( rc==SQLITE_OK ){
@@ -216998,7 +219015,7 @@ static int fts3MatchinfoValues(
             for(iCol=0; iCol<pInfo->nCol; iCol++){
               u32 iVal;
               sqlite3_int64 nToken;
-              a += sqlite3Fts3GetVarint(a, &nToken);
+              a += sqlite3Fts3GetVarintBounded(a, pEnd, &nToken);
               if( a>pEnd ){
                 rc = SQLITE_CORRUPT_VTAB;
                 break;
@@ -218550,6 +220567,27 @@ static const char jsonIsOk[256] = {
 #endif
 };
 
+#ifdef SQLITE_ASCII
+/*
+** Return true if all eight bytes of w are characters for which jsonIsOk[]
+** is true.  In other words, return false if any byte is a control
+** character (less than 0x20) or one of '"', '\'', or '\\'.
+*/
+static SQLITE_INLINE int jsonWordIsOk(u64 w){
+  const u64 ones = UINT64_C(0x0101010101010101);
+  const u64 hi = UINT64_C(0x8080808080808080);
+  u64 x;
+  /* A byte that is zero after the subtraction or XOR borrows into its
+  ** high bit.  Bytes of 0x80 or more are never special, so mask them out
+  ** using the high bits of w itself. */
+  x = (w - 0x20*ones)
+    | ((w ^ ('"'*ones)) - ones)
+    | ((w ^ ('\''*ones)) - ones)
+    | ((w ^ ('\\'*ones)) - ones);
+  return (x & ~w & hi)==0;
+}
+#endif
+
 /* Objects */
 typedef struct JsonCache JsonCache;
 typedef struct JsonString JsonString;
@@ -218659,6 +220697,7 @@ struct JsonParse {
   u8 bJsonIsRCStr;   /* True if zJson is an RCStr */
   u8 hasNonstd;      /* True if input uses non-standard features like JSON5 */
   u8 bReadOnly;      /* Do not modify. */
+  u8 bEdited;        /* aBlob might differ from a fresh parse of zJson */
   /* Search and edit information.  See jsonLookupStep() */
   u8 eEdit;          /* Edit operation to apply */
   int delta;         /* Size change due to the edit */
@@ -218779,6 +220818,10 @@ static int jsonCacheInsert(
 ** The JsonParse object returned still belongs to the Cache and might
 ** be deleted at any moment.  If the caller wants the JsonParse to
 ** linger, it needs to increment the nPJRef reference counter.
+**
+** A function that returns JSONB does not use an entry made from the
+** result of an edit, since its JSONB might differ from what a fresh parse
+** of the same text gives.  The JSONB result must depend only on the text.
 */
 static JsonParse *jsonCacheSearch(
   sqlite3_context *ctx,    /* The SQL statement context holding the cache */
@@ -218788,6 +220831,7 @@ static JsonParse *jsonCacheSearch(
   int i;
   const char *zJson;
   int nJson;
+  u8 bBlob;      /* True if the result of the function is JSONB */
 
   if( sqlite3_value_type(pArg)!=SQLITE_TEXT ){
     return 0;
@@ -218800,12 +220844,14 @@ static JsonParse *jsonCacheSearch(
   if( p==0 ){
     return 0;
   }
+  bBlob = (SQLITE_PTR_TO_INT(sqlite3_user_data(ctx)) & JSON_BLOB)!=0;
   for(i=0; i<p->nUsed; i++){
-    if( p->a[i]->zJson==zJson ) break;
+    if( p->a[i]->zJson==zJson && (p->a[i]->bEdited & bBlob)==0 ) break;
   }
   if( i>=p->nUsed ){
     for(i=0; i<p->nUsed; i++){
       if( p->a[i]->nJson!=nJson ) continue;
+      if( p->a[i]->bEdited & bBlob ) continue;
       if( memcmp(p->a[i]->zJson, zJson, nJson)==0 ) break;
     }
   }
@@ -219194,6 +221240,7 @@ static void jsonReturnString(
         pParse->zJson = sqlite3RCStrRef(p->zBuf);
         pParse->nJson = p->nUsed;
         pParse->bJsonIsRCStr = 1;
+        pParse->bEdited = 1;
         rc = jsonCacheInsert(ctx, pParse);
         if( rc==SQLITE_NOMEM ){
           sqlite3_result_error_nomem(ctx);
@@ -219504,7 +221551,7 @@ static int jsonBlobMakeEditable(JsonParse *pParse, u32 nExtra){
   if( pParse->oom ) return 0;
   if( pParse->nBlobAlloc>0 ) return 1;
   aOld = pParse->aBlob;
-  nSize = pParse->nBlob + nExtra;
+  nSize = (u64)pParse->nBlob + (u64)nExtra;
   pParse->aBlob = 0;
   if( jsonBlobExpand(pParse, nSize) ){
     return 0;
@@ -219821,7 +221868,7 @@ static u32 jsonbValidityCheck(
             if( x==JSONB_TEXTJ ) return j+1;
           }else if( NEVER(z[j]!='\\') || j+1>=k ){
             return j+1;
-          }else if( strchr("\"\\/bfnrt",z[j+1])!=0 ){
+          }else if( z[j+1]!=0 && strchr("\"\\/bfnrt",z[j+1])!=0 ){
             j++;
           }else if( z[j+1]=='u' ){
             if( j+5>=k ) return j+1;
@@ -220095,6 +222142,16 @@ json_parse_restart:
           j += 2;
         }else{
           j += 3;
+#ifdef SQLITE_ASCII
+          /* The string is not short, so try to skip eight ordinary
+          ** characters at a time. */
+          while( j+8<=(u32)pParse->nJson ){
+            u64 w;
+            memcpy(&w, &z[j], 8);
+            if( !jsonWordIsOk(w) ) break;
+            j += 8;
+          }
+#endif
           continue;
         }
       }
@@ -220779,6 +222836,51 @@ static SQLITE_NOINLINE u32 jsonTranslateBlobInt5ToText(
   return i+n+sz;
 }
 
+/*
+** Render the JSONB element at pParse->aBlob[i] as text, followed by the
+** single character cSep, and return the index of the next element.
+** Small strings and numbers are rendered here directly, as they are the
+** most common elements.  Everything else goes to jsonTranslateBlobToText().
+*/
+static SQLITE_INLINE u32 jsonTranslateElementToText(
+  JsonParse *pParse,             /* the complete parse of the JSON */
+  u32 i,                         /* Start rendering at this index */
+  JsonString *pOut,              /* Write JSON here */
+  char cSep                      /* Append this character afterwards */
+){
+  u8 c;
+  u32 sz;
+  assert( pParse->delta==0 );
+  if( ALWAYS(i<pParse->nBlob)    /* Already checked by caller */
+   && (sz = (c = pParse->aBlob[i])>>4)<=11
+   && i+1+sz<=pParse->nBlob
+   && pOut->nUsed+sz+3<=pOut->nAlloc
+  ){
+    char *z = pOut->zBuf + pOut->nUsed;
+    switch( c & 0x0f ){
+      case JSONB_TEXT:
+      case JSONB_TEXTJ: {
+        z[0] = '"';
+        memcpy(z+1, &pParse->aBlob[i+1], sz);
+        z[sz+1] = '"';
+        z[sz+2] = cSep;
+        pOut->nUsed += sz+3;
+        return i+1+sz;
+      }
+      case JSONB_INT:
+      case JSONB_FLOAT: {
+        if( sz==0 ) break;
+        memcpy(z, &pParse->aBlob[i+1], sz);
+        z[sz] = cSep;
+        pOut->nUsed += sz+1;
+        return i+1+sz;
+      }
+    }
+  }
+  i = jsonTranslateBlobToText(pParse, i, pOut);
+  jsonAppendChar(pOut, cSep);
+  return i;
+}
 
 /*
 ** Translate the binary JSONB representation of JSON beginning at
@@ -220900,7 +223002,7 @@ static u32 jsonTranslateBlobToText(
             jsonAppendRawNZ(pOut, "\\u000b", 6);
             break;
           case 'x':
-            if( sz2<4 ){
+            if( sz2<4 || !jsonIs2Hex(&zIn[2]) ){
               pOut->eErr |= JSTRING_MALFORMED;
               sz2 = 2;
               break;
@@ -220959,8 +223061,7 @@ static u32 jsonTranslateBlobToText(
         jsonStringTooDeep(pOut);
       }
       while( j<iEnd && pOut->eErr==0 ){
-        j = jsonTranslateBlobToText(pParse, j, pOut);
-        jsonAppendChar(pOut, ',');
+        j = jsonTranslateElementToText(pParse, j, pOut, ',');
       }
       pParse->iDepth--;
       if( j>iEnd ) pOut->eErr |= JSTRING_MALFORMED;
@@ -220977,11 +223078,16 @@ static u32 jsonTranslateBlobToText(
         jsonStringTooDeep(pOut);
       }
       while( j<iEnd && pOut->eErr==0 ){
-        j = jsonTranslateBlobToText(pParse, j, pOut);
-        jsonAppendChar(pOut, (x++ & 1) ? ',' : ':');
+        /* Render one label and its value */
+        j = jsonTranslateElementToText(pParse, j, pOut, ':');
+        if( j>=iEnd || pOut->eErr ){
+          x = 1;  /* The label has no value */
+          break;
+        }
+        j = jsonTranslateElementToText(pParse, j, pOut, ',');
       }
       pParse->iDepth--;
-      if( (x & 1)!=0 || j>iEnd ) pOut->eErr |= JSTRING_MALFORMED;
+      if( x || j>iEnd ) pOut->eErr |= JSTRING_MALFORMED;
       if( sz>0 ) jsonStringTrimOneChar(pOut);
       jsonAppendChar(pOut, '}');
       break;
@@ -221323,11 +223429,16 @@ static u32 jsonUnescapeOneChar(const char *z, u32 n, u32 *piOut){
         *piOut = JSON_INVALID_CHAR;
         return n;
       }
+      if( !jsonIs4Hex(&z[2]) ){
+        *piOut = JSON_INVALID_CHAR;
+        return 6;
+      }
       v = jsonHexToInt4(&z[2]);
       if( (v & 0xfc00)==0xd800
        && n>=12
        && z[6]=='\\'
        && z[7]=='u'
+       && jsonIs4Hex(&z[8])
        && ((vlo = jsonHexToInt4(&z[8]))&0xfc00)==0xdc00
       ){
         *piOut = ((v&0x3ff)<<10) + (vlo&0x3ff) + 0x10000;
@@ -221366,6 +223477,10 @@ static u32 jsonUnescapeOneChar(const char *z, u32 n, u32 *piOut){
       if( n<4 ){
         *piOut = JSON_INVALID_CHAR;
         return n;
+      }
+      if( !jsonIs2Hex(&z[2]) ){
+        *piOut = JSON_INVALID_CHAR;
+        return 4;
       }
       *piOut = (jsonHexToInt(z[2])<<4) | jsonHexToInt(z[3]);
       return 4;
@@ -222217,6 +224332,34 @@ static int jsonArgIsJsonb(sqlite3_value *pArg, JsonParse *p){
 }
 
 /*
+** When this function is called, JsonParse.zJson points to the results
+** of an sqlite3_value_text() call on parameter pArg. If pArg is itself
+** an RC string, then increment the refcount on JsonParse.zJson. Otherwise,
+** create a new RC string, populate it with a copy of JsonParse.zJson, then
+** set JsonParse.zJson to point to the new RC string.
+**
+** Return SQLITE_OK if successful, or SQLITE_NOMEM if an OOM error occurs.
+** In this case, also set the JsonParse.oom flag.
+*/
+static int jsonParseMakeRCString(JsonParse *pParse, sqlite3_value *pArg){
+  int isRCStr = sqlite3ValueIsOfClass(pArg, sqlite3RCStrUnref);
+  if( !isRCStr ){
+    char *zNew = sqlite3RCStrNew(pParse->nJson);
+    if( zNew==0 ){
+      pParse->oom = 1;
+      return SQLITE_NOMEM;
+    }
+    memcpy(zNew, pParse->zJson, pParse->nJson);
+    pParse->zJson = zNew;
+    pParse->zJson[pParse->nJson] = 0;
+  }else{
+    sqlite3RCStrRef(pParse->zJson);
+  }
+  pParse->bJsonIsRCStr = 1;
+  return SQLITE_OK;
+}
+
+/*
 ** Generate a JsonParse object, containing valid JSONB in aBlob and nBlob,
 ** from the SQL function argument pArg.  Return a pointer to the new
 ** JsonParse object.
@@ -222307,18 +224450,8 @@ rebuild_from_cache:
       return 0;
     }
   }else{
-    int isRCStr = sqlite3ValueIsOfClass(pArg, sqlite3RCStrUnref);
     int rc;
-    if( !isRCStr ){
-      char *zNew = sqlite3RCStrNew( p->nJson );
-      if( zNew==0 ) goto json_pfa_oom;
-      memcpy(zNew, p->zJson, p->nJson);
-      p->zJson = zNew;
-      p->zJson[p->nJson] = 0;
-    }else{
-      sqlite3RCStrRef(p->zJson);
-    }
-    p->bJsonIsRCStr = 1;
+    if( jsonParseMakeRCString(p, pArg) ) goto json_pfa_oom;
     rc = jsonCacheInsert(ctx, p);
     if( rc==SQLITE_NOMEM ) goto json_pfa_oom;
     if( flgs & JSON_EDITABLE ){
@@ -222855,9 +224988,11 @@ static int jsonMergePatch(
     u32 szPatch;        /* Total size of the patch, header+payload */
     u32 szTarget;       /* Total size of the target, header+payload */
     n = jsonbPayloadSize(pPatch, iPatch, &sz);
+    if( NEVER(n==0) ) return JSON_MERGE_BADPATCH;
     szPatch = n+sz;
     sz = 0;
     n = jsonbPayloadSize(pTarget, iTarget, &sz);
+    if( NEVER(n==0) ) return JSON_MERGE_BADTARGET;
     szTarget = n+sz;
     jsonBlobEdit(pTarget, iTarget, szTarget, pPatch->aBlob+iPatch, szPatch);
     return pTarget->oom ? JSON_MERGE_OOM : JSON_MERGE_OK;  /* Line 03 */
@@ -223766,6 +225901,7 @@ static int jsonEachOpen(sqlite3_vtab *p, sqlite3_vtab_cursor **ppCursor){
 static void jsonEachCursorReset(JsonEachCursor *p){
   jsonParseReset(&p->sParse);
   jsonStringReset(&p->path);
+  p->path.eErr = 0;
   sqlite3DbFree(p->db, p->aParent);
   p->iRowid = 0;
   p->i = 0;
@@ -224145,6 +226281,9 @@ static int jsonEachFilter(
   p->sParse.db = p->db;
   if( jsonArgIsJsonb(argv[0], &p->sParse) ){
     /* We have JSONB */
+    if( jsonBlobMakeEditable(&p->sParse, 0)==0 ){
+      return SQLITE_NOMEM;
+    }
   }else{
     p->sParse.zJson = (char*)sqlite3_value_text(argv[0]);
     p->sParse.nJson = sqlite3_value_bytes(argv[0]);
@@ -224152,7 +226291,9 @@ static int jsonEachFilter(
       p->i = p->iEnd = 0;
       return SQLITE_OK;
     }
-    if( jsonConvertTextToBlob(&p->sParse, 0) ){
+    if( jsonParseMakeRCString(&p->sParse, argv[0])
+     || jsonConvertTextToBlob(&p->sParse, 0)
+    ){
       if( p->sParse.oom ){
         return SQLITE_NOMEM;
       }
@@ -224202,6 +226343,7 @@ static int jsonEachFilter(
     p->nRoot = 1;
     jsonAppendRaw(&p->path, "$", 1);
   }
+  if( p->path.eErr ) return SQLITE_NOMEM;
   p->nParent = 0;
   n = jsonbPayloadSize(&p->sParse, i, &sz);
   p->iEnd = i+n+sz;
@@ -226168,8 +228310,8 @@ static int rtreeColumn(sqlite3_vtab_cursor *cur, sqlite3_context *ctx, int i){
   }else{
     if( !pCsr->bAuxValid ){
       if( pCsr->pReadAux==0 ){
-        rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1, 0,
-                                &pCsr->pReadAux, 0);
+        rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1,
+                                SQLITE_PREPARE_NO_VTAB, &pCsr->pReadAux, 0);
         if( rc ) return rc;
       }
       sqlite3_bind_int64(pCsr->pReadAux, 1,
@@ -226984,6 +229126,14 @@ static int SplitNode(
   RtreeCell leftbbox;
   RtreeCell rightbbox;
 
+  /* Splitting the root makes the tree one level deeper.  Do not let it
+  ** reach RTREE_MAX_DEPTH, the depth at which nodeAcquire() reports the
+  ** r-tree to be corrupt.  Only a corrupt r-tree can get this deep. */
+  if( pNode->iNode==1 && pRtree->iDepth>=RTREE_MAX_DEPTH-1 ){
+    RTREE_IS_CORRUPT(pRtree);
+    return SQLITE_CORRUPT_VTAB;
+  }
+
   /* Allocate an array and populate it with a copy of pCell and
   ** all cells from node pLeft. Then zero the original node.
   */
@@ -227663,8 +229813,13 @@ static int rtreeUpdate(
     if( rc==SQLITE_OK && pRtree->nAux ){
       sqlite3_stmt *pUp = pRtree->pWriteAux;
       int jj;
+      int nn = nData - (pRtree->nDim2+3);
+      /* As with the coordinates above, there can be fewer values than
+      ** expected if the rtree is mis-declared.  Any missing auxiliary
+      ** columns are left as NULL. */
+      if( nn>pRtree->nAux ) nn = pRtree->nAux;
       sqlite3_bind_int64(pUp, 1, *pRowid);
-      for(jj=0; jj<pRtree->nAux; jj++){
+      for(jj=0; jj<nn; jj++){
         sqlite3_bind_value(pUp, jj+2, aData[pRtree->nDim2+3+jj]);
       }
       sqlite3_step(pUp);
@@ -227770,7 +229925,9 @@ static int rtreeQueryStat1(sqlite3 *db, Rtree *pRtree){
   if( zSql==0 ){
     rc = SQLITE_NOMEM;
   }else{
-    rc = sqlite3_prepare_v2(db, zSql, -1, &p, 0);
+    /* The schema might make sqlite_stat1 a view or virtual table, so
+    ** prepare the statement as if it came from the schema */
+    rc = sqlite3_prepare_v3(db, zSql, -1, SQLITE_PREPARE_FROM_DDL, &p, 0);
     if( rc==SQLITE_OK ){
       if( sqlite3_step(p)==SQLITE_ROW ) nRow = sqlite3_column_int64(p, 0);
       rc = sqlite3_finalize(p);
@@ -227965,7 +230122,8 @@ static int getIntFromStmt(sqlite3 *db, const char *zSql, int *piVal){
   int rc = SQLITE_NOMEM;
   if( zSql ){
     sqlite3_stmt *pStmt = 0;
-    rc = sqlite3_prepare_v2(db, zSql, -1, &pStmt, 0);
+    /* The shadow tables must not be virtual tables */
+    rc = sqlite3_prepare_v3(db, zSql, -1, SQLITE_PREPARE_NO_VTAB, &pStmt, 0);
     if( rc==SQLITE_OK ){
       if( SQLITE_ROW==sqlite3_step(pStmt) ){
         *piVal = sqlite3_column_int(pStmt, 0);
@@ -228296,9 +230454,14 @@ static void rtreeCheckReset(RtreeCheck *pCheck, sqlite3_stmt *pStmt){
 **
 ** If successful, a pointer to the new SQL statement is returned. Otherwise,
 ** NULL is returned and an error code left in RtreeCheck.rc.
+**
+** The statement may read virtual tables only if bVtab is true.  Only the
+** statement that reads the rtree table itself sets bVtab.  The shadow
+** tables are never virtual tables.
 */
 static sqlite3_stmt *rtreeCheckPrepare(
   RtreeCheck *pCheck,             /* RtreeCheck object */
+  int bVtab,                      /* True to allow virtual tables */
   const char *zFmt, ...           /* Format string and trailing args */
 ){
   va_list ap;
@@ -228312,7 +230475,9 @@ static sqlite3_stmt *rtreeCheckPrepare(
     if( z==0 ){
       pCheck->rc = SQLITE_NOMEM;
     }else{
-      pCheck->rc = sqlite3_prepare_v2(pCheck->db, z, -1, &pRet, 0);
+      pCheck->rc = sqlite3_prepare_v3(pCheck->db, z, -1,
+          bVtab ? 0 : SQLITE_PREPARE_NO_VTAB, &pRet, 0
+      );
     }
   }
 
@@ -228364,7 +230529,7 @@ static u8 *rtreeCheckGetNode(RtreeCheck *pCheck, i64 iNode, int *pnNode){
   u8 *pRet = 0;                   /* Return value */
 
   if( pCheck->rc==SQLITE_OK && pCheck->pGetNode==0 ){
-    pCheck->pGetNode = rtreeCheckPrepare(pCheck,
+    pCheck->pGetNode = rtreeCheckPrepare(pCheck, 0,
         "SELECT data FROM %Q.'%q_node' WHERE nodeno=?",
         pCheck->zDb, pCheck->zTab
     );
@@ -228419,7 +230584,7 @@ static void rtreeCheckMapping(
 
   assert( bLeaf==0 || bLeaf==1 );
   if( pCheck->aCheckMapping[bLeaf]==0 ){
-    pCheck->aCheckMapping[bLeaf] = rtreeCheckPrepare(pCheck,
+    pCheck->aCheckMapping[bLeaf] = rtreeCheckPrepare(pCheck, 0,
         azSql[bLeaf], pCheck->zDb, pCheck->zTab
     );
   }
@@ -228568,7 +230733,7 @@ static void rtreeCheckNode(
 static void rtreeCheckCount(RtreeCheck *pCheck, const char *zTbl, i64 nExpect){
   if( pCheck->rc==SQLITE_OK ){
     sqlite3_stmt *pCount;
-    pCount = rtreeCheckPrepare(pCheck, "SELECT count(*) FROM %Q.'%q%s'",
+    pCount = rtreeCheckPrepare(pCheck, 0, "SELECT count(*) FROM %Q.'%q%s'",
         pCheck->zDb, pCheck->zTab, zTbl
     );
     if( pCount ){
@@ -228606,7 +230771,8 @@ static int rtreeCheckTable(
   check.zTab = zTab;
 
   /* Find the number of auxiliary columns */
-  pStmt = rtreeCheckPrepare(&check, "SELECT * FROM %Q.'%q_rowid'", zDb, zTab);
+  pStmt = rtreeCheckPrepare(&check, 0, "SELECT * FROM %Q.'%q_rowid'",
+                            zDb, zTab);
   if( pStmt ){
     nAux = sqlite3_column_count(pStmt) - 2;
     sqlite3_finalize(pStmt);
@@ -228616,7 +230782,7 @@ static int rtreeCheckTable(
   }
 
   /* Find number of dimensions in the rtree table. */
-  pStmt = rtreeCheckPrepare(&check, "SELECT * FROM %Q.%Q", zDb, zTab);
+  pStmt = rtreeCheckPrepare(&check, 1, "SELECT * FROM %Q.%Q", zDb, zTab);
   if( pStmt ){
     int rc;
     check.nDim = (sqlite3_column_count(pStmt) - 1 - nAux) / 2;
@@ -228911,6 +231077,7 @@ static int geopolyParseNumber(GeoParse *p, GeoCoord *pVal){
     j = 1;
     c = z[j];
   }
+  if( !safe_isdigit(c) && c!='.' ) return 0;
   if( c=='0' && z[j+1]>='0' && z[j+1]<='9' ) return 0;
   for(;; j++){
     c = z[j];
@@ -228977,7 +231144,7 @@ static GeoPoly *geopolyParseJson(const unsigned char *z, int *pRc){
         if( aNew==0 ){
           rc = SQLITE_NOMEM;
           s.nErr++;
-          break;
+          goto parse_json_err;
         }
         s.a = aNew;
       }
@@ -229009,7 +231176,10 @@ static GeoPoly *geopolyParseJson(const unsigned char *z, int *pRc){
       s.nVertex--;  /* Remove the redundant vertex at the end */
       pOut = sqlite3_malloc64( GEOPOLY_SZ((sqlite3_int64)s.nVertex) );
       x = 1;
-      if( pOut==0 ) goto parse_json_err;
+      if( pOut==0 ){
+        rc = SQLITE_NOMEM;
+        goto parse_json_err;
+      }
       pOut->nVertex = s.nVertex;
       memcpy(pOut->a, s.a, s.nVertex*2*sizeof(GeoCoord));
       pOut->hdr[0] = *(unsigned char*)&x;
@@ -229052,6 +231222,7 @@ static GeoPoly *geopolyFuncParam(
     const unsigned char *a = sqlite3_value_blob(pVal);
     int nVertex;
     if( a==0 ){
+      if( pRc ) *pRc = SQLITE_NOMEM;
       if( pCtx ) sqlite3_result_error_nomem(pCtx);
       return 0;
     }
@@ -229083,11 +231254,11 @@ static GeoPoly *geopolyFuncParam(
     return p;
   }else if( sqlite3_value_type(pVal)==SQLITE_TEXT ){
     const unsigned char *zJson = sqlite3_value_text(pVal);
-    if( zJson==0 ){
-      if( pRc ) *pRc = SQLITE_NOMEM;
-      return 0;
-    }
-    return geopolyParseJson(zJson, pRc);
+    int rc = SQLITE_NOMEM;
+    if( zJson ) p = geopolyParseJson(zJson, &rc);
+    if( rc==SQLITE_NOMEM && pCtx ) sqlite3_result_error_nomem(pCtx);
+    if( pRc ) *pRc = rc;
+    return p;
   }else{
     if( pRc ) *pRc = SQLITE_ERROR;
     return 0;
@@ -229638,6 +231809,7 @@ struct GeoSegment {
   double C, B;           /* y = C*x + B */
   double y;              /* Current y value */
   float y0;              /* Initial y value */
+  float x1, y1;          /* Final x and y values */
   unsigned char side;    /* 1 for p1, 2 for p2 */
   unsigned int idx;      /* Which segment within the side */
   GeoSegment *pNext;     /* Next segment in a list sorted by y */
@@ -229677,6 +231849,8 @@ static void geopolyAddOneSegment(
   pSeg->C = ((double)y1-y0)/((double)x1-x0);
   pSeg->B = y1 - x1*pSeg->C;
   pSeg->y0 = y0;
+  pSeg->x1 = x1;
+  pSeg->y1 = y1;
   pSeg->side = side;
   pSeg->idx = idx;
   pEvent = p->aEvent + p->nEvent;
@@ -229860,7 +232034,13 @@ static int geopolyOverlap(GeoPoly *p1, GeoPoly *p2){
       }
       pPrev = 0;
       for(pSeg=pActive; pSeg; pSeg=pSeg->pNext){
-        double y = pSeg->C*rX + pSeg->B;
+        double y;
+        if( rX==pSeg->x1 ){
+          /* Use the exact end point to avoid rounding errors */
+          y = pSeg->y1;
+        }else{
+          y = pSeg->C*rX + pSeg->B;
+        }
         GEODEBUG(("Segment %d.%d %g->%g\n", pSeg->side, pSeg->idx, pSeg->y, y));
         pSeg->y = y;
         if( pPrev ){
@@ -230155,8 +232335,7 @@ static int geopolyFilter(
     }
   }else{
     /* Normal case - r-tree scan. Set up the RtreeCursor.aConstraint array
-    ** with the configured constraints.
-    */
+    ** with the configured constraints. */
     rc = nodeAcquire(pRtree, 1, 0, &pRoot);
     if( rc==SQLITE_OK && idxNum<=3 ){
       RtreeCoord bbox[4];
@@ -230165,6 +232344,10 @@ static int geopolyFilter(
       assert( argv[0]!=0 );
       geopolyBBox(0, argv[0], bbox, &rc);
       if( rc ){
+        /* For invalid argv[0] geopoly_overlap() and geopoly_within()
+        ** are NULL for every row. */
+        pCsr->atEOF = 1;
+        if( rc==SQLITE_ERROR ) rc = SQLITE_OK;
         goto geopoly_filter_end;
       }
       pCsr->aConstraint = p = sqlite3_malloc(sizeof(RtreeConstraint)*4);
@@ -230314,8 +232497,8 @@ static int geopolyColumn(sqlite3_vtab_cursor *cur, sqlite3_context *ctx, int i){
   if( i<=pRtree->nAux ){
     if( !pCsr->bAuxValid ){
       if( pCsr->pReadAux==0 ){
-        rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1, 0,
-                                &pCsr->pReadAux, 0);
+        rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1,
+                                SQLITE_PREPARE_NO_VTAB, &pCsr->pReadAux, 0);
         if( rc ) return rc;
       }
       sqlite3_bind_int64(pCsr->pReadAux, 1,
@@ -230396,8 +232579,8 @@ static int geopolyUpdate(
       ** is needed for the bounding box of the new r-tree entry and for the
       ** %_rowid record of the new rowid. */
       sqlite3_stmt *pRead = 0;
-      rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1, 0,
-                              &pRead, 0);
+      rc = sqlite3_prepare_v3(pRtree->db, pRtree->zReadAuxSql, -1,
+                              SQLITE_PREPARE_NO_VTAB, &pRead, 0);
       if( rc==SQLITE_OK ){
         int rc2;
         sqlite3_bind_int64(pRead, 1, oldRowid);
@@ -233341,7 +235524,7 @@ static int rbuObjIterFirst(sqlite3rbu *p, RbuObjIter *pIter){
 
   if( rc==SQLITE_OK ){
     rc = prepareAndCollectError(p->dbMain, &pIter->pIdxIter, &p->zErrmsg,
-        "SELECT name, rootpage, sql IS NULL OR substr(8, 6)=='UNIQUE' "
+        "SELECT name, rootpage, sql IS NULL OR substr(sql, 8, 6)=='UNIQUE' "
         "  FROM main.sqlite_schema "
         "  WHERE type='index' AND tbl_name = ?"
     );
@@ -233899,10 +236082,46 @@ static char *rbuObjIterGetCollist(
 }
 
 /*
+** The iterator currently points to a table of type RBU_PK_WITHOUT_ROWID.
+** Return a statement handle for "PRAGMA index_xinfo" on the PRIMARY KEY
+** index of that table. Or, if an error occurs, leave an error code in the
+** RBU handle and return NULL. The caller must eventually pass the returned
+** handle to rbuFinalize().
+*/
+static sqlite3_stmt *rbuWithoutRowidPKInfo(sqlite3rbu *p, RbuObjIter *pIter){
+  sqlite3_stmt *pXList = 0;       /* PRAGMA index_list = (pIter->zTbl) */
+  sqlite3_stmt *pXInfo = 0;       /* PRAGMA index_xinfo = <pk-index> */
+
+  assert( pIter->eType==RBU_PK_WITHOUT_ROWID );
+  if( p->rc==SQLITE_OK ){
+    p->rc = prepareFreeAndCollectError(p->dbMain, &pXList, &p->zErrmsg,
+        sqlite3_mprintf("PRAGMA main.index_list = %Q", pIter->zTbl)
+    );
+    while( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXList) ){
+      const char *zOrig = (const char*)sqlite3_column_text(pXList,3);
+      if( zOrig && strcmp(zOrig, "pk")==0 ){
+        const char *zIdx = (const char*)sqlite3_column_text(pXList,1);
+        if( zIdx ){
+          p->rc = prepareFreeAndCollectError(p->dbMain, &pXInfo, &p->zErrmsg,
+              sqlite3_mprintf("PRAGMA main.index_xinfo = %Q", zIdx)
+          );
+        }
+        break;
+      }
+    }
+    rbuFinalize(p, pXList);
+  }
+  return pXInfo;
+}
+
+/*
 ** Return a comma separated list of the quoted PRIMARY KEY column names,
 ** in order, for the current table. Before each column name, add the text
 ** zPre. After each column name, add the zPost text. Use zSeparator as
 ** the separator text (usually ", ").
+**
+** For a WITHOUT ROWID table, each column name is followed by a COLLATE
+** clause that specifies the collation used by the PRIMARY KEY.
 */
 static char *rbuObjIterGetPkList(
   sqlite3rbu *p,                  /* RBU object */
@@ -233914,6 +236133,21 @@ static char *rbuObjIterGetPkList(
   int iPk = 1;
   char *zRet = 0;
   const char *zSep = "";
+  if( pIter->eType==RBU_PK_WITHOUT_ROWID ){
+    sqlite3_stmt *pXInfo = rbuWithoutRowidPKInfo(p, pIter);
+    while( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXInfo) ){
+      if( sqlite3_column_int(pXInfo, 5) ){
+        const char *zCol = (const char*)sqlite3_column_text(pXInfo, 2);
+        const char *zCollate = (const char*)sqlite3_column_text(pXInfo, 4);
+        zRet = rbuMPrintf(p, "%z%s%s\"%w\" COLLATE %Q%s",
+            zRet, zSep, zPre, zCol, zCollate, zPost
+        );
+        zSep = zSeparator;
+      }
+    }
+    rbuFinalize(p, pXInfo);
+    return zRet;
+  }
   while( 1 ){
     int i;
     for(i=0; i<pIter->nTblCol; i++){
@@ -234304,6 +236538,30 @@ static char *rbuObjIterGetWhere(
         "_rowid_ = (SELECT id FROM rbu_imposter2 WHERE %z)", zList
     );
 
+  }else if( pIter->eType==RBU_PK_WITHOUT_ROWID ){
+    /* Use the collations of the PRIMARY KEY, as they might be different
+    ** from the default collations of the columns. */
+    const char *zSep = "";
+    sqlite3_stmt *pXInfo = rbuWithoutRowidPKInfo(p, pIter);
+    while( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXInfo) ){
+      if( sqlite3_column_int(pXInfo, 5) ){
+        const char *zCol = (const char*)sqlite3_column_text(pXInfo, 2);
+        const char *zCollate = (const char*)sqlite3_column_text(pXInfo, 4);
+        int i;
+        if( zCol==0 || zCollate==0 ){
+          p->rc = SQLITE_NOMEM;
+          break;
+        }
+        for(i=0; i<pIter->nTblCol-1; i++){
+          if( strcmp(zCol, pIter->azTblCol[i])==0 ) break;
+        }
+        zList = rbuMPrintf(p, "%z%s\"%w\" COLLATE %Q=?%d",
+            zList, zSep, zCol, zCollate, i+1
+        );
+        zSep = " AND ";
+      }
+    }
+    rbuFinalize(p, pXInfo);
   }else{
     const char *zSep = "";
     int i;
@@ -234423,43 +236681,29 @@ static char *rbuObjIterGetBindlist(sqlite3rbu *p, int nBind){
 ** declaration for the corresponding imposter table. For example,
 ** if the iterator points to a table created as:
 **
-**   CREATE TABLE t1(a, b, c, PRIMARY KEY(b, a DESC)) WITHOUT ROWID
+**   CREATE TABLE t1(a, b, c, PRIMARY KEY(b COLLATE nocase, a DESC))
+**       WITHOUT ROWID
 **
 ** this function returns:
 **
-**   PRIMARY KEY("b", "a" DESC)
+**   PRIMARY KEY("b" COLLATE 'nocase', "a" COLLATE 'BINARY' DESC)
 */
 static char *rbuWithoutRowidPK(sqlite3rbu *p, RbuObjIter *pIter){
   char *z = 0;
   assert( pIter->zIdx==0 );
   if( p->rc==SQLITE_OK ){
     const char *zSep = "PRIMARY KEY(";
-    sqlite3_stmt *pXList = 0;     /* PRAGMA index_list = (pIter->zTbl) */
-    sqlite3_stmt *pXInfo = 0;     /* PRAGMA index_xinfo = <pk-index> */
-
-    p->rc = prepareFreeAndCollectError(p->dbMain, &pXList, &p->zErrmsg,
-        sqlite3_mprintf("PRAGMA main.index_list = %Q", pIter->zTbl)
-    );
-    while( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXList) ){
-      const char *zOrig = (const char*)sqlite3_column_text(pXList,3);
-      if( zOrig && strcmp(zOrig, "pk")==0 ){
-        const char *zIdx = (const char*)sqlite3_column_text(pXList,1);
-        if( zIdx ){
-          p->rc = prepareFreeAndCollectError(p->dbMain, &pXInfo, &p->zErrmsg,
-              sqlite3_mprintf("PRAGMA main.index_xinfo = %Q", zIdx)
-          );
-        }
-        break;
-      }
-    }
-    rbuFinalize(p, pXList);
+    sqlite3_stmt *pXInfo = rbuWithoutRowidPKInfo(p, pIter);
 
     while( p->rc==SQLITE_OK && SQLITE_ROW==sqlite3_step(pXInfo) ){
       if( sqlite3_column_int(pXInfo, 5) ){
         /* int iCid = sqlite3_column_int(pXInfo, 0); */
         const char *zCol = (const char*)sqlite3_column_text(pXInfo, 2);
         const char *zDesc = sqlite3_column_int(pXInfo, 3) ? " DESC" : "";
-        z = rbuMPrintf(p, "%z%s\"%w\"%s", z, zSep, zCol, zDesc);
+        const char *zCollate = (const char*)sqlite3_column_text(pXInfo, 4);
+        z = rbuMPrintf(p, "%z%s\"%w\" COLLATE %Q%s",
+            z, zSep, zCol, zCollate, zDesc
+        );
         zSep = ", ";
       }
     }
@@ -234543,6 +236787,32 @@ static void rbuCreateImposterTable2(sqlite3rbu *p, RbuObjIter *pIter){
 }
 
 /*
+** Argument zDflt is the text of a column default value, as returned by
+** "PRAGMA table_xinfo". That text does not include the parentheses that
+** surround the default value in the original schema, if any. Return true if
+** the parentheses must be restored to use zDflt in a DEFAULT clause.
+**
+** Parentheses are allowed around any default value except an identifier,
+** which is interpreted as a string. "DEFAULT abc" is not an error, but
+** "DEFAULT (abc)" is. An identifier is either quoted, or else consists
+** entirely of identifier characters. Keywords and integers that also match
+** the latter description do not require parentheses either.
+*/
+static int rbuDefaultNeedsParen(const char *zDflt){
+  int i;
+  if( zDflt[0]=='"' || zDflt[0]=='[' || zDflt[0]=='`' ) return 0;
+  for(i=0; zDflt[i]; i++){
+    char c = zDflt[i];
+    if( (c<'a' || c>'z') && (c<'A' || c>'Z') && (c<'0' || c>'9')
+     && c!='_' && c!='$' && (c & 0x80)==0
+    ){
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/*
 ** If an error has already occurred when this function is called, it
 ** immediately returns zero (without doing any work). Or, if an error
 ** occurs during the execution of this function, it sets the error code
@@ -234574,6 +236844,8 @@ static void rbuCreateImposterTable(sqlite3rbu *p, RbuObjIter *pIter){
       const char *zPk = "";
       const char *zCol = pIter->azTblCol[iCol];
       const char *zColl = 0;
+      const char *zDflt = pIter->azTblDflt[iCol];
+      int bParen = (zDflt && rbuDefaultNeedsParen(zDflt));
 
       p->rc = sqlite3_table_column_metadata(
           p->dbMain, "main", pIter->zTbl, zCol, 0, &zColl, 0, 0, 0
@@ -234584,11 +236856,13 @@ static void rbuCreateImposterTable(sqlite3rbu *p, RbuObjIter *pIter){
         ** "PRIMARY KEY" to the imposter table column declaration. */
         zPk = "PRIMARY KEY ";
       }
-      zSql = rbuMPrintf(p, "%z%s\"%w\" %s %sCOLLATE %Q%s%s%s",
+
+      /* The newline is required in case zDflt ends with a "--" comment. */
+      zSql = rbuMPrintf(p, "%z%s\"%w\" %s %sCOLLATE %Q%s%s%s%s%s",
           zSql, zComma, zCol, pIter->azTblType[iCol], zPk, zColl,
           (pIter->abNotNull[iCol] ? " NOT NULL" : ""),
-          (pIter->azTblDflt[iCol] ? " DEFAULT " : ""),
-          (pIter->azTblDflt[iCol] ? pIter->azTblDflt[iCol] : "")
+          (zDflt ? " DEFAULT " : ""), (bParen ? "(" : ""),
+          (zDflt ? zDflt : ""), (bParen ? "\n)" : "")
       );
       zComma = ", ";
     }
@@ -234721,8 +236995,6 @@ static char *rbuObjIterGetIndexWhere(sqlite3rbu *p, RbuObjIter *pIter){
             if( nParen==0 ){
               int nSpan = (int)(&zSql[i] - pIter->aIdxCol[iIdxCol].zSpan);
               pIter->aIdxCol[iIdxCol++].nSpan = nSpan;
-              i++;
-              break;
             }
           }else if( c==',' && nParen==1 ){
             int nSpan = (int)(&zSql[i] - pIter->aIdxCol[iIdxCol].zSpan);
@@ -234746,10 +237018,15 @@ static char *rbuObjIterGetIndexWhere(sqlite3rbu *p, RbuObjIter *pIter){
             for(i=i+2; zSql[i] && (zSql[i]!='*' || zSql[i+1]!='/'); i++);
             if( zSql[i]=='\0' ) break;
             i++;
+          }else if( (c=='w' || c=='W') && nParen==0 && iIdxCol>0 ){
+            /* Only white space and comments can come between the column
+            ** list and the WHERE keyword, so this is the WHERE clause.
+            ** Add a newline in case it ends with a "--" comment.  Add
+            ** parentheses as the caller might append "AND ..." to it. */
+            zRet = sqlite3_mprintf("WHERE (%s\n)", &zSql[i+5]);
+            if( zRet==0 ) rc = SQLITE_NOMEM;
+            break;
           }
-        }
-        if( zSql[i] ){
-          zRet = rbuStrndup(&zSql[i], &rc);
         }
         pIter->nIdxCol = iIdxCol;
       }
@@ -235043,6 +237320,7 @@ static int rbuGetUpdateStmt(
 ){
   RbuUpdateStmt **pp;
   RbuUpdateStmt *pUp = 0;
+  char *zSet;
   int nUp = 0;
 
   /* In case an error occurs */
@@ -235065,6 +237343,11 @@ static int rbuGetUpdateStmt(
   }
   assert( pUp==0 || pUp->pNext==0 );
 
+  /* Return early if there is nothing to update, or if an error occurs. Do
+  ** not add an entry without a statement to the cache.  */
+  zSet = rbuObjIterGetSetlist(p, pIter, zMask);
+  if( zSet==0 ) return p->rc;
+
   if( nUp>=SQLITE_RBU_UPDATE_CACHESIZE ){
     for(pp=&pIter->pRbuUpdate; *pp!=pUp; pp=&((*pp)->pNext));
     *pp = 0;
@@ -235076,17 +237359,15 @@ static int rbuGetUpdateStmt(
 
   if( pUp ){
     char *zWhere = rbuObjIterGetWhere(p, pIter);
-    char *zSet = rbuObjIterGetSetlist(p, pIter, zMask);
     char *zUpdate = 0;
 
     pUp->zMask = (char*)&pUp[1];
+    memcpy(pUp->zMask, zMask, pIter->nTblCol);
     pUp->pNext = pIter->pRbuUpdate;
     pIter->pRbuUpdate = pUp;
 
-    if( zSet ){
+    if( p->rc==SQLITE_OK ){
       const char *zPrefix = "";
-      assert( p->rc==SQLITE_OK );
-      memcpy(pUp->zMask, zMask, pIter->nTblCol);
       if( pIter->eType!=RBU_PK_VTAB ) zPrefix = "rbu_imp_";
       zUpdate = sqlite3_mprintf("UPDATE \"%s%w\" SET %s WHERE %s",
           zPrefix, pIter->zTbl, zSet, zWhere
@@ -235097,8 +237378,8 @@ static int rbuGetUpdateStmt(
       *ppStmt = pUp->pUpdate;
     }
     sqlite3_free(zWhere);
-    sqlite3_free(zSet);
   }
+  sqlite3_free(zSet);
 
   return p->rc;
 }
@@ -237261,14 +239542,15 @@ static int rbuVfsFileSize(sqlite3_file *pFile, sqlite_int64 *pSize){
   rc = p->pReal->pMethods->xFileSize(p->pReal, pSize);
 
   /* If this is an RBU vacuum operation and this is the target database,
-  ** pretend that it has at least one page. Otherwise, SQLite will not
-  ** check for the existence of a *-wal file. rbuVfsRead() contains
-  ** similar logic.  */
+  ** pretend that it has exactly one page. Otherwise, SQLite will not
+  ** check for the existence of a *-wal file. The pager rounds a partial
+  ** page up, so the minimum page size works for all page sizes.
+  ** rbuVfsRead() contains similar logic.  */
   if( rc==SQLITE_OK && *pSize==0
    && p->pRbu && rbuIsVacuum(p->pRbu)
    && (p->openFlags & SQLITE_OPEN_MAIN_DB)
   ){
-    *pSize = 1024;
+    *pSize = 512;
   }
   return rc;
 }
@@ -239095,12 +241377,26 @@ static int dbpageFilter(
   pCsr->mxPgno = sqlite3BtreeLastPage(pBt);
   if( idxNum & 1 ){
     i64 iPg;
-    if( sqlite3_value_numeric_type(argv[idxNum>>1])==SQLITE_INTEGER ){
-      iPg = sqlite3_value_int64(argv[idxNum>>1]);
-    }else{
-      iPg = 0;
-    }
+    sqlite3_value *pPgno = argv[idxNum>>1];
     assert( argc>(idxNum>>1) );
+    switch( sqlite3_value_numeric_type(pPgno) ){
+      case SQLITE_INTEGER: {
+        iPg = sqlite3_value_int64(pPgno);
+        break;
+      }
+      case SQLITE_FLOAT: {
+        /* A real value such as 2.0 matches page 2, but 1.5 matches
+        ** no page. */
+        double r = sqlite3_value_double(pPgno);
+        iPg = sqlite3RealToI64(r);
+        if( !sqlite3RealSameAsInt(r, iPg) ) iPg = 0;
+        break;
+      }
+      default: {
+        iPg = 0;
+        break;
+      }
+    }
     if( iPg<1 || iPg>pCsr->mxPgno ){
       pCsr->pgno = 1;
       pCsr->mxPgno = 0;
@@ -239226,7 +241522,7 @@ static int dbpageUpdate(
     }
   }
   pBt = pTab->db->aDb[iDb].pBt;
-  if( pgno64<1 || pgno64>4294967294U || NEVER(pBt==0) ){
+  if( pgno64<1 || pgno64>SQLITE_MAX_PGNO || NEVER(pBt==0) ){
     zErr = "bad page number";
     goto update_fail;
   }
@@ -241447,6 +243743,52 @@ static void sessionAppendPrintf(
 }
 
 /*
+** Argument zDflt is the text of a column default value, as returned by
+** "PRAGMA table_xinfo". Append an SQL expression with the same value to
+** buffer p.
+**
+** This is usually just a copy of zDflt. The exception is an identifier, as
+** in "DEFAULT abc" or "DEFAULT [abc]". A DEFAULT clause interprets it as a
+** string, but an expression would interpret it as a column name.
+*/
+static void sessionAppendDflt(
+  SessionBuffer *p,               /* Buffer to append to */
+  const char *zDflt,              /* Text of default value */
+  int *pRc                        /* IN/OUT: Error code */
+){
+  /* Unquoted words that are not interpreted as strings */
+  static const char *azWord[] = {
+    "null", "true", "false", "current_date", "current_time",
+    "current_timestamp"
+  };
+  int bId;                        /* True if zDflt is an identifier */
+  int ii;
+
+  if( zDflt[0]=='"' || zDflt[0]=='[' || zDflt[0]=='`' ){
+    bId = 1;
+  }else{
+    for(ii=0; sqlite3IsIdChar((u8)zDflt[ii]); ii++){}
+    bId = (zDflt[ii]=='\0' && !sqlite3Isdigit(zDflt[0]));
+    for(ii=0; bId && ii<ArraySize(azWord); ii++){
+      if( sqlite3_stricmp(zDflt, azWord[ii])==0 ) bId = 0;
+    }
+  }
+
+  if( bId ){
+    char *zId = sqlite3_mprintf("%s", zDflt);
+    if( zId==0 ){
+      if( *pRc==SQLITE_OK ) *pRc = SQLITE_NOMEM;
+    }else{
+      sqlite3Dequote(zId);
+      sessionAppendPrintf(p, pRc, "%Q", zId);
+      sqlite3_free(zId);
+    }
+  }else{
+    sessionAppendStr(p, zDflt, pRc);
+  }
+}
+
+/*
 ** Prepare a statement against database handle db that SELECTs a single
 ** row containing the default values for each column in table pTab. For
 ** example, if pTab is declared as:
@@ -241471,8 +243813,11 @@ static int sessionPrepareDfltStmt(
   sessionAppendPrintf(&sql, &rc, "SELECT");
   for(ii=0; ii<pTab->nCol; ii++){
     const char *zDflt = pTab->azDflt[ii] ? pTab->azDflt[ii] : "NULL";
-    sessionAppendPrintf(&sql, &rc, "%s%s", zSep, zDflt);
-    zSep = ", ";
+    sessionAppendStr(&sql, zSep, &rc);
+    sessionAppendDflt(&sql, zDflt, &rc);
+
+    /* The newline is required in case zDflt ends with a "--" comment. */
+    zSep = "\n, ";
   }
   if( rc==SQLITE_OK ){
     rc = sqlite3_prepare_v2(db, (const char*)sql.aBuf, -1, ppStmt, 0);
@@ -242007,8 +244352,16 @@ static char *sessionExprComparePK(
 
   for(i=0; i<nCol; i++){
     if( abPK[i] ){
-      zRet = sqlite3_mprintf("%z%s\"%w\".\"%w\".\"%w\"=\"%w\".\"%w\".\"%w\"",
-          zRet, zSep, zDb1, zTab, azCol[i], zDb2, zTab, azCol[i]
+      /* Rows match only if their PRIMARY KEY values are identical (same
+      ** type and same bytes), as when changesets are generated.  The
+      ** plain "=" term is retained so that the PK index may be used. */
+      zRet = sqlite3_mprintf(
+          "%z%s\"%w\".\"%w\".\"%w\"=\"%w\".\"%w\".\"%w\""
+          " AND typeof(\"%w\".\"%w\".\"%w\")=typeof(\"%w\".\"%w\".\"%w\")"
+          " AND \"%w\".\"%w\".\"%w\"=\"%w\".\"%w\".\"%w\" COLLATE BINARY",
+          zRet, zSep, zDb1, zTab, azCol[i], zDb2, zTab, azCol[i],
+          zDb1, zTab, azCol[i], zDb2, zTab, azCol[i],
+          zDb1, zTab, azCol[i], zDb2, zTab, azCol[i]
       );
       zSep = " AND ";
       if( zRet==0 ) break;
@@ -242032,9 +244385,13 @@ static char *sessionExprCompareOther(
   for(i=0; i<nCol; i++){
     if( abPK[i]==0 ){
       bHave = 1;
+      /* A column differs unless the values are identical, ignoring the
+      ** collating sequence of the column. */
       zRet = sqlite3_mprintf(
-          "%z%s\"%w\".\"%w\".\"%w\" IS NOT \"%w\".\"%w\".\"%w\"",
-          zRet, zSep, zDb1, zTab, azCol[i], zDb2, zTab, azCol[i]
+          "%z%s\"%w\".\"%w\".\"%w\" IS NOT \"%w\".\"%w\".\"%w\" COLLATE BINARY"
+          " OR typeof(\"%w\".\"%w\".\"%w\")<>typeof(\"%w\".\"%w\".\"%w\")",
+          zRet, zSep, zDb1, zTab, azCol[i], zDb2, zTab, azCol[i],
+          zDb1, zTab, azCol[i], zDb2, zTab, azCol[i]
       );
       zSep = " OR ";
       if( zRet==0 ) break;
@@ -243443,7 +245800,7 @@ static void sessionDiscardData(SessionInput *pIn){
 **
 ** Return an SQLite error code if an error occurs, or SQLITE_OK otherwise.
 */
-static int sessionInputBuffer(SessionInput *pIn, int nByte){
+static int sessionInputBuffer(SessionInput *pIn, i64 nByte){
   int rc = SQLITE_OK;
   if( pIn->xInput ){
     while( !pIn->bEof && (pIn->iNext+nByte)>=pIn->nData && rc==SQLITE_OK ){
@@ -245675,7 +248032,6 @@ static int sessionChangesetApply(
   sqlite3_mutex_enter(sqlite3_db_mutex(db));
   if( flags & SQLITE_CHANGESETAPPLY_FKNOACTION ){
     db->flags |= ((u64)SQLITE_FkNoAction);
-    db->aDb[0].pSchema->schema_cookie -= 32;
   }
 
   pIter->in.bNoDiscard = 1;
@@ -245858,7 +248214,6 @@ static int sessionChangesetApply(
   if( (flags & SQLITE_CHANGESETAPPLY_FKNOACTION) && savedFlag==0 ){
     assert( db->flags & SQLITE_FkNoAction );
     db->flags &= ~((u64)SQLITE_FkNoAction);
-    db->aDb[0].pSchema->schema_cookie -= 32;
   }
 
   assert( rc!=SQLITE_OK || sApply.zErr==0 );
@@ -248542,6 +250897,14 @@ typedef sqlite3_uint64 u64;
 #define FTS5_MAX_TOKEN_SIZE 32768
 
 /*
+** Each time a blob is read from the %_data table, it is padded with this
+** many zero bytes. This makes it easier to decode the various record formats
+** without overreading if the records are corrupt.
+*/
+#define FTS5_DATA_ZERO_PADDING 8
+#define FTS5_DATA_PADDING 20
+
+/*
 ** Maximum number of prefix indexes on single FTS5 table. This must be
 ** less than 32. If it is set to anything large than that, an #error
 ** directive in fts5_index.c will cause the build to fail.
@@ -248696,6 +251059,8 @@ struct Fts5Config {
   int bLock;                      /* True when table is preparing statement */
   int bInsttokenQuery;            /* Current query uses fts5_insttoken() */
 
+  int bInFlush;                   /* True while writing pending data to disk */
+
   /* Values loaded from the %_config table */
   int iVersion;                   /* fts5 file format 'version' */
   int iCookie;                    /* Incremented when %_config is modified */
@@ -248782,7 +251147,7 @@ struct Fts5Buffer {
   int nSpace;
 };
 
-static int sqlite3Fts5BufferSize(int*, Fts5Buffer*, u32);
+static int sqlite3Fts5BufferSize(int*, Fts5Buffer*, u64);
 static void sqlite3Fts5BufferAppendVarint(int*, Fts5Buffer*, i64);
 static void sqlite3Fts5BufferAppendBlob(int*, Fts5Buffer*, u32, const u8*);
 static void sqlite3Fts5BufferAppendString(int *, Fts5Buffer*, const char*);
@@ -249103,7 +251468,11 @@ struct Fts5Table {
 
 static int sqlite3Fts5LoadTokenizer(Fts5Config *pConfig);
 
-static Fts5Table *sqlite3Fts5TableFromCsrid(Fts5Global*, i64);
+/*
+** Pointer type used with sqlite3_result_pointer() and sqlite3_value_pointer()
+** to pass an (Fts5Table*) to the fts5vocab module.
+*/
+#define FTS5_TABLE_PTR "fts5table"
 
 static int sqlite3Fts5FlushToDisk(Fts5Table*);
 
@@ -250787,20 +253156,23 @@ static void sqlite3Fts5Parser(
 
       /* Check that the stack is large enough to grow by a single entry
       ** if the RHS of the rule is empty.  This ensures that there is room
-      ** enough on the stack to push the LHS value */
-      if( fts5yyRuleInfoNRhs[fts5yyruleno]==0 ){
+      ** enough on the stack to push the LHS value.  Test the stack pointer
+      ** first, as it is rarely at the end of the stack. */
 #ifdef fts5YYTRACKMAXSTACKDEPTH
-        if( (int)(fts5yypParser->fts5yytos - fts5yypParser->fts5yystack)>fts5yypParser->fts5yyhwm ){
-          fts5yypParser->fts5yyhwm++;
-          assert( fts5yypParser->fts5yyhwm ==
-                  (int)(fts5yypParser->fts5yytos - fts5yypParser->fts5yystack));
-        }
+      if( fts5yyRuleInfoNRhs[fts5yyruleno]==0
+       && (int)(fts5yypParser->fts5yytos - fts5yypParser->fts5yystack)>fts5yypParser->fts5yyhwm
+      ){
+        fts5yypParser->fts5yyhwm++;
+        assert( fts5yypParser->fts5yyhwm ==
+                (int)(fts5yypParser->fts5yytos - fts5yypParser->fts5yystack));
+      }
 #endif
-        if( fts5yypParser->fts5yytos>=fts5yypParser->fts5yystackEnd ){
-          if( fts5yyGrowStack(fts5yypParser) ){
-            fts5yyStackOverflow(fts5yypParser);
-            break;
-          }
+      if( fts5yypParser->fts5yytos>=fts5yypParser->fts5yystackEnd
+       && fts5yyRuleInfoNRhs[fts5yyruleno]==0
+      ){
+        if( fts5yyGrowStack(fts5yypParser) ){
+          fts5yyStackOverflow(fts5yypParser);
+          break;
         }
       }
       fts5yyact = fts5yy_reduce(fts5yypParser,fts5yyruleno,fts5yymajor,fts5yyminor sqlite3Fts5ParserCTX_PARAM);
@@ -251350,12 +253722,31 @@ static int fts5SnippetScore(
   int nInst;
   int nScore = 0;
   int iLast = 0;
+  int lo, hi;                     /* Bounds for the binary search */
   sqlite3_int64 iEnd = (sqlite3_int64)iPos + nToken;
 
   rc = pApi->xInstCount(pFts, &nInst);
-  for(i=0; i<nInst && rc==SQLITE_OK; i++){
+
+  /* Instances are sorted by column and then by offset.  Use a binary
+  ** search to find the first instance at or after offset iPos of column
+  ** iCol, so that the cost does not grow with the number of instances
+  ** outside of the snippet. */
+  lo = 0;
+  hi = nInst;
+  while( lo<hi && rc==SQLITE_OK ){
+    int iMid = lo + (hi-lo)/2;
+    rc = pApi->xInst(pFts, iMid, &ip, &ic, &iOff);
+    if( ic<iCol || (ic==iCol && iOff<iPos) ){
+      lo = iMid+1;
+    }else{
+      hi = iMid;
+    }
+  }
+
+  for(i=lo; i<nInst && rc==SQLITE_OK; i++){
     rc = pApi->xInst(pFts, i, &ip, &ic, &iOff);
-    if( rc==SQLITE_OK && ic==iCol && iOff>=iPos && iOff<iEnd ){
+    if( rc!=SQLITE_OK || ic>iCol || (ic==iCol && iOff>=iEnd) ) break;
+    if( ic==iCol && iOff>=iPos ){
       nScore += (aSeen[ip] ? 1 : 1000);
       aSeen[ip] = 1;
       if( iFirst<0 ) iFirst = iOff;
@@ -251809,8 +254200,8 @@ static int sqlite3Fts5AuxInit(fts5_api *pApi){
 
 /* #include "fts5Int.h" */
 
-static int sqlite3Fts5BufferSize(int *pRc, Fts5Buffer *pBuf, u32 nByte){
-  if( (u32)pBuf->nSpace<nByte ){
+static int sqlite3Fts5BufferSize(int *pRc, Fts5Buffer *pBuf, u64 nByte){
+  if( (u64)pBuf->nSpace<nByte ){
     u64 nNew = pBuf->nSpace ? pBuf->nSpace : 64;
     u8 *pNew;
     while( nNew<nByte ){
@@ -251983,8 +254374,13 @@ static int sqlite3Fts5PoslistNext64(
       iOff = ((i64)iVal) << 32;
       assert( iOff>=0 );
       fts5FastGetVarint32(a, i, iVal);
-      if( iVal<2 ){
-        /* This is a corrupt record. So stop parsing it here. */
+      if( iVal<2 || i>n ){
+        /* This is a corrupt record. The "iVal<2" case is a malformed
+        ** position. The "i>n" case is a column marker that is the last
+        ** thing in the position list, so that the two varints above were
+        ** read from the bytes that follow it (the next entry's rowid delta
+        ** and size, or buffer padding) instead of from this position list.
+        ** Either way, stop parsing the record here. */
         *piOff = -1;
         return 1;
       }
@@ -252910,6 +255306,18 @@ static int sqlite3Fts5ConfigParse(
     }
   }
 
+  /* A content_rowid=... option is only allowed for tables that do not
+  ** store their own content in the %_content table.  */
+  if( rc==SQLITE_OK && pRet->zContentRowid && (
+        pRet->eContent==FTS5_CONTENT_NORMAL
+     || pRet->eContent==FTS5_CONTENT_UNINDEXED
+  )){
+    *pzErr = sqlite3_mprintf(
+        "content_rowid=... requires an external content table"
+    );
+    rc = SQLITE_ERROR;
+  }
+
   if( rc==SQLITE_OK && pRet->zContentRowid==0 ){
     pRet->zContentRowid = sqlite3Fts5Strndup(&rc, "rowid", -1);
   }
@@ -253143,7 +255551,14 @@ static int sqlite3Fts5ConfigSetValue(
     if( pgsz<32 || pgsz>FTS5_MAX_PAGE_SIZE ){
       bBadkey = 1;
     }else{
-      pConfig->pgsz = pgsz;
+      /* In practice, a leaf page may be larger than the configured maximum
+      ** size by up to 14 bytes - a rowid varint (9 bytes) followed by a
+      ** position-list size varint (5 bytes). Because the size of the leaf is
+      ** stored in an unsigned 16-bit field, the configured size must be
+      ** small enough that this cannot overflow. FTS5_DATA_PADDING is the
+      ** number of bytes by which leaf buffers are over-allocated to allow
+      ** for the same thing.  */
+      pConfig->pgsz = MIN(pgsz, (0xFFFF - FTS5_DATA_PADDING));
     }
   }
 
@@ -254284,7 +256699,16 @@ static int fts5ExprNearTest(
         if( bMatch==0 ) break;
       }else{
         Fts5IndexIter *pIter = pPhrase->aTerm[0].pIter;
-        fts5BufferSet(&rc, &pPhrase->poslist, pIter->nData, pIter->pData);
+        Fts5Buffer *pBuf = &pPhrase->poslist;
+
+        /* Add zero padding following the position list, so that decoding a
+        ** corrupt list that ends with a truncated varint does not read past
+        ** the end of the buffer.  */
+        pBuf->n = 0;
+        if( 0==fts5BufferGrow(&rc, pBuf, pIter->nData+FTS5_DATA_ZERO_PADDING) ){
+          fts5BufferSet(&rc, pBuf, pIter->nData, pIter->pData);
+          memset(&pBuf->p[pBuf->n], 0, FTS5_DATA_ZERO_PADDING);
+        }
       }
     }
 
@@ -256437,6 +258861,10 @@ static int fts5ExprPopulatePoslistsCb(
   for(i=0; i<pExpr->nPhrase; i++){
     Fts5ExprTerm *pT;
     if( p->aPopulator[i].bOk==0 ) continue;
+
+    /* An empty phrase matches nothing, not even a zero-length token. */
+    if( pExpr->apExprPhrase[i]->nTerm==0 ) continue;
+
     for(pT=&pExpr->apExprPhrase[i]->aTerm[0]; pT; pT=pT->pSynonym){
       if( (pT->nQueryTerm==nQuery || (pT->nQueryTerm<nQuery && pT->bPrefix))
        && memcmp(pT->pTerm, pToken, pT->nQueryTerm)==0
@@ -257569,14 +259997,6 @@ static int sqlite3Fts5Corrupt() { return SQLITE_CORRUPT_VTAB; }
 #endif
 
 
-/*
-** Each time a blob is read from the %_data table, it is padded with this
-** many zero bytes. This makes it easier to decode the various record formats
-** without overreading if the records are corrupt.
-*/
-#define FTS5_DATA_ZERO_PADDING 8
-#define FTS5_DATA_PADDING 20
-
 typedef struct Fts5Data Fts5Data;
 typedef struct Fts5DlidxIter Fts5DlidxIter;
 typedef struct Fts5DlidxLvl Fts5DlidxLvl;
@@ -257627,7 +260047,6 @@ struct Fts5Index {
   /* Error state. */
   int rc;                         /* Current error code */
   int flushRc;
-  int bInSync;                    /* True while inside sqlite3Fts5IndexSync() */
 
   /* State used by the fts5DataXXX() functions. */
   sqlite3_blob *pReader;          /* RO incr-blob open on %_data table */
@@ -259560,6 +261979,12 @@ static void fts5SegIterNext_None(
       int nTerm = 0;
       int nList;
       sqlite3Fts5HashScanNext(p->pHash);
+      /* Advancing the scan finalizes the size field of the position list
+      ** just stepped over (see sqlite3Fts5HashScanEntry()), so it can no
+      ** longer be appended to. Clear the bDelete flag here for the same
+      ** reason it is cleared in fts5SegIterHashInit(): to prevent a
+      ** subsequent write from appending to a finalized posting. */
+      p->bDelete = 0;
       sqlite3Fts5HashScanEntry(p->pHash, &zTerm, &nTerm, &pList, &nList);
       if( pList==0 ) goto next_none_eof;
       pIter->pLeaf->p = (u8*)pList;
@@ -259637,6 +262062,8 @@ static void fts5SegIterNext(
     assert( (pIter->flags & FTS5_SEGITER_ONETERM) || pbNewTerm );
     if( 0==(pIter->flags & FTS5_SEGITER_ONETERM) ){
       sqlite3Fts5HashScanNext(p->pHash);
+      /* See the comment on the same assignment in fts5SegIterNext_None(). */
+      p->bDelete = 0;
       sqlite3Fts5HashScanEntry(p->pHash, &zTerm, &nTerm, &pList, &nList);
     }
     if( pList==0 ){
@@ -261085,6 +263512,11 @@ static void fts5IndexExtractColset(
         p--;
         p += fts5GetVarint32(p, iCurrent);
       }
+      if( p>pEnd ){
+        /* The position list ends part way through a column number */
+        FTS5_CORRUPT_IDX(pIter->pIndex);
+        return;
+      }
     }
   }
 
@@ -261782,6 +264214,7 @@ static void fts5WriteFlushLeaf(Fts5Index *p, Fts5SegWriter *pWriter){
 
   /* Set the szLeaf header field. */
   assert( 0==fts5GetU16(&pPage->buf.p[2]) );
+  assert_nc( pPage->buf.n<=0xFFFF );
   fts5PutU16(&pPage->buf.p[2], (u16)pPage->buf.n);
 
   if( pWriter->bFirstTermInPage ){
@@ -261871,6 +264304,11 @@ static void fts5WriteAppendTerm(
       int n = nTerm;
       if( pPage->term.n ){
         n = 1 + fts5PrefixCompress(nMin, pPage->term.p, pTerm);
+        if( n>nTerm ){
+          /* This occurs only if terms are out of order. */
+          FTS5_CORRUPT_IDX(p);
+          return;
+        }
       }
       fts5WriteBtreeTerm(p, pWriter, n, pTerm);
       if( p->rc!=SQLITE_OK ) return;
@@ -263358,6 +265796,8 @@ static void fts5FlushOneHash(Fts5Index *p){
 ** Flush any data stored in the in-memory hash tables to the database.
 */
 static void fts5IndexFlush(Fts5Index *p){
+  if( p->pConfig->bInFlush ) return;
+
   /* Unless it is empty, flush the hash table to disk */
   if( p->flushRc ){
     p->rc = p->flushRc;
@@ -263365,7 +265805,9 @@ static void fts5IndexFlush(Fts5Index *p){
   }
   if( p->nPendingData || p->nContentlessDelete ){
     assert( p->pHash );
+    p->pConfig->bInFlush = 1;
     fts5FlushOneHash(p);
+    p->pConfig->bInFlush = 0;
     if( p->rc==SQLITE_OK ){
       sqlite3Fts5HashClear(p->pHash);
       p->nPendingData = 0;
@@ -263721,7 +266163,7 @@ static void fts5MergePrefixLists(
   PrefixMerger aMerger[FTS5_MERGE_NLIST];
   PrefixMerger *pHead = 0;
   int i;
-  int nOut = 0;
+  i64 nOut = 0;
   Fts5Buffer out = {0, 0, 0};
   Fts5Buffer tmp = {0, 0, 0};
   i64 iLastRowid = 0;
@@ -264362,17 +266804,9 @@ static int sqlite3Fts5IndexBeginWrite(Fts5Index *p, int bDelete, i64 iRowid){
 */
 static int sqlite3Fts5IndexSync(Fts5Index *p){
   assert( p->rc==SQLITE_OK );
-  /* Flushing may run internal SQL statements (e.g. secure-delete updates of
-  ** the %_idx table). If such a statement opens a statement journal it
-  ** invokes the xSavepoint() method of this same table, which lands back
-  ** here before the outer flush has cleared the hash table. Without this
-  ** guard that recurses until the stack overflows. The outer flush is still
-  ** running and will write everything out, so the nested call is a no-op. */
-  if( p->bInSync ) return SQLITE_OK;
-  p->bInSync = 1;
+  assert( p->pConfig->bInFlush==0 );
   fts5IndexFlush(p);
   fts5IndexCloseReader(p);
-  p->bInSync = 0;
   return fts5IndexReturn(p);
 }
 
@@ -264698,10 +267132,12 @@ static void fts5IterSetOutputsTokendata(Fts5Iter *pIter){
         pT->aPoslistToIter = (int*)&pT->aPoslistReader[pT->nIter];
       }
 
-      /* Populate an iterator for each poslist that will be merged */
+      /* Populate an iterator for each poslist that will be merged. An
+      ** iterator at EOF may still hold rowid iRowid, but its poslist is
+      ** no longer valid, so skip it. */
       for(ii=0; ii<pT->nIter; ii++){
         Fts5Iter *p = pT->apIter[ii];
-        if( iRowid==p->base.iRowid ){
+        if( p->base.bEof==0 && iRowid==p->base.iRowid ){
           pT->aPoslistToIter[nReader] = ii;
           sqlite3Fts5PoslistReaderInit(
               p->base.pData, p->base.nData, &pT->aPoslistReader[nReader++]
@@ -264711,6 +267147,7 @@ static void fts5IterSetOutputsTokendata(Fts5Iter *pIter){
       }
 
       /* Ensure the output buffer is large enough */
+      assert( nReader==nHit );
       if( fts5BufferGrow(&pIter->pIndex->rc, &pIter->poslist, nByte+nHit*10) ){
         return;
       }
@@ -264827,6 +267264,13 @@ static Fts5Iter *fts5SetupTokendataIter(
   fts5IndexFlush(p);
   pStruct = fts5StructureRead(p);
 
+  /* Each iteration of this loop visits one index term that matches the
+  ** query term pToken/nToken. e.g. if the query term is "abc", then
+  ** matching index terms might be "abc", "abc\0X", "abc\0Y" etc.
+  **
+  ** First iteration of this loop, pSmall is NULL. For the second and
+  ** subsequent iterations, it contains the previous matching index term.
+  */
   while( p->rc==SQLITE_OK ){
     Fts5Iter *pPrev = pSet ? pSet->apIter[pSet->nIter-1] : 0;
     Fts5Iter *pNew = 0;
@@ -264835,6 +267279,9 @@ static Fts5Iter *fts5SetupTokendataIter(
 
     int iLvl, iSeg, ii;
 
+    /* Allocate a multi-iter for the next matching index term. Set buffer
+    ** bSeek to contain the value to seek for - the next matching term is
+    ** equal to or greater to this string.  */
     pNew = fts5MultiIterAlloc(p, pStruct->nSegment);
     if( pSmall ){
       fts5BufferSet(&p->rc, &bSeek, pSmall->n, pSmall->p);
@@ -264847,13 +267294,27 @@ static Fts5Iter *fts5SetupTokendataIter(
       break;
     }
 
+    /* Now seek each segment-iterator in the new multi-iter to point to the
+    ** smallest term in its segment that is equal to or larger than bSeek. */
     pNewIter = &pNew->aSeg[0];
     pPrevIter = (pPrev ? &pPrev->aSeg[0] : 0);
-    for(iLvl=0; iLvl<pStruct->nLevel; iLvl++){
-      for(iSeg=pStruct->aLevel[iLvl].nSeg-1; iSeg>=0; iSeg--){
+    for(iLvl=0; iLvl<pStruct->nLevel && !p->rc; iLvl++){
+      for(iSeg=pStruct->aLevel[iLvl].nSeg-1; iSeg>=0 && !p->rc; iSeg--){
         Fts5StructureSegment *pSeg = &pStruct->aLevel[iLvl].aSeg[iSeg];
         int bDone = 0;
 
+        /* pPrevIter is the segment iterator for this segment from the
+        ** previous matching index term. It can be used for two optimizations:
+        **
+        ** (1) If it does not point to term pSmall, then it can be reused as
+        **     part of the current multi-iter, as it already points to the
+        **     required key.
+        **
+        ** (2) If its doclist extends off the end of the current leaf, then
+        **     the fts5SegIterSeekInit() call below may be very slow (if the
+        **     doclist is extremely large). fts5SegIterNextInit() does not
+        **     have this problem.
+        */
         if( pPrevIter ){
           if( fts5BufferCompare(pSmall, &pPrevIter->term) ){
             memcpy(pNewIter, pPrevIter, sizeof(Fts5SegIter));
@@ -264865,10 +267326,15 @@ static Fts5Iter *fts5SetupTokendataIter(
           }
         }
 
+        /* If neither of the optimizations above applied, then seek the
+        ** segment iterator to the required term the usual wal.  */
         if( bDone==0 ){
           fts5SegIterSeekInit(p, bSeek.p, bSeek.n, flags, pSeg, pNewIter);
         }
 
+        /* Allocate tombstone array if required. If there is a pPrevIter then
+        ** we can just share its tombstone array, since it is the same
+        ** segment.  */
         if( pPrevIter ){
           if( pPrevIter->pTombArray ){
             pNewIter->pTombArray = pPrevIter->pTombArray;
@@ -264880,7 +267346,6 @@ static Fts5Iter *fts5SetupTokendataIter(
 
         pNewIter++;
         if( pPrevIter ) pPrevIter++;
-        if( p->rc ) break;
       }
     }
     fts5TokendataSetTermIfEof(pPrev, pSmall);
@@ -264914,6 +267379,12 @@ static Fts5Iter *fts5SetupTokendataIter(
 
     /* Append this iterator to the set and continue. */
     pSet = fts5AppendTokendataIter(p, pSet, pNew);
+
+    /* If we have landed on a term smaller than bSeek, then the index must
+    ** be corrupt (and this loop will never exit). So report corruption. */
+    if( p->rc==SQLITE_OK && fts5BufferCompare(pSmall, &bSeek)<0 ){
+      p->rc = FTS5_CORRUPT;
+    }
   }
 
   if( p->rc==SQLITE_OK && pSet ){
@@ -265193,9 +267664,17 @@ static int sqlite3Fts5IterToken(
   int i2 = 0;
   int iTest = 0;
 
-  assert( pT || (pToken && pIter->nSeg>0) );
+  *ppOut = 0;
+  *pnOut = 0;
   if( pT==0 ){
-    int rc = fts5SetupPrefixIterTokendata(pIter, pToken, nToken);
+    /* If this is not a prefix iterator, then it is a tokendata=1 iterator
+    ** for a term that is not present in the index. This can only happen if
+    ** the index is corrupt or inconsistent with an external content table.
+    ** There is no token to return in this case.  */
+    int rc;
+    if( pIter->nSeg==0 ) return SQLITE_OK;
+    assert( pToken );
+    rc = fts5SetupPrefixIterTokendata(pIter, pToken, nToken);
     if( rc!=SQLITE_OK ) return rc;
     pT = pIter->pTokenDataIter;
   }
@@ -265270,7 +267749,6 @@ static int sqlite3Fts5IndexIterWriteTokendata(
   i64 iPos = (((i64)iCol)<<32) + iOff;
 
   assert( p->pConfig->eDetail!=FTS5_DETAIL_FULL );
-  assert( pIter->pTokenDataIter || pIter->nSeg>0 );
   if( pIter->nSeg>0 ){
     /* This is a prefix term iterator. */
     if( pT==0 ){
@@ -265282,7 +267760,11 @@ static int sqlite3Fts5IndexIterWriteTokendata(
       fts5TokendataIterAppendMap(p, pT, pT->terms.n, nToken, iRowid, iPos);
       fts5BufferAppendBlob(&p->rc, &pT->terms, nToken, (const u8*)pToken);
     }
-  }else{
+  }else if( pT ){
+    /* This is a tokendata=1 iterator. pT may be NULL if the query term is not
+    ** present in the index at all. In that case the caller has found the token
+    ** in the document only because the index is corrupt, or because it is
+    ** inconsistent with an external content table. There is nothing to do.  */
     int ii;
     for(ii=0; ii<pT->nIter; ii++){
       Fts5Buffer *pTerm = &pT->apIter[ii]->aSeg[0].term;
@@ -267247,7 +269729,6 @@ struct Fts5TransactionState {
 struct Fts5Global {
   fts5_api api;                   /* User visible part of object (see fts5.h) */
   sqlite3 *db;                    /* Associated database connection */
-  i64 iNextId;                    /* Used to allocate unique cursor ids */
   Fts5Auxiliary *pAux;            /* First in list of all aux. functions */
   Fts5TokenizerModule *pTok;      /* First in list of all tokenizer modules */
   Fts5TokenizerModule *pDfltTok;  /* Default tokenizer module */
@@ -267352,11 +269833,19 @@ struct Fts5Sorter {
 #define SZ_FTS5SORTER(N) (offsetof(Fts5Sorter,nIdx)+((N+2)/2)*sizeof(i64))
 
 /*
+** Pointer type used with sqlite3_result_pointer() and sqlite3_value_pointer()
+** to pass FTS5 cursors to auxiliary functions.
+*/
+#define FTS5_CURSOR_PTR "fts5cursor"
+
+/*
 ** Virtual-table cursor object.
 **
 ** iSpecial:
 **   If this is a 'special' query (refer to function fts5SpecialMatch()),
-**   then this variable contains the result of the query.
+**   then this variable contains the result of the query. Except, if the
+**   query is '*id', then this is set to -1 and the result is a pointer to
+**   the Fts5Table object, passed using sqlite3_result_pointer().
 **
 ** iFirstRowid, iLastRowid:
 **   These variables are only used for FTS5_PLAN_MATCH cursors. Assuming the
@@ -267374,7 +269863,6 @@ struct Fts5Cursor {
   sqlite3_vtab_cursor base;       /* Base class used by SQLite core */
   Fts5Cursor *pNext;              /* Next cursor in Fts5Cursor.pCsr list */
   int *aColumnSize;               /* Values for xColumnSize() */
-  i64 iCsrId;                     /* Cursor id */
 
   /* Zero from this point onwards on cursor reset */
   int ePlan;                      /* FTS5_PLAN_XXX value */
@@ -267817,6 +270305,21 @@ static int fts5BestIndexMethod(sqlite3_vtab *pVTab, sqlite3_index_info *pInfo){
     return SQLITE_ERROR;
   }
 
+  /* If this is an external content table, prepare the content statement now,
+  ** if it is not already prepared. This ensures that recursively defined
+  ** content tables are detected here, before any statement is cached.  */
+  if( pConfig->eContent==FTS5_CONTENT_EXTERNAL ){
+    Fts5Storage *pStorage = ((Fts5FullTable*)pTab)->pStorage;
+    char **pzSaved = pConfig->pzErrmsg;
+    sqlite3_stmt *pStmt = 0;
+    int rc;
+    pConfig->pzErrmsg = &pTab->base.zErrMsg;
+    rc = sqlite3Fts5StorageStmt(pStorage, FTS5_STMT_LOOKUP, &pStmt, 0);
+    pConfig->pzErrmsg = pzSaved;
+    if( rc!=SQLITE_OK ) return rc;
+    sqlite3Fts5StorageStmtRelease(pStorage, FTS5_STMT_LOOKUP, pStmt);
+  }
+
   idxStr = (char*)sqlite3_malloc64((i64)pInfo->nConstraint * 8 + 1);
   if( idxStr==0 ) return SQLITE_NOMEM;
   pInfo->idxStr = idxStr;
@@ -267834,6 +270337,16 @@ static int fts5BestIndexMethod(sqlite3_vtab *pVTab, sqlite3_index_info *pInfo){
         ** unusable plan. Return SQLITE_CONSTRAINT. */
         idxStr[iIdxStr] = 0;
         return SQLITE_CONSTRAINT;
+      }else if( sqlite3_vtab_in(pInfo, i, -1) ){
+        /* An IN(...), or "=" terms connected by OR. SQLite would
+        ** invoke xFilter separately for each value, returning any row that
+        ** matches more than one of them multiple times.  */
+        idxStr[iIdxStr] = 0;
+        pTab->base.zErrMsg = sqlite3_mprintf(
+            "fts5: IN(...) and OR-connected \"=\" are not supported by "
+            "full-text queries - use MATCH"
+        );
+        return SQLITE_ERROR;
       }else{
         if( iCol==nCol+1 ){
           if( bSeenRank ) continue;
@@ -267974,7 +270487,6 @@ static int fts5OpenMethod(sqlite3_vtab *pVTab, sqlite3_vtab_cursor **ppCsr){
       pCsr->aColumnSize = (int*)&pCsr[1];
       pCsr->pNext = pGlobal->pCsr;
       pGlobal->pCsr = pCsr;
-      pCsr->iCsrId = ++pGlobal->iNextId;
     }else{
       rc = SQLITE_NOMEM;
     }
@@ -268104,13 +270616,13 @@ static int fts5SorterNext(Fts5Cursor *pCsr){
 
 
 /*
-** Set the FTS5CSR_REQUIRE_RESEEK flag on all FTS5_PLAN_MATCH cursors
-** open on table pTab.
+** Set the FTS5CSR_REQUIRE_RESEEK flag on all FTS5_PLAN_MATCH and
+** FTS5_PLAN_SOURCE cursors open on table pTab.
 */
 static void fts5TripCursors(Fts5FullTable *pTab){
   Fts5Cursor *pCsr;
   for(pCsr=pTab->pGlobal->pCsr; pCsr; pCsr=pCsr->pNext){
-    if( pCsr->ePlan==FTS5_PLAN_MATCH
+    if( (pCsr->ePlan==FTS5_PLAN_MATCH || pCsr->ePlan==FTS5_PLAN_SOURCE)
      && pCsr->base.pVtab==(sqlite3_vtab*)pTab
     ){
       CsrFlagSet(pCsr, FTS5CSR_REQUIRE_RESEEK);
@@ -268347,7 +270859,7 @@ static int fts5SpecialMatch(
     pCsr->iSpecial = sqlite3Fts5IndexReads(pTab->p.pIndex);
   }
   else if( n==2 && 0==sqlite3_strnicmp("id", z, n) ){
-    pCsr->iSpecial = pCsr->iCsrId;
+    pCsr->iSpecial = -1;
   }
   else{
     /* An unrecognized directive. Return an error message. */
@@ -268664,7 +271176,12 @@ static int fts5FilterMethod(
   int iIdxStr = 0;
   Fts5Expr *pExpr = 0;
 
-  assert( pConfig->bLock==0 );
+  if( pConfig->bLock ){
+    pTab->p.base.zErrMsg = sqlite3_mprintf(
+        "recursively defined fts5 content table"
+    );
+    return SQLITE_ERROR;
+  }
   rc = fts5CheckTokenizeError(pTab);
   if( rc!=SQLITE_OK ) return rc;
   if( pCsr->ePlan ){
@@ -268808,8 +271325,13 @@ static int fts5FilterMethod(
     rc = fts5CursorParseRank(pConfig, pCsr, pRank);
     if( rc==SQLITE_OK ){
       if( bOrderByRank ){
+        /* The sorter statement invokes the rank function directly, so
+        ** make sure it is an auxiliary function first.  */
         pCsr->ePlan = FTS5_PLAN_SORTED_MATCH;
-        rc = fts5CursorFirstSorted(pTab, pCsr, bDesc);
+        rc = fts5FindRankFunction(pCsr);
+        if( rc==SQLITE_OK ){
+          rc = fts5CursorFirstSorted(pTab, pCsr, bDesc);
+        }
       }else{
         pCsr->ePlan = FTS5_PLAN_MATCH;
         rc = fts5CursorFirst(pTab, pCsr, bDesc);
@@ -269759,7 +272281,7 @@ static int fts5ApiColumnSize(Fts5Context *pCtx, int iCol, int *pnToken){
         }
       }
     }
-    CsrFlagClear(pCsr, FTS5CSR_REQUIRE_DOCSIZE);
+    if( rc==SQLITE_OK ) CsrFlagClear(pCsr, FTS5CSR_REQUIRE_DOCSIZE);
   }
   if( iCol<0 ){
     int i;
@@ -270126,14 +272648,6 @@ static void fts5ApiInvoke(
   pCsr->pAux = 0;
 }
 
-static Fts5Cursor *fts5CursorFromCsrid(Fts5Global *pGlobal, i64 iCsrId){
-  Fts5Cursor *pCsr;
-  for(pCsr=pGlobal->pCsr; pCsr; pCsr=pCsr->pNext){
-    if( pCsr->iCsrId==iCsrId ) break;
-  }
-  return pCsr;
-}
-
 /*
 ** Parameter zFmt is a printf() style formatting string. This function
 ** formats it using the trailing arguments and returns the result as
@@ -270157,39 +272671,39 @@ static void fts5ApiCallback(
 
   Fts5Auxiliary *pAux;
   Fts5Cursor *pCsr;
-  i64 iCsrId;
 
   assert( argc>=1 );
   pAux = (Fts5Auxiliary*)sqlite3_user_data(context);
-  iCsrId = sqlite3_value_int64(argv[0]);
+  pCsr = (Fts5Cursor*)sqlite3_value_pointer(argv[0], FTS5_CURSOR_PTR);
 
-  pCsr = fts5CursorFromCsrid(pAux->pGlobal, iCsrId);
-  if( pCsr==0 || (pCsr->ePlan==0 || pCsr->ePlan==FTS5_PLAN_SPECIAL) ){
-    fts5ResultError(context, "no such cursor: %lld", iCsrId);
+  /* The CsrFlagTest(pCsr, FTS5CSR_EOF) is required because if "glob"
+  ** (or any other infix function name) is overloaded, then when processing
+  ** an expression like (a GLOB b), if "a" is an FTS5 column, then the
+  ** overloaded FTS5 version will be used and eventually this function called.
+  ** However, in this function, argv[0] is actually "b" and argv[1] is "a". If
+  ** you work hard enough, you can craft an SQL statement that passes
+  ** a cursor pointer from another FTS5 scan as argument "b". If this cursor
+  ** is already at EOF, problems occur.
+  **
+  ** This is not ideal - ideal would be being able to tell if this call
+  ** were as a result of an infix function call - but it is enough for
+  ** memory safety, as virtual table cursors are always kept open until
+  ** the statement (or trigger program) is reset or finalized.  */
+  if( pCsr==0
+   || pCsr->ePlan==0
+   || pCsr->ePlan==FTS5_PLAN_SPECIAL
+   || CsrFlagTest(pCsr, FTS5CSR_EOF)
+  ){
+    fts5ResultError(context, "no such cursor");
   }else{
     sqlite3_vtab *pTab = pCsr->base.pVtab;
+    assert( CsrFlagTest(pCsr, FTS5CSR_EOF)==0 );
     fts5ApiInvoke(pAux, pCsr, context, argc-1, &argv[1]);
     sqlite3_free(pTab->zErrMsg);
     pTab->zErrMsg = 0;
   }
 }
 
-
-/*
-** Given cursor id iId, return a pointer to the corresponding Fts5Table
-** object. Or NULL If the cursor id does not exist.
-*/
-static Fts5Table *sqlite3Fts5TableFromCsrid(
-  Fts5Global *pGlobal,            /* FTS5 global context for db handle */
-  i64 iCsrId                      /* Id of cursor to find */
-){
-  Fts5Cursor *pCsr;
-  pCsr = fts5CursorFromCsrid(pGlobal, iCsrId);
-  if( pCsr ){
-    return (Fts5Table*)pCsr->base.pVtab;
-  }
-  return 0;
-}
 
 /*
 ** Return a "position-list blob" corresponding to the current position of
@@ -270282,16 +272796,24 @@ static int fts5ColumnMethod(
 
   if( pCsr->ePlan==FTS5_PLAN_SPECIAL ){
     if( iCol==pConfig->nCol ){
-      sqlite3_result_int64(pCtx, pCsr->iSpecial);
+      if( pCsr->iSpecial==-1 ){
+        /* Used by fts5vocab to find the Fts5Table object. A pointer is used
+        ** so that the value cannot be forged by some other type of table.  */
+        sqlite3_result_pointer(pCtx, (void*)&pTab->p, FTS5_TABLE_PTR, 0);
+      }else{
+        sqlite3_result_int64(pCtx, pCsr->iSpecial);
+      }
     }
   }else
 
   if( iCol==pConfig->nCol ){
     /* User is requesting the value of the special column with the same name
-    ** as the table. Return the cursor integer id number. This value is only
-    ** useful in that it may be passed as the first argument to an FTS5
-    ** auxiliary function.  */
-    sqlite3_result_int64(pCtx, pCsr->iCsrId);
+    ** as the table. Return a pointer to the cursor, using the pointer-passing
+    ** interface. SQL sees this value as NULL. It is only useful in that it
+    ** may be passed as the first argument to an FTS5 auxiliary function. A
+    ** pointer is used instead of an integer id so that SQL code cannot forge
+    ** a reference to some other cursor.  */
+    sqlite3_result_pointer(pCtx, (void*)pCsr, FTS5_CURSOR_PTR, 0);
   }else if( iCol==pConfig->nCol+1 ){
     /* The value of the "rank" column. */
 
@@ -270852,7 +273374,7 @@ static void fts5SourceIdFunc(
 ){
   assert( nArg==0 );
   UNUSED_PARAM2(nArg, apUnused);
-  sqlite3_result_text(pCtx, "fts5: 2026-12-05 19:17:24 34cef470aa6a973dd82dad02af85a35060bd69d3ce94daaa8b212849393ac9b1", -1, SQLITE_TRANSIENT);
+  sqlite3_result_text(pCtx, "fts5: 2027-01-02 04:44:53 74b0a0080eb394985075cfcabddf5ae5397575ee21a56ca2bd49d112a5eebf68", -1, SQLITE_TRANSIENT);
 }
 
 /*
@@ -271827,12 +274349,20 @@ static int fts5StorageSaveTotals(Fts5Storage *p){
   return rc;
 }
 
+/*
+** Decode the nCol varints in %_docsize record aBlob[] into array aCol[].
+** Return 0 if successful, or non-zero if the record is corrupt.
+*/
 static int fts5StorageDecodeSizeArray(
   int *aCol, int nCol,            /* Array to populate */
   const u8 *aBlob, int nBlob      /* Record to read varints from */
 ){
   int i;
   int iOff = 0;
+
+  /* If the final varint is truncated, decoding it would read past the end
+  ** of the record. */
+  if( nBlob>0 && (aBlob[nBlob-1] & 0x80) ) return 1;
   for(i=0; i<nCol; i++){
     if( iOff>=nBlob ) return 1;
     iOff += fts5GetVarint32(&aBlob[iOff], aCol[i]);
@@ -272676,10 +275206,15 @@ static int sqlite3Fts5StorageRowCount(Fts5Storage *p, i64 *pnRow){
 ** Flush any data currently held in-memory to disk.
 */
 static int sqlite3Fts5StorageSync(Fts5Storage *p){
+  Fts5Config *pConfig = p->pConfig;
   int rc = SQLITE_OK;
-  i64 iLastRowid = sqlite3_last_insert_rowid(p->pConfig->db);
+  i64 iLastRowid = sqlite3_last_insert_rowid(pConfig->db);
+
+  if( pConfig->bInFlush ) return SQLITE_OK;
   if( p->bTotalsValid ){
+    pConfig->bInFlush = 1;
     rc = fts5StorageSaveTotals(p);
+    pConfig->bInFlush = 0;
     if( rc==SQLITE_OK ){
       p->bTotalsValid = 0;
     }
@@ -272687,7 +275222,7 @@ static int sqlite3Fts5StorageSync(Fts5Storage *p){
   if( rc==SQLITE_OK ){
     rc = sqlite3Fts5IndexSync(p->pIndex);
   }
-  sqlite3_set_last_insert_rowid(p->pConfig->db, iLastRowid);
+  sqlite3_set_last_insert_rowid(pConfig->db, iLastRowid);
   return rc;
 }
 
@@ -274591,8 +277126,8 @@ static int sqlite3Fts5UnicodeCatParse(const char *zCat, u8 *aArray){
 }
 
 static u16 aFts5UnicodeBlock[] = {
-    0,     1471,  1753,  1760,  1760,  1760,  1760,  1760,  1760,  1760,
-    1760,  1760,  1760,  1760,  1760,  1763,  1765,
+    0,     1486,  1768,  1794,  1794,  1794,  1794,  1794,  1794,  1794,
+    1794,  1794,  1794,  1794,  1794,  1797,  1830,
   };
 static u16 aFts5UnicodeMap[] = {
     0,     32,    33,    36,    37,    40,    41,    42,    43,    44,
@@ -274713,65 +277248,71 @@ static u16 aFts5UnicodeMap[] = {
     12348, 12349, 12350, 12353, 12441, 12443, 12445, 12447, 12448, 12449,
     12539, 12540, 12543, 12549, 12593, 12688, 12690, 12694, 12704, 12736,
     12784, 12800, 12832, 12842, 12872, 12880, 12881, 12896, 12928, 12938,
-    12977, 12992, 13056, 13312, 19893, 19904, 19968, 40908, 40960, 40981,
-    40982, 42128, 42192, 42232, 42238, 42240, 42508, 42509, 42512, 42528,
-    42538, 42560, 42606, 42607, 42608, 42611, 42612, 42622, 42623, 42624,
-    42655, 42656, 42726, 42736, 42738, 42752, 42775, 42784, 42786, 42800,
-    42802, 42864, 42865, 42873, 42878, 42888, 42889, 42891, 42896, 42912,
-    43000, 43002, 43003, 43010, 43011, 43014, 43015, 43019, 43020, 43043,
-    43045, 43047, 43048, 43056, 43062, 43064, 43065, 43072, 43124, 43136,
-    43138, 43188, 43204, 43214, 43216, 43232, 43250, 43256, 43259, 43264,
-    43274, 43302, 43310, 43312, 43335, 43346, 43359, 43360, 43392, 43395,
-    43396, 43443, 43444, 43446, 43450, 43452, 43453, 43457, 43471, 43472,
-    43486, 43520, 43561, 43567, 43569, 43571, 43573, 43584, 43587, 43588,
-    43596, 43597, 43600, 43612, 43616, 43632, 43633, 43639, 43642, 43643,
-    43648, 43696, 43697, 43698, 43701, 43703, 43705, 43710, 43712, 43713,
-    43714, 43739, 43741, 43742, 43744, 43755, 43756, 43758, 43760, 43762,
-    43763, 43765, 43766, 43777, 43785, 43793, 43808, 43816, 43968, 44003,
-    44005, 44006, 44008, 44009, 44011, 44012, 44013, 44016, 44032, 55203,
-    55216, 55243, 55296, 56191, 56319, 57343, 57344, 63743, 63744, 64112,
-    64256, 64275, 64285, 64286, 64287, 64297, 64298, 64312, 64318, 64320,
-    64323, 64326, 64434, 64467, 64830, 64831, 64848, 64914, 65008, 65020,
-    65021, 65024, 65040, 65047, 65048, 65049, 65056, 65072, 65073, 65075,
-    65077, 65078, 65079, 65080, 65081, 65082, 65083, 65084, 65085, 65086,
-    65087, 65088, 65089, 65090, 65091, 65092, 65093, 65095, 65096, 65097,
-    65101, 65104, 65108, 65112, 65113, 65114, 65115, 65116, 65117, 65118,
-    65119, 65122, 65123, 65124, 65128, 65129, 65130, 65136, 65142, 65279,
-    65281, 65284, 65285, 65288, 65289, 65290, 65291, 65292, 65293, 65294,
-    65296, 65306, 65308, 65311, 65313, 65339, 65340, 65341, 65342, 65343,
-    65344, 65345, 65371, 65372, 65373, 65374, 65375, 65376, 65377, 65378,
-    65379, 65380, 65382, 65392, 65393, 65438, 65440, 65474, 65482, 65490,
-    65498, 65504, 65506, 65507, 65508, 65509, 65512, 65513, 65517, 65529,
-    65532, 0,     13,    40,    60,    63,    80,    128,   256,   263,
-    311,   320,   373,   377,   394,   400,   464,   509,   640,   672,
-    768,   800,   816,   833,   834,   842,   896,   927,   928,   968,
-    976,   977,   1024,  1064,  1104,  1184,  2048,  2056,  2058,  2103,
-    2108,  2111,  2135,  2136,  2304,  2326,  2335,  2336,  2367,  2432,
-    2494,  2560,  2561,  2565,  2572,  2576,  2581,  2585,  2616,  2623,
-    2624,  2640,  2656,  2685,  2687,  2816,  2873,  2880,  2904,  2912,
-    2936,  3072,  3680,  4096,  4097,  4098,  4099,  4152,  4167,  4178,
-    4198,  4224,  4226,  4227,  4272,  4275,  4279,  4281,  4283,  4285,
-    4286,  4304,  4336,  4352,  4355,  4391,  4396,  4397,  4406,  4416,
-    4480,  4482,  4483,  4531,  4534,  4543,  4545,  4549,  4560,  5760,
-    5803,  5804,  5805,  5806,  5808,  5814,  5815,  5824,  8192,  9216,
-    9328,  12288, 26624, 28416, 28496, 28497, 28559, 28563, 45056, 53248,
-    53504, 53545, 53605, 53607, 53610, 53613, 53619, 53627, 53635, 53637,
-    53644, 53674, 53678, 53760, 53826, 53829, 54016, 54112, 54272, 54298,
-    54324, 54350, 54358, 54376, 54402, 54428, 54430, 54434, 54437, 54441,
-    54446, 54454, 54459, 54461, 54469, 54480, 54506, 54532, 54535, 54541,
-    54550, 54558, 54584, 54587, 54592, 54598, 54602, 54610, 54636, 54662,
-    54688, 54714, 54740, 54766, 54792, 54818, 54844, 54870, 54896, 54922,
-    54952, 54977, 54978, 55003, 55004, 55010, 55035, 55036, 55061, 55062,
-    55068, 55093, 55094, 55119, 55120, 55126, 55151, 55152, 55177, 55178,
-    55184, 55209, 55210, 55235, 55236, 55242, 55246, 60928, 60933, 60961,
-    60964, 60967, 60969, 60980, 60985, 60987, 60994, 60999, 61001, 61003,
-    61005, 61009, 61012, 61015, 61017, 61019, 61021, 61023, 61025, 61028,
-    61031, 61036, 61044, 61049, 61054, 61056, 61067, 61089, 61093, 61099,
-    61168, 61440, 61488, 61600, 61617, 61633, 61649, 61696, 61712, 61744,
-    61808, 61926, 61968, 62016, 62032, 62208, 62256, 62263, 62336, 62368,
-    62406, 62432, 62464, 62528, 62530, 62713, 62720, 62784, 62800, 62971,
-    63045, 63104, 63232, 0,     42710, 42752, 46900, 46912, 47133, 63488,
-    1,     32,    256,   0,     65533,
+    12977, 12992, 13056, 13312, 15359, 17406, 19453, 19904, 19968, 22015,
+    24062, 26109, 28156, 30203, 32250, 34297, 36344, 38391, 40438, 40960,
+    40981, 40982, 42128, 42192, 42232, 42238, 42240, 42508, 42509, 42512,
+    42528, 42538, 42560, 42606, 42607, 42608, 42611, 42612, 42622, 42623,
+    42624, 42655, 42656, 42726, 42736, 42738, 42752, 42775, 42784, 42786,
+    42800, 42802, 42864, 42865, 42873, 42878, 42888, 42889, 42891, 42896,
+    42912, 43000, 43002, 43003, 43010, 43011, 43014, 43015, 43019, 43020,
+    43043, 43045, 43047, 43048, 43056, 43062, 43064, 43065, 43072, 43124,
+    43136, 43138, 43188, 43204, 43214, 43216, 43232, 43250, 43256, 43259,
+    43264, 43274, 43302, 43310, 43312, 43335, 43346, 43359, 43360, 43392,
+    43395, 43396, 43443, 43444, 43446, 43450, 43452, 43453, 43457, 43471,
+    43472, 43486, 43520, 43561, 43567, 43569, 43571, 43573, 43584, 43587,
+    43588, 43596, 43597, 43600, 43612, 43616, 43632, 43633, 43639, 43642,
+    43643, 43648, 43696, 43697, 43698, 43701, 43703, 43705, 43710, 43712,
+    43713, 43714, 43739, 43741, 43742, 43744, 43755, 43756, 43758, 43760,
+    43762, 43763, 43765, 43766, 43777, 43785, 43793, 43808, 43816, 43968,
+    44003, 44005, 44006, 44008, 44009, 44011, 44012, 44013, 44016, 44032,
+    46079, 48126, 50173, 52220, 54267, 55216, 55243, 55296, 57343, 57344,
+    59391, 61438, 63485, 63744, 64112, 64256, 64275, 64285, 64286, 64287,
+    64297, 64298, 64312, 64318, 64320, 64323, 64326, 64434, 64467, 64830,
+    64831, 64848, 64914, 65008, 65020, 65021, 65024, 65040, 65047, 65048,
+    65049, 65056, 65072, 65073, 65075, 65077, 65078, 65079, 65080, 65081,
+    65082, 65083, 65084, 65085, 65086, 65087, 65088, 65089, 65090, 65091,
+    65092, 65093, 65095, 65096, 65097, 65101, 65104, 65108, 65112, 65113,
+    65114, 65115, 65116, 65117, 65118, 65119, 65122, 65123, 65124, 65128,
+    65129, 65130, 65136, 65142, 65279, 65281, 65284, 65285, 65288, 65289,
+    65290, 65291, 65292, 65293, 65294, 65296, 65306, 65308, 65311, 65313,
+    65339, 65340, 65341, 65342, 65343, 65344, 65345, 65371, 65372, 65373,
+    65374, 65375, 65376, 65377, 65378, 65379, 65380, 65382, 65392, 65393,
+    65438, 65440, 65474, 65482, 65490, 65498, 65504, 65506, 65507, 65508,
+    65509, 65512, 65513, 65517, 65529, 65532, 0,     13,    40,    60,
+    63,    80,    128,   256,   263,   311,   320,   373,   377,   394,
+    400,   464,   509,   640,   672,   768,   800,   816,   833,   834,
+    842,   896,   927,   928,   968,   976,   977,   1024,  1064,  1104,
+    1184,  2048,  2056,  2058,  2103,  2108,  2111,  2135,  2136,  2304,
+    2326,  2335,  2336,  2367,  2432,  2494,  2560,  2561,  2565,  2572,
+    2576,  2581,  2585,  2616,  2623,  2624,  2640,  2656,  2685,  2687,
+    2816,  2873,  2880,  2904,  2912,  2936,  3072,  3680,  4096,  4097,
+    4098,  4099,  4152,  4167,  4178,  4198,  4224,  4226,  4227,  4272,
+    4275,  4279,  4281,  4283,  4285,  4286,  4304,  4336,  4352,  4355,
+    4391,  4396,  4397,  4406,  4416,  4480,  4482,  4483,  4531,  4534,
+    4543,  4545,  4549,  4560,  5760,  5803,  5804,  5805,  5806,  5808,
+    5814,  5815,  5824,  8192,  9216,  9328,  12288, 26624, 28416, 28496,
+    28497, 28559, 28563, 45056, 53248, 53504, 53545, 53605, 53607, 53610,
+    53613, 53619, 53627, 53635, 53637, 53644, 53674, 53678, 53760, 53826,
+    53829, 54016, 54112, 54272, 54298, 54324, 54350, 54358, 54376, 54402,
+    54428, 54430, 54434, 54437, 54441, 54446, 54454, 54459, 54461, 54469,
+    54480, 54506, 54532, 54535, 54541, 54550, 54558, 54584, 54587, 54592,
+    54598, 54602, 54610, 54636, 54662, 54688, 54714, 54740, 54766, 54792,
+    54818, 54844, 54870, 54896, 54922, 54952, 54977, 54978, 55003, 55004,
+    55010, 55035, 55036, 55061, 55062, 55068, 55093, 55094, 55119, 55120,
+    55126, 55151, 55152, 55177, 55178, 55184, 55209, 55210, 55235, 55236,
+    55242, 55246, 60928, 60933, 60961, 60964, 60967, 60969, 60980, 60985,
+    60987, 60994, 60999, 61001, 61003, 61005, 61009, 61012, 61015, 61017,
+    61019, 61021, 61023, 61025, 61028, 61031, 61036, 61044, 61049, 61054,
+    61056, 61067, 61089, 61093, 61099, 61168, 61440, 61488, 61600, 61617,
+    61633, 61649, 61696, 61712, 61744, 61808, 61926, 61968, 62016, 62032,
+    62208, 62256, 62263, 62336, 62368, 62406, 62432, 62464, 62528, 62530,
+    62713, 62720, 62784, 62800, 62971, 63045, 63104, 63232, 0,     2047,
+    4094,  6141,  8188,  10235, 12282, 14329, 16376, 18423, 20470, 22517,
+    24564, 26611, 28658, 30705, 32752, 34799, 36846, 38893, 40940, 42752,
+    44799, 46846, 46912, 63488, 1,     32,    256,   0,     2047,  4094,
+    6141,  8188,  10235, 12282, 14329, 16376, 18423, 20470, 22517, 24564,
+    26611, 28658, 30705, 32752, 34799, 36846, 38893, 40940, 42987, 45034,
+    47081, 49128, 51175, 53222, 55269, 57316, 59363, 61410, 63457, 65504,
   };
 static u16 aFts5UnicodeData[] = {
     1025,  61,    117,   55,    117,   54,    50,    53,    57,    53,
@@ -274892,65 +277433,71 @@ static u16 aFts5UnicodeData[] = {
     39,    53,    90,    2759,  76,    88,    70,    39,    49,    2887,
     53,    102,   39,    1319,  3015,  90,    143,   346,   871,   1178,
     519,   1018,  335,   986,   271,   58,    495,   1050,  335,   1274,
-    495,   2042,  8218,  39,    39,    2074,  39,    39,    679,   38,
-    36583, 1786,  1287,  198,   85,    8583,  38,    117,   519,   333,
-    71,    1502,  39,    44,    107,   53,    332,   53,    38,    798,
-    44,    2247,  334,   76,    213,   760,   294,   88,    478,   69,
-    2014,  38,    261,   190,   350,   38,    88,    158,   158,   382,
-    70,    37,    231,   44,    103,   44,    135,   44,    743,   74,
-    76,    42,    154,   207,   90,    55,    58,    1671,  149,   74,
-    1607,  522,   44,    85,    333,   588,   199,   117,   39,    333,
-    903,   268,   85,    743,   364,   74,    53,    935,   108,   42,
-    1511,  44,    74,    140,   74,    44,    138,   437,   38,    333,
-    85,    1319,  204,   74,    76,    74,    76,    103,   44,    263,
-    44,    42,    333,   149,   519,   38,    199,   122,   39,    42,
-    1543,  44,    39,    108,   71,    76,    167,   76,    39,    44,
-    39,    71,    38,    85,    359,   42,    76,    74,    85,    39,
-    70,    42,    44,    199,   199,   199,   231,   231,   1127,  74,
-    44,    74,    44,    74,    53,    42,    44,    333,   39,    39,
-    743,   1575,  36,    68,    68,    36,    63,    63,    11719, 3399,
-    229,   165,   39,    44,    327,   57,    423,   167,   39,    71,
-    71,    3463,  536,   11623, 54,    50,    2055,  1735,  391,   55,
-    58,    524,   245,   54,    50,    53,    236,   53,    81,    80,
-    54,    50,    54,    50,    54,    50,    54,    50,    54,    50,
-    54,    50,    54,    50,    54,    50,    85,    54,    50,    149,
-    112,   117,   149,   49,    54,    50,    54,    50,    54,    50,
-    117,   57,    49,    121,   53,    55,    85,    167,   4327,  34,
-    117,   55,    117,   54,    50,    53,    57,    53,    49,    85,
-    333,   85,    121,   85,    841,   54,    53,    50,    56,    48,
-    56,    837,   54,    57,    50,    57,    54,    50,    53,    54,
-    50,    85,    327,   38,    1447,  70,    999,   199,   199,   199,
-    103,   87,    57,    56,    58,    87,    58,    153,   90,    98,
-    90,    391,   839,   615,   71,    487,   455,   3943,  117,   1455,
-    314,   1710,  143,   570,   47,    410,   1466,  44,    935,   1575,
-    999,   143,   551,   46,    263,   46,    967,   53,    1159,  263,
-    53,    174,   1289,  1285,  2503,  333,   199,   39,    1415,  71,
-    39,    743,   53,    271,   711,   207,   53,    839,   53,    1799,
-    71,    39,    108,   76,    140,   135,   103,   871,   108,   44,
-    271,   309,   935,   79,    53,    1735,  245,   711,   271,   615,
-    271,   2343,  1007,  42,    44,    42,    1703,  492,   245,   655,
-    333,   76,    42,    1447,  106,   140,   74,    76,    85,    34,
-    149,   807,   333,   108,   1159,  172,   42,    268,   333,   149,
-    76,    42,    1543,  106,   300,   74,    135,   149,   333,   1383,
-    44,    42,    44,    74,    204,   42,    44,    333,   28135, 3182,
-    149,   34279, 18215, 2215,  39,    1482,  140,   422,   71,    7898,
-    1274,  1946,  74,    108,   122,   202,   258,   268,   90,    236,
-    986,   140,   1562,  2138,  108,   58,    2810,  591,   841,   837,
-    841,   229,   581,   841,   837,   41,    73,    41,    73,    137,
-    265,   133,   37,    229,   357,   841,   837,   73,    137,   265,
-    233,   837,   73,    137,   169,   41,    233,   837,   841,   837,
-    841,   837,   841,   837,   841,   837,   841,   837,   841,   901,
+    495,   2042,  8218,  65511, 65511, 65511, 14119, 2074,  65511, 65511,
+    65511, 65511, 65511, 65511, 65511, 65511, 65511, 65511, 15079, 679,
+    38,    36583, 1786,  1287,  198,   85,    8583,  38,    117,   519,
+    333,   71,    1502,  39,    44,    107,   53,    332,   53,    38,
+    798,   44,    2247,  334,   76,    213,   760,   294,   88,    478,
+    69,    2014,  38,    261,   190,   350,   38,    88,    158,   158,
+    382,   70,    37,    231,   44,    103,   44,    135,   44,    743,
+    74,    76,    42,    154,   207,   90,    55,    58,    1671,  149,
+    74,    1607,  522,   44,    85,    333,   588,   199,   117,   39,
+    333,   903,   268,   85,    743,   364,   74,    53,    935,   108,
+    42,    1511,  44,    74,    140,   74,    44,    138,   437,   38,
+    333,   85,    1319,  204,   74,    76,    74,    76,    103,   44,
+    263,   44,    42,    333,   149,   519,   38,    199,   122,   39,
+    42,    1543,  44,    39,    108,   71,    76,    167,   76,    39,
+    44,    39,    71,    38,    85,    359,   42,    76,    74,    85,
+    39,    70,    42,    44,    199,   199,   199,   231,   231,   1127,
+    74,    44,    74,    44,    74,    53,    42,    44,    333,   65511,
+    65511, 65511, 65511, 65511, 29991, 743,   1575,  65508, 36,    65535,
+    65535, 65535, 8319,  11719, 3399,  229,   165,   39,    44,    327,
+    57,    423,   167,   39,    71,    71,    3463,  536,   11623, 54,
+    50,    2055,  1735,  391,   55,    58,    524,   245,   54,    50,
+    53,    236,   53,    81,    80,    54,    50,    54,    50,    54,
+    50,    54,    50,    54,    50,    54,    50,    54,    50,    54,
+    50,    85,    54,    50,    149,   112,   117,   149,   49,    54,
+    50,    54,    50,    54,    50,    117,   57,    49,    121,   53,
+    55,    85,    167,   4327,  34,    117,   55,    117,   54,    50,
+    53,    57,    53,    49,    85,    333,   85,    121,   85,    841,
+    54,    53,    50,    56,    48,    56,    837,   54,    57,    50,
+    57,    54,    50,    53,    54,    50,    85,    327,   38,    1447,
+    70,    999,   199,   199,   199,   103,   87,    57,    56,    58,
+    87,    58,    153,   90,    98,    90,    391,   839,   615,   71,
+    487,   455,   3943,  117,   1455,  314,   1710,  143,   570,   47,
+    410,   1466,  44,    935,   1575,  999,   143,   551,   46,    263,
+    46,    967,   53,    1159,  263,   53,    174,   1289,  1285,  2503,
+    333,   199,   39,    1415,  71,    39,    743,   53,    271,   711,
+    207,   53,    839,   53,    1799,  71,    39,    108,   76,    140,
+    135,   103,   871,   108,   44,    271,   309,   935,   79,    53,
+    1735,  245,   711,   271,   615,   271,   2343,  1007,  42,    44,
+    42,    1703,  492,   245,   655,   333,   76,    42,    1447,  106,
+    140,   74,    76,    85,    34,    149,   807,   333,   108,   1159,
+    172,   42,    268,   333,   149,   76,    42,    1543,  106,   300,
+    74,    135,   149,   333,   1383,  44,    42,    44,    74,    204,
+    42,    44,    333,   28135, 3182,  149,   34279, 18215, 2215,  39,
+    1482,  140,   422,   71,    7898,  1274,  1946,  74,    108,   122,
+    202,   258,   268,   90,    236,   986,   140,   1562,  2138,  108,
+    58,    2810,  591,   841,   837,   841,   229,   581,   841,   837,
+    41,    73,    41,    73,    137,   265,   133,   37,    229,   357,
+    841,   837,   73,    137,   265,   233,   837,   73,    137,   169,
+    41,    233,   837,   841,   837,   841,   837,   841,   837,   841,
+    837,   841,   837,   841,   901,   809,   57,    805,   57,    197,
     809,   57,    805,   57,    197,   809,   57,    805,   57,    197,
     809,   57,    805,   57,    197,   809,   57,    805,   57,    197,
-    809,   57,    805,   57,    197,   94,    1613,  135,   871,   71,
-    39,    39,    327,   135,   39,    39,    39,    39,    39,    39,
-    103,   71,    39,    39,    39,    39,    39,    39,    71,    39,
-    135,   231,   135,   135,   39,    327,   551,   103,   167,   551,
-    89,    1434,  3226,  506,   474,   506,   506,   367,   1018,  1946,
-    1402,  954,   1402,  314,   90,    1082,  218,   2266,  666,   1210,
-    186,   570,   2042,  58,    5850,  154,   2010,  154,   794,   2266,
-    378,   2266,  3738,  39,    39,    39,    39,    39,    39,    17351,
-    34,    3074,  7692,  63,    63,
+    94,    1613,  135,   871,   71,    39,    39,    327,   135,   39,
+    39,    39,    39,    39,    39,    103,   71,    39,    39,    39,
+    39,    39,    39,    71,    39,    135,   231,   135,   135,   39,
+    327,   551,   103,   167,   551,   89,    1434,  3226,  506,   474,
+    506,   506,   367,   1018,  1946,  1402,  954,   1402,  314,   90,
+    1082,  218,   2266,  666,   1210,  186,   570,   2042,  58,    5850,
+    154,   2010,  154,   794,   2266,  378,   2266,  3738,  65511, 65511,
+    65511, 65511, 65511, 65511, 65511, 65511, 65511, 65511, 65511, 65511,
+    65511, 65511, 65511, 65511, 65511, 65511, 65511, 65511, 56679, 65511,
+    65511, 1767,  7111,  17351, 34,    3074,  7692,  65535, 65535, 65535,
+    65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+    65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+    65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 991,
   };
 
 static int sqlite3Fts5UnicodeCategory(u32 iCode) {
@@ -275393,7 +277940,6 @@ struct Fts5VocabTable {
   char *zFts5Tbl;                 /* Name of fts5 table */
   char *zFts5Db;                  /* Db containing fts5 table */
   sqlite3 *db;                    /* Database handle */
-  Fts5Global *pGlobal;            /* FTS5 global object for this database */
   int eType;                      /* FTS5_VOCAB_COL, ROW or INSTANCE */
   unsigned bBusy;                 /* True if busy */
   int bUtf8;                      /* True if the database encoding is UTF-8 */
@@ -275539,7 +278085,7 @@ static int fts5VocabDestroyMethod(sqlite3_vtab *pVtab){
 */
 static int fts5VocabInitVtab(
   sqlite3 *db,                    /* The SQLite database connection */
-  void *pAux,                     /* Pointer to Fts5Global object */
+  void *pAux,                     /* Pointer to Fts5Global object (unused) */
   int argc,                       /* Number of elements in argv array */
   const char * const *argv,       /* xCreate/xConnect argument array */
   sqlite3_vtab **ppVTab,          /* Write the resulting vtab structure here */
@@ -275555,6 +278101,7 @@ static int fts5VocabInitVtab(
   int rc = SQLITE_OK;             /* Return code */
   int bDb;
 
+  UNUSED_PARAM(pAux);
   bDb = (argc==6 && strlen(argv[1])==4 && memcmp("temp", argv[1], 4)==0);
 
   if( argc!=5 && bDb==0 ){
@@ -275578,7 +278125,6 @@ static int fts5VocabInitVtab(
     nByte = sizeof(Fts5VocabTable) + nDb + nTab;
     pRet = sqlite3Fts5MallocZero(&rc, nByte);
     if( pRet ){
-      pRet->pGlobal = (Fts5Global*)pAux;
       pRet->eType = eType;
       pRet->db = db;
       pRet->bUtf8 = fts5VocabIsUtf8(db);
@@ -275726,6 +278272,20 @@ static int fts5VocabOpenMethod(
     );
     return SQLITE_ERROR;
   }
+  /* The table name comes from the schema, so first check that the schema
+  ** is allowed to use the table.  The MATCH query below cannot be prepared
+  ** with SQLITE_PREPARE_FROM_DDL, as MATCH is unsafe in the schema when
+  ** trusted_schema is off.  */
+  zSql = sqlite3Fts5Mprintf(&rc, "SELECT 1 FROM %Q.%Q",
+      pTab->zFts5Db, pTab->zFts5Tbl
+  );
+  if( zSql ){
+    rc = sqlite3_prepare_v3(pTab->db, zSql, -1, SQLITE_PREPARE_FROM_DDL,
+                            &pStmt, 0);
+    sqlite3_finalize(pStmt);
+    pStmt = 0;
+    sqlite3_free(zSql);
+  }
   zSql = sqlite3Fts5Mprintf(&rc,
       "SELECT t.%Q FROM %Q.%Q AS t WHERE t.%Q MATCH '*id'",
       pTab->zFts5Tbl, pTab->zFts5Db, pTab->zFts5Tbl, pTab->zFts5Tbl
@@ -275739,8 +278299,12 @@ static int fts5VocabOpenMethod(
 
   pTab->bBusy = 1;
   if( pStmt && sqlite3_step(pStmt)==SQLITE_ROW ){
-    i64 iId = sqlite3_column_int64(pStmt, 0);
-    pFts5 = sqlite3Fts5TableFromCsrid(pTab->pGlobal, iId);
+    /* If zFts5Tbl is not really an fts5 table, then the value returned by the
+    ** query is not an FTS5_TABLE_PTR pointer and pFts5 is set to NULL. If it
+    ** is, then pStmt holds a reference to the fts5 table.  */
+    pFts5 = (Fts5Table*)sqlite3_value_pointer(
+        sqlite3_column_value(pStmt, 0), FTS5_TABLE_PTR
+    );
   }
   pTab->bBusy = 0;
 
@@ -275754,8 +278318,6 @@ static int fts5VocabOpenMethod(
         );
         rc = SQLITE_ERROR;
       }
-    }else{
-      rc = sqlite3Fts5FlushToDisk(pFts5);
     }
   }
 
@@ -276049,6 +278611,11 @@ static int fts5VocabFilterMethod(
   UNUSED_PARAM2(zUnused, nUnused);
 
   fts5VocabResetCursor(pCsr);
+
+  /* Flush any pending terms to disk. */
+  rc = sqlite3Fts5FlushToDisk(pCsr->pFts5);
+  if( rc!=SQLITE_OK ) return rc;
+
   if( idxNum & FTS5_VOCAB_TERM_EQ ){
     pEq = apVal[iVal++];
     if( sqlite3_value_type(pEq)!=SQLITE_TEXT ) pEq = 0;

@@ -92,6 +92,13 @@ EMCC_WRAPPER = $(SRCDIR_tools)/emcc.sh
 # compile_commands.json file will be generated.
 MAKE_COMPILATION_DB = @MAKE_COMPILATION_DB@
 
+# Clang MC/DC coverage for "make test".  HAVE_COVERAGE_MCDC is yes only
+# after configure --with-coverage-mcdc succeeds.
+HAVE_COVERAGE_MCDC = @HAVE_COVERAGE_MCDC@
+LLVM_COV = @LLVM_COV@
+LLVM_PROFDATA = @LLVM_PROFDATA@
+COVERAGE_PROFDIR = @COVERAGE_PROFDIR@
+
 .PHONY: all tags
 
 include $(SRCDIR)/main.mk

@@ -159,7 +159,7 @@ static void collect_argv(Blob *pExtra, int iStart){
 ** are added back to the list of repositories by these commands.
 **
 ** Options:
-**   --dry-run         Just display commands that would have run
+**   -n|--dry-run      Just display commands that would have run
 **   --showfile        Show the repository or check-out being operated upon
 **   --stop-on-error   Halt immediately if any subprocess fails
 **   -s|--stop         Shorthand for "--stop-on-error"

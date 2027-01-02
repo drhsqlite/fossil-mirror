@@ -564,7 +564,7 @@ void purge_drop_private_items(void){
 ** COMMON OPTIONS:
 **
 **   --explain         Make no changes, but show what would happen
-**   --dry-run         An alias for --explain
+**   -n|--dry-run      An alias for --explain
 */
 void purge_cmd(void){
   int purgeFlags = PURGE_MOVETO_GRAVEYARD | PURGE_PRINT_SUMMARY;
@@ -577,7 +577,7 @@ void purge_cmd(void){
   zSubcmd = g.argv[2];
   db_find_and_open_repository(0,0);
   n = (int)strlen(zSubcmd);
-  if( find_option("explain",0,0)!=0 || find_option("dry-run",0,0)!=0 ){
+  if( find_option("explain",0,0)!=0 || find_option("dry-run","n",0)!=0 ){
     purgeFlags |= PURGE_EXPLAIN_ONLY;
   }
   if( strncmp(zSubcmd, "artifacts", n)==0 ){

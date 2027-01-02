@@ -30,6 +30,7 @@ Various handy Fossil-related utilities.
 
 ## Tools for testing Fossil
 
+* The primary `make test` harness is [documented separately](../test/README.md).
 * `powerloss/powerloss.c` is an `LD_PRELOAD` library for Linux/BSD that stops
   a program at each point where its SQLite database files could reach the
   disk. `test/powerloss.test` runs Fossil commands under it, and
@@ -37,7 +38,12 @@ Various handy Fossil-related utilities.
   [README-POWERLOSS.md](./powerloss/README-POWERLOSS.md).
 * `testbuild.sh` makes a build with ASan and UBSan, or a build that records
   coverage, and prints the branch coverage of each source file.
-  `test/README.md` describes its use.
+* `open` opens files or URLs with the operating system's default handler.
+  `make test` uses it to show the MC/DC HTML coverage report. Apple and
+  Haiku systems use `/usr/bin/open`; Cygwin uses `cygstart`; other
+  Windows-like shells use `cmd.exe /c start`; remaining Unix systems
+  try `$BROWSER`, `xdg-open`, `gio open`, and the usual desktop helpers
+  for X11 and Wayland.
 * `fossil-stress.tcl` sends HTTP requests to a Fossil server as fast as it
   can.
 * `fake-smtpd.tcl` listens like an SMTP server and prints the conversation,
