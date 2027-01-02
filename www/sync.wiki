@@ -815,6 +815,44 @@ client typically does this when it thinks that it might be attempting
 to pull a long chain of cluster artifacts.  Sending the artifacts
 all at once can dramatically reduce the number of round trip
 messages needed to complete the synchronization.
+
+<li><b>cone</b> <i>PATH</i><br>
+<b>cone-parents</b> <i>PATH</i><br>
+<b>cone-not</b> <i>PATH</i><br>
+A narrow clone, which omits the content of some files, sends these
+pragmas to tell the server which files it needs.  They come before the
+"clone" or "pull" card, in every request.  The <i>PATH</i> is the name of a
+file, or of a directory with everything under it, encoded like the text of
+an [#error|error card].  The name "." is the whole tree.
+<ul>
+<li> "cone" is for files that the client needs.
+<li> "cone-parents" is the same, but the client also needs the files that are
+     directly in any of the directories above <i>PATH</i>.  A request has
+     "cone" or "cone-parents" pragmas, but not both.
+<li> "cone-not" is for files that the client does not need.
+</ul>
+If more than one <i>PATH</i> matches a file, then the longest one decides.
+An artifact is needed if any of the names that it ever had is needed.  The
+files in the ".fossil-settings" directory and all artifacts that are not
+files, such as check-ins, are always needed.
+
+The server does not send the other files, except in reply to a "gimme" card,
+and does not send a needed file as a delta of one of them.  It is always
+correct for a server to ignore these pragmas and to send everything, as the
+client then discards what it does not need.  Fossil does so if there are more
+than 255 of them, if a <i>PATH</i> is longer than 4096 bytes, or if one is not
+valid.  These pragmas only save bandwidth.  They do not control access.
+
+<li><b>cone-served</b> The server sends the cone-served pragma in a reply to
+which it has applied the "cone" pragmas of the request.
+
+<li><b>cone-omit</b> <i>HASH</i> When a server that applies "cone" pragmas
+sends a [./fileformat.wiki#cluster|cluster artifact], it also sends one
+cone-omit pragma for each member of the cluster that is a file that the client
+does not need.  The client cannot know this from the cluster, and would send
+a "gimme" card for each of them.  This is only a hint.  The client ignores it
+if a check-in shows that the file is needed, and forgets it at the end of the
+sync.
 </ol>
 
 <h3 id="comment">3.12 Comment Cards</h3>

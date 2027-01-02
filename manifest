@@ -1,5 +1,5 @@
-C The\sserver\sside\sof\sa\spull\sinto\sa\snarrow\sclone:\sdo\snot\sannounce\sthe\sfiles\sthat\sare\sout\sof\sscope,\sand\swith\seach\scluster,\stell\swhich\sof\sits\smembers\sthose\sare,\swith\sthe\snew\s"pragma\scone-omit".\sThe\sclient\sdoes\snot\srequest\sthem.\sReplies\sto\sall\sother\srequests\sare\sunchanged.\n
-D 2027-01-02T02:27:59.905
+C Document\sthe\s"cone",\s"cone-parents",\s"cone-not",\s"cone-served"\sand\s"cone-omit"\spragmas\sof\snarrow\sclones\sin\ssync.wiki.\n
+D 2027-01-02T03:11:41.740
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -1026,7 +1026,7 @@ F www/ssl-server.md ceeee18810704801de2c84dcf34f85b133cc8fb8aa504222f89976e005da
 F www/ssl.wiki c745fa7eed4005970fa4e5ca9b1b2c5b8adf742f2f84f29393736415e43dd8a0
 F www/stats.wiki f2713acf5c005f1ccecbec63dc5f826499f5f842e8ad17ec3d34ab2f57790792
 F www/style.wiki 9d3a6bca777c933c95b55d15cfc76f228d15f172d0ed16d0a0a8df479704c068
-F www/sync.wiki fcc503bbdd5578f47934cafc77f271d0f93d1ed6bf0107ce731f5799a1535774
+F www/sync.wiki 5c3d15ff2e7d9d272bc675b6f218f50d64906beb25861bcade987418041cc59e
 F www/tech_overview.wiki 6d6a67e9d982eaf8d1f98b18c97282bdeaddfd4c20b98ce24715ce30785a3313
 F www/th1-hooks.md 01090d9200962b10c5068bd32a9de39f5972db651270040441f4ff7fd030641b
 F www/th1.md 0baf2aef7d22b24ec701fbe2e59385469ed733d7445a889a8db9971a25b5aa20
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 20334ea2abb72ffed70c78331b67fddec5467d71e1325a2dcd2fe0b96bb8876e
-R 9c80bbde63b9cb2778f97037cb621286
+P 9d7bc65b38c80b7ffd3daa2805fdaf158b38e3b24b560a14634556c09b4a1424
+R b15564f344989c7ed7321dc1c9dde9d2
 U mgagnon
-Z 13bd8bd73345c73a2998502be957b7e1
+Z fa5305555410cbad52fa14c0fa5a367c
 # Remove this line to create a well-formed Fossil manifest.
