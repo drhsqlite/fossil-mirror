@@ -1018,6 +1018,27 @@ test narrow-mv-inside {
 }
 cd $wd
 
+# A file in a check-out is not edited only because its content is deleted
+#
+file copy tl.fossil gone.fossil
+file mkdir gone
+cd gone
+fossil open --nested --nosync ../gone.fossil
+set files [files_here]
+fossil sql "DELETE FROM unsent"
+fossil test-narrow-prune -f --include src ../gone.fossil
+test narrow-gone-unchanged {
+  [changes_here] eq "" && [files_here] eq $files &&
+  [lsearch -glob $files doc/*]>=0
+}
+set f [lsearch -inline -glob $files doc/*]
+write_file $f "edited\n"
+file mtime $f [expr {[clock seconds]-100}]
+test narrow-gone-edited {[changes_here] eq [list "EDITED $f"]}
+file delete $f
+test narrow-gone-missing {[changes_here] eq [list "MISSING $f"]}
+cd $wd
+
 ###############################################################################
 # "fossil commit" in a narrow check-out.  The manifest, which --dry-run prints,
 # must be the same as from a full check-out.

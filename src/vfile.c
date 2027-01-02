@@ -207,6 +207,11 @@ void vfile_check_signature(int vid, unsigned int cksigFlags){
     oldMtime = db_column_int64(&q, 7);
     origSize = db_column_int64(&q, 6);
     currentSize = file_size(zName, RepoFILE);
+    if( origSize<0 ){
+      /* The original has become a phantom, because it is shunned for example.
+      ** Its size is not known but its hash is, so rely on that. */
+      origSize = currentSize;
+    }
     currentMtime = file_mtime(0, 0);
 #ifndef _WIN32
     origPerm = db_column_int(&q, 8);
