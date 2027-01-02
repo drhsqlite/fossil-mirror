@@ -442,16 +442,23 @@ void narrow_load_omitted(int vid){
 }
 
 /*
-** Construct the TEMP table narrow_missing, with the files of check-in vid that
-** are in scope but not in the check-out, and return how many there are.  This
-** happens if the scope has become larger since the check-out was made.
+** Compare the check-out of check-in vid with the scope, which can have changed
+** since the check-out was made.  Construct these TEMP tables:
+**
+**    narrow_missing       Files that are in scope but not in the check-out
+**    narrow_extra(id)     VFILE entries of files that are no longer in scope
+**
+** A renamed file has the name that it has in vid.  Return the number of files
+** in both tables.
 */
-static int narrow_find_missing(int vid){
+static int narrow_compare_checkout(int vid){
   Stmt q;
-  int nMissing = 0;
+  int nDiff = 0;
   db_multi_exec(
     "DROP TABLE IF EXISTS temp.narrow_missing;"
     "CREATE TEMP TABLE narrow_missing(pathname TEXT, uuid TEXT, perm TEXT);"
+    "DROP TABLE IF EXISTS temp.narrow_extra;"
+    "CREATE TEMP TABLE narrow_extra(id INTEGER PRIMARY KEY);"
   );
   db_prepare(&q,
     "SELECT filename, uuid, perm FROM files_of_checkin WHERE checkinID=%d"
@@ -467,52 +474,69 @@ static int narrow_find_missing(int vid){
     if( uuid_is_shunned(zUuid) || !narrow_checkout_has_file(zName) ) continue;
     db_multi_exec("INSERT INTO narrow_missing VALUES(%Q,%Q,%Q)",
                   zName, zUuid, db_column_text(&q, 2));
-    nMissing++;
+    nDiff++;
   }
   db_finalize(&q);
-  return nMissing;
+  db_prepare(&q, "SELECT id, coalesce(origname,pathname) FROM vfile"
+                 " WHERE vid=%d AND rid>0", vid);
+  while( db_step(&q)==SQLITE_ROW ){
+    if( narrow_checkout_has_file(db_column_text(&q, 1)) ) continue;
+    db_multi_exec("INSERT INTO narrow_extra VALUES(%d)", db_column_int(&q, 0));
+    nDiff++;
+  }
+  db_finalize(&q);
+  return nDiff;
 }
 
 /*
-** Issue a fatal error if the check-out does not have all of the files that
-** are in scope.  This is the case after "fossil narrow" in another check-out
-** of the same repository.  A command that adds, renames or commits files would
-** take the missing ones for new or deleted files.
+** Issue a fatal error if the files of the check-out are not those that are in
+** scope.  This is the case after "fossil narrow" in another check-out of the
+** same repository.  A command that adds, renames or commits files would take
+** the missing ones for new or deleted files.
 */
 void narrow_checkout_must_be_complete(void){
   int n;
   if( !repository_is_narrow() ) return;
-  n = narrow_find_missing(db_lget_int("checkout", 0));
+  n = narrow_compare_checkout(db_lget_int("checkout", 0));
   if( n>0 ){
-    fossil_fatal("the scope of this narrow clone has %,d more file%s than this"
-                 " check-out - run \"fossil update\" first",
+    fossil_fatal("the scope of this narrow clone has changed for %,d file%s of"
+                 " this check-out - run \"fossil update\" first",
                  n, n==1 ? "" : "s");
   }
 }
 
 /*
-** For the "status" command, tell if the current check-out does not have all
-** of the files that are in scope.
+** For the "status" command, tell if the files of the current check-out are
+** not those that are in scope.
 */
-void narrow_print_missing(void){
+void narrow_print_scope_change(void){
   int n;
   if( !repository_is_narrow() ) return;
-  n = narrow_find_missing(db_lget_int("checkout", 0));
+  n = narrow_compare_checkout(db_lget_int("checkout", 0));
   if( n>0 ){
-    fossil_print("missing:      %,d file%s, run \"fossil update\"\n",
-                 n, n==1 ? "" : "s");
+    fossil_print("%-13s changed for %,d file%s, run \"fossil update\"\n",
+                 "scope:", n, n==1 ? "" : "s");
   }
 }
 
 /*
-** Add to the VFILE table the files of check-in vid that narrow_find_missing()
-** finds.  Return the number of files with missing content, which are not
-** added.
+** Remove from the VFILE table the files that narrow_load_missing() has found
+** to be no longer in scope.
+*/
+void narrow_unload_extra(void){
+  if( !repository_is_narrow() ) return;
+  db_multi_exec("DELETE FROM vfile WHERE id IN narrow_extra");
+}
+
+/*
+** Add to the VFILE table the files of check-in vid that are in scope but not
+** in the check-out.  Return the number of files with missing content, which
+** are not added.
 */
 int narrow_load_missing(int vid){
   Stmt q;
   int nNoContent = 0;
-  if( !repository_is_narrow() || narrow_find_missing(vid)==0 ) return 0;
+  if( !repository_is_narrow() || narrow_compare_checkout(vid)==0 ) return 0;
   db_multi_exec(
     "INSERT INTO vfile(vid,isexe,islink,rid,mrid,pathname)"
     " SELECT %d, perm IS 'x', perm IS 'l', rid, rid, pathname"
@@ -656,10 +680,10 @@ void narrow_verify_checkin(int vid, Blob *pManifest){
 }
 
 /*
-** Print the scope of the repository, for the "status" and "info" commands.
+** Print the scope of the repository on one line that starts with zLabel.
 ** Print nothing if the repository is not narrow.
 */
-void narrow_print_scope(void){
+void narrow_print_scope(const char *zLabel){
   char *z;
   if( !repository_is_narrow() ) return;
   z = db_text(0,
@@ -669,7 +693,7 @@ void narrow_print_scope(void){
     "                        'narrow-exclude')"
     "         ORDER BY name='narrow-exclude', name)"
   );
-  fossil_print("narrow:       %s\n", z);
+  fossil_print("%-13s %s\n", zLabel, z);
   fossil_free(z);
 }
 
@@ -1013,6 +1037,9 @@ int phantoms_are_wanted(void){
 ** If the repository is narrow, delete all content that is out of scope.
 ** The deleted artifacts become phantoms.  Return how many there are.
 **
+** This does nothing while narrow_pull() runs, as the repository still has its
+** old scope.
+**
 ** This does not make the repository file smaller.  Use VACUUM for that.
 */
 int narrow_prune(void){
@@ -1022,7 +1049,7 @@ int narrow_prune(void){
   int rid;
   int nPrune;
 
-  if( !narrow_get_scope(&scope) ) return 0;
+  if( pPullScope || !narrow_get_scope(&scope) ) return 0;
   db_begin_transaction();
   narrow_compute_omit(&scope);
   narrow_free_scope(&scope);
@@ -1142,25 +1169,43 @@ static void narrow_show(const NarrowScope *p){
 }
 
 /*
-** Issue a fatal error if a file is in the scope pOld but not in pNew.
+** Return true if a filename is in the scope pOld but not in pNew.
 */
-static void narrow_must_not_shrink(
+static int narrow_scope_has_shrunk(
   const NarrowScope *pOld,
   const NarrowScope *pNew
 ){
   Stmt q;
-  int nLost = 0;
-  db_prepare(&q, "SELECT name FROM filename ORDER BY name");
-  while( db_step(&q)==SQLITE_ROW ){
+  int hasShrunk = 0;
+  db_prepare(&q, "SELECT name FROM filename");
+  while( !hasShrunk && db_step(&q)==SQLITE_ROW ){
     const char *zName = db_column_text(&q, 0);
-    if( !narrow_scope_has_file(pOld, zName) ) continue;
-    if( narrow_scope_has_file(pNew, zName) ) continue;
-    if( ++nLost<=10 ) fossil_warning("no longer in scope: %s", zName);
+    hasShrunk = narrow_scope_has_file(pOld, zName)
+             && !narrow_scope_has_file(pNew, zName);
   }
   db_finalize(&q);
-  if( nLost ){
-    fossil_fatal("the new scope omits %,d filename%s that this clone has",
-                 nLost, nLost==1 ? "" : "s");
+  return hasShrunk;
+}
+
+/*
+** Issue a fatal error if deleting the content of the artifacts in the TEMP
+** table narrow_omit could lose work of the user.
+*/
+static void narrow_must_be_safe_to_delete(void){
+  /* Without a remote, there might be no other copy */
+  if( db_get("last-sync-url", 0)==0 ){
+    fossil_fatal("no remote that has the files to delete -"
+                 " see \"fossil remote\"");
+  }
+  if( !g.localOpen ) return;
+  if( unsaved_changes(0) ){
+    fossil_fatal("there are unsaved changes in the current check-out");
+  }
+  if( db_table_has_column("localdb", "stashfile", "hash")
+   && db_exists("SELECT 1 FROM stashfile JOIN blob ON blob.uuid=stashfile.hash"
+                " WHERE blob.rid IN narrow_omit AND blob.size>=0")
+  ){
+    fossil_fatal("the stash has changes of files that the new scope omits");
   }
 }
 
@@ -1196,9 +1241,9 @@ static void narrow_pull(const NarrowScope *p){
 }
 
 /*
-** Run "fossil update" for the current version vid, which adds the files that
-** narrow_find_missing() finds.  "fossil undo" cannot undo this, as it would
-** not restore the scope.
+** Run "fossil update" for the current version vid, which adds and removes the
+** files that narrow_compare_checkout() finds.  "fossil undo" cannot undo this,
+** as it would not restore the scope.
 */
 static void narrow_update_checkout(int vid){
   static char *azArg[4];
@@ -1213,25 +1258,32 @@ static void narrow_update_checkout(int vid){
 }
 
 /*
-** Replace the scope of the repository by the larger scope pNew.  Get the
-** content of the files that this adds, and add them to the check-out.  If
-** something fails, then the scope and the check-out stay as they are.
+** Replace the scope of the repository by pNew.  Get the content of the files
+** that this adds, delete the content of those that it omits, and do the same
+** in the check-out.  If something fails, then the scope, the check-out and the
+** content that the repository had before stay as they are.
 */
-static void narrow_widen(const NarrowScope *pNew, int dryRunFlag){
+static void narrow_change_scope(const NarrowScope *pNew, int dryRunFlag){
   NarrowScope old;
   int vid = g.localOpen ? db_lget_int("checkout", 0) : 0;
   int nWanted;
+  int hasShrunk;
 
   if( !narrow_get_scope(&old) ) fossil_fatal("not a narrow clone");
   if( pNew->pExclude==0 && narrow_list_has_entry(pNew->pInclude, ".") ){
     fossil_fatal("a narrow clone cannot become a full one, make a new clone");
   }
   if( !narrow_scope_is_valid(pNew) ) fossil_exit(1);
-  narrow_must_not_shrink(&old, pNew);
+  hasShrunk = narrow_scope_has_shrunk(&old, pNew);
   narrow_free_scope(&old);
+  if( hasShrunk ) narrow_must_be_safe_to_delete();
+  narrow_print_scope("old scope:");
   narrow_show(pNew);
   nWanted = narrow_count_wanted();
   fossil_print("to get:       %,d artifacts\n", nWanted);
+  fossil_print("to delete:    %,d artifacts\n",
+               db_int(0, "SELECT count(*) FROM blob"
+                         " WHERE rid IN narrow_omit AND size>=0"));
   if( dryRunFlag ){
     fossil_print("Dry-run mode: no changes were made.\n");
     return;
@@ -1247,8 +1299,15 @@ static void narrow_widen(const NarrowScope *pNew, int dryRunFlag){
   }
   db_begin_transaction();
   narrow_set_scope(pNew);
-  if( vid && narrow_find_missing(vid)>0 ) narrow_update_checkout(vid);
+  narrow_prune();
+  if( vid && narrow_compare_checkout(vid)>0 ) narrow_update_checkout(vid);
   db_end_transaction(0);
+  undo_discard();
+  if( hasShrunk ){
+    db_unprotect(PROTECT_ALL);
+    db_multi_exec("VACUUM repository");
+    db_protect_pop();
+  }
 }
 
 /*
@@ -1296,14 +1355,20 @@ static void narrow_test_path(const NarrowScope *p, const char *zPath){
 **
 ** > fossil narrow ?--include LIST? ?--exclude LIST? ?--include-parent-files?
 **
-**       Replace the scope by a larger one, which must have all files of the
-**       old one.  This pulls the content that is missing from the default
-**       remote, and adds the files to the current check-out, which stays at
-**       the same version.  If something fails, then nothing changes.
+**       Replace the scope.  This pulls the content that is missing from the
+**       default remote, and adds the files to the current check-out, which
+**       stays at the same version.  If something fails, then nothing changes.
 **
-**       "fossil undo" cannot undo this.  If the repository has other
-**       check-outs, then run "fossil update" in each of them.  They cannot
-**       commit before that.
+**       Files that are no longer in scope are removed from the check-out, and
+**       their content is deleted from the repository.  The check-out must not
+**       have unsaved changes then.  Content that is private or has not been
+**       pushed is kept.
+**
+**       "fossil undo" cannot undo this, but the old scope is shown, and using
+**       it again gets the files back.  If the repository has other check-outs,
+**       then run "fossil update" in each of them.  They cannot commit before
+**       that.  If they have stashed changes of files that will be deleted,
+**       apply or drop those first.
 **
 ** > fossil narrow test PATH ...
 **
@@ -1370,7 +1435,7 @@ void narrow_cmd(void){
 
   if( scope.pInclude || scope.pExclude ){
     if( g.argc>2 ) usage("?--include LIST? ?--exclude LIST?");
-    narrow_widen(&scope, dryRunFlag);
+    narrow_change_scope(&scope, dryRunFlag);
     narrow_free_scope(&scope);
     return;
   }

@@ -339,6 +339,10 @@ void update_cmd(void){
     vid, mxId
   );
 
+  /* If the scope of a narrow clone has fewer files than before, then an update
+  ** to the same version removes them, as if that version did not have them. */
+  if( tid==vid && g.argc<=3 ) narrow_unload_extra();
+
   /* Compute file name changes on V->T.  Record name changes in files that
   ** have changed locally.
   */

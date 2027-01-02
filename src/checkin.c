@@ -607,11 +607,11 @@ void status_cmd(void){
     if( g.zConfigDbName ){
       fossil_print("config-db:    %s\n", g.zConfigDbName);
     }
-    narrow_print_scope();
+    narrow_print_scope("narrow:");
     if( vid ){
       show_common_info(vid, "checkout:", 1, 1);
     }
-    narrow_print_missing();
+    narrow_print_scope_change();
     db_record_repository_filename(0);
   }
 

@@ -1162,7 +1162,7 @@ fossil sql "DELETE FROM vfile WHERE pathname='zz-new'"
 fossil sql "UPDATE config SET value='src,zz' WHERE name='narrow-include'"
 fossil commit --no-prompt -m x -expectError
 test narrow-guard-scope {
-  [string match "*1 more file than this check-out*" $RESULT] &&
+  [string match "*changed for 1 file of this check-out*" $RESULT] &&
   [checkins ../ci-n.fossil]==3
 }
 fossil sql "UPDATE config SET value='src,ZZ' WHERE name='narrow-include'"
@@ -2238,7 +2238,7 @@ test narrow-show-parents {
 }
 
 ###############################################################################
-# "fossil narrow --include ..." makes the scope larger.
+# "fossil narrow --include ..." changes the scope.  First: make it larger.
 
 fossil new wide.fossil
 file mkdir wide wide-n
@@ -2289,10 +2289,6 @@ proc wide_is_expected {args} {
 wide_start
 set before [content_held $wd/wide-n.fossil]
 foreach {name msg args} {
-  shrink     "*no longer in scope: src/a*omits 1 filename*"
-             {--include doc}
-  shrink-x   "*no longer in scope: src/a*omits 1 filename*"
-             {--exclude lib,*/a}
   full       "*cannot become a full one*"                    {--include .}
   both       "*is in both*"                {--include src,doc --exclude doc}
   nothing    "*no file is in scope*"                         {--include nosuch}
@@ -2314,10 +2310,12 @@ test narrow-wide-no-clone {
 }
 fossil narrow --include src,doc --dry-run
 test_eq narrow-wide-dry-run $RESULT [join {
+  {old scope:    include src}
   {include:      src,doc}
   {in scope:     5 of 8 filenames}
   {omitted:      3 artifacts}
   {to get:       5 artifacts}
+  {to delete:    0 artifacts}
   {Dry-run mode: no changes were made.}
 } \n]
 test narrow-wide-dry-run-state {
@@ -2491,7 +2489,7 @@ test narrow-other {
 }
 fossil status
 test narrow-other-status {
-  [string match "*missing: *3 files, run *EDITED*src/a" $RESULT]
+  [string match "*scope: *changed for 3 files, run *EDITED*src/a" $RESULT]
 }
 fossil changes
 test narrow-other-changes {$RESULT eq "EDITED     src/a"}
@@ -2507,7 +2505,7 @@ foreach cmd {
 } {
   fossil {*}$cmd -expectError
   test narrow-other-[join $cmd -] {
-    $CODE!=0 && [string match "*3 more files than*fossil update*" $RESULT] &&
+    $CODE!=0 && [string match "*changed for 3 files*fossil update*" $RESULT] &&
     [checkins $wd/wide-n.fossil]==$nCheckin
   }
 }
@@ -2540,7 +2538,7 @@ test narrow-other-update-changes {$RESULT eq "EDITED     src/a"}
 fossil undo
 test narrow-other-undo {[files_here] eq "doc/a-original src/a src/new"}
 fossil commit --no-prompt -m x -expectError
-test narrow-other-undo-commit {[string match "*3 more files than*" $RESULT]}
+test narrow-other-undo-commit {[string match "*changed for 3 files*" $RESULT]}
 fossil redo
 fossil changes
 test narrow-other-redo {
@@ -2569,6 +2567,215 @@ fossil changes
 test narrow-other-removed-changes {
   [regexp {^DELETED +lib/a\nRENAMED +lib/b +-> +lib/moved$} $RESULT]
 }
+
+###############################################################################
+# A smaller scope deletes the content, and removes the files from the check-out.
+
+# Start with a clone and a check-out that have all files except root.txt
+#
+proc small_start {{version trunk}} {
+  wide_start $version
+  fossil narrow --include src,doc,lib
+}
+small_start
+write_file doc/junk "not managed\n"
+set before [content_held $wd/wide-n.fossil]
+fossil narrow --include src,doc/img --dry-run
+test narrow-small-dry-run {
+  [string match "old scope:    include src,doc,lib\n*" $RESULT] &&
+  [string match "*to get: *0 artifacts\nto delete: *6 artifacts\n*" $RESULT] &&
+  [wide_scope] eq "narrow-include=src,doc,lib" &&
+  [content_held $wd/wide-n.fossil] eq $before && [file exists lib/b]
+}
+fossil sql "CREATE TABLE junk AS SELECT randomblob(100000); DROP TABLE junk"
+fossil narrow --include src,doc/img
+test narrow-small {
+  [string match "*REMOVE doc/a\nREMOVE doc/b\nREMOVE doc/run\n*" $RESULT] &&
+  ![string match "*Pull*" $RESULT] && ![string match "*undo*" $RESULT] &&
+  [wide_scope] eq "narrow-include=src,doc/img"
+}
+test narrow-small-content {[wide_is_expected --include src,doc/img]}
+test narrow-small-files {
+  [files_here] eq "doc/img/c.png doc/junk src/a" && ![file exists lib]
+}
+test narrow-small-vacuum {[sql_in $wd/wide-n.fossil "PRAGMA freelist_count"]==0}
+fossil changes
+test_eq narrow-small-changes $RESULT {}
+fossil undo -expectError
+test narrow-small-undo {[string match "*nothing to undo*" $RESULT]}
+fossil test-integrity
+test narrow-small-integrity {$CODE==0}
+fossil pull
+test narrow-small-pull {[wide_is_expected --include src,doc/img]}
+
+# The next check-in has all files of the project.
+#
+write_file src/a "src/a 4\n$body"
+fossil commit --no-prompt -m w4
+cd $wd
+fossil pull [file normalize wide-n.fossil] -R wide.fossil --once
+test_eq narrow-small-commit [sql_in wide.fossil $filesOf] \
+  {doc/a doc/b doc/img/c.png doc/run lib/a lib/b root.txt src/a}
+fossil sql -R wide.fossil "DELETE FROM unsent"
+
+# The old scope gets everything back.  Then larger and smaller at once.
+#
+cd wide-n
+fossil narrow --include src,doc,lib
+test narrow-small-back {
+  [wide_is_expected --include src,doc,lib] && [read_file doc/a] eq "doc/a 2\n$body"
+}
+fossil narrow --exclude doc,*/a
+test narrow-small-both {
+  [string match "*to get: *1 artifact*to delete: *Pull from*" $RESULT] &&
+  [string match "*REMOVE lib/a*ADD root.txt\nREMOVE src/a\n*" $RESULT] &&
+  [files_here] eq "doc/junk lib/b root.txt" &&
+  [wide_is_expected --exclude doc,*/a]
+}
+
+# Nothing is deleted if this could lose work, or if the new files of the same
+# command cannot be added.
+#
+proc small_stops {name msg args} {
+  set before [content_held $::wd/wide-n.fossil]
+  set files [files_here]
+  fossil narrow {*}$args -expectError
+  uplevel 1 [list test narrow-small-no-$name [expr {
+    $::CODE!=0 && [string match $msg $::RESULT] &&
+    [wide_scope] eq "narrow-include=src,doc,lib" &&
+    [files_here] eq $files && [content_held $::wd/wide-n.fossil] eq $before
+  }]]
+}
+small_start
+write_file src/a "local\n$body"
+small_stops edited "*unsaved changes*" --include src
+small_stops edited-dry-run "*unsaved changes*" --include src --dry-run
+fossil revert src/a
+fossil mv --hard doc/b src/b
+small_stops renamed "*unsaved changes*" --include src
+fossil revert
+write_file src/new "new\n"
+fossil add src/new
+small_stops added "*unsaved changes*" --include src
+small_start
+write_file doc/b "stashed\n$body"
+fossil stash save -m s1
+small_stops stash "*the stash has changes*" --include src
+fossil narrow --include src,doc
+test narrow-small-stash-in-scope {$CODE==0 && ![file exists lib]}
+fossil stash pop
+test narrow-small-stash-pop {[read_file doc/b] eq "stashed\n$body"}
+
+small_start
+fossil remote off
+small_stops remote "*no remote that has the files*" --include src
+fossil remote http://127.0.0.1:1/
+small_stops pull "*pull failed, the scope has not changed*" --include src,root.txt
+if {!$is_windows} {
+  wide_start
+  fossil narrow --include src,doc
+  file mkdir lib
+  file attributes lib -permissions 0555
+  set before [content_held $wd/wide-n.fossil]
+  fossil narrow --include src,lib -expectError
+  file attributes lib -permissions 0755
+  test narrow-small-no-readonly {
+    $CODE!=0 && [string match "*Rolling back prior filesystem*" $RESULT] &&
+    [string match "*REMOVE doc/run\nADD lib/a\n*" $RESULT] &&
+    [wide_scope] eq "narrow-include=src,doc" &&
+    [files_here] eq "doc/a doc/b doc/img/c.png doc/run src/a"
+  }
+  # Only the content that has arrived is new
+  set after [content_held $wd/wide-n.fossil]
+  test narrow-small-no-readonly-content {
+    [llength $after]==[llength $before]+2 &&
+    [lsearch $after $newDoc]>=0 && [lsearch $after $oldDoc]>=0
+  }
+  fossil changes
+  test_eq narrow-small-no-readonly-changes $RESULT {}
+}
+
+# Content that is private or has not been pushed is kept, until it is pushed.
+#
+small_start
+fossil settings autosync off
+write_file doc/a "not pushed\n$body"
+fossil commit --no-prompt -m unpushed
+write_file doc/b "private\n$body"
+fossil commit --no-prompt -m private --private
+fossil update trunk
+set notPushed [hash_of "not pushed\n$body"]
+set private [hash_of "private\n$body"]
+file delete hash_of.tmp
+fossil narrow --include src
+proc small_has {hash {repo wide-n.fossil}} {
+  sql_in $::wd/$repo "SELECT size>=0 FROM blob WHERE uuid='$hash'"
+}
+test narrow-small-kept {
+  [files_here] eq "src/a" && [small_has $notPushed]==1 &&
+  [small_has $private]==1 && [small_has $newDoc]==0
+}
+fossil push
+test narrow-small-push {
+  [small_has $notPushed wide.fossil]==1 && [small_has $private wide.fossil] eq ""
+}
+fossil narrow --include src
+test narrow-small-pushed {[small_has $notPushed]==0 && [small_has $private]==1}
+
+# Another check-out of the same repository has the files until its next update.
+# The ones with local changes stay, but are not managed any more.
+#
+small_start
+write_file doc/b "local\n$body"
+write_file src/a "local\n$body"
+wide_other --include src,doc/img
+test narrow-small-other {
+  [string match "*doc/run*" [files_here]] && [small_has $newDoc]==0
+}
+fossil status
+test narrow-small-other-status {
+  [string match "*scope: *changed for 5 files, run *" $RESULT]
+}
+fossil commit --no-prompt -m x -expectError
+test narrow-small-other-commit {
+  $CODE!=0 && [string match "*changed for 5 files*fossil update*" $RESULT]
+}
+fossil update --nosync trunk --dry-run -expectError
+test narrow-small-other-dry-run {
+  [string match "*REMOVE doc/run*" $RESULT] && [file exists doc/run]
+}
+fossil update --nosync trunk -expectError
+test narrow-small-other-update {
+  [string match "*CONFLICT doc/b - edited locally*REMOVE doc/run*" $RESULT] &&
+  [files_here] eq "doc/b doc/img/c.png src/a" &&
+  [read_file doc/b] eq "local\n$body"
+}
+fossil changes
+test_eq narrow-small-other-changes $RESULT "EDITED     src/a"
+fossil undo
+test narrow-small-other-undo {[file exists doc/run] && [file exists lib/a]}
+fossil redo
+fossil commit --no-prompt -m other
+test narrow-small-other-commit-2 {$CODE==0}
+test_eq narrow-small-other-files [sql_in $wd/wide-n.fossil $filesOf] \
+  {doc/a doc/b doc/img/c.png doc/run lib/a lib/b root.txt src/a}
+
+# A file that was renamed into the scope still has its old name in the version,
+# and another update can change the version at the same time.
+#
+small_start
+fossil mv --hard doc/b src/b
+wide_other --include src
+fossil update --nosync trunk
+test narrow-small-other-renamed {[files_here] eq "src/a"}
+small_start w2
+wide_other --include src
+fossil update --nosync w1
+test narrow-small-other-version {
+  [files_here] eq "src/a" && [read_file src/a] eq "src/a\n$body"
+}
+fossil changes
+test_eq narrow-small-other-version-changes $RESULT {}
 
 # More files than fit in a request, from a server that knows the scope and
 # from a repository file.  There is no check-out here.

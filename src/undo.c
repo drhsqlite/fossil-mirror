@@ -261,7 +261,8 @@ void undo_disable(void){
 
 /*
 ** Use undo only to roll back the changes of the current command if an error
-** occurs.  The undo stack is empty after the command, like after a commit.
+** occurs, even after undo_finish().  The command must call undo_discard() once
+** its changes are committed.
 */
 void undo_only_on_error(void){
   undoOnlyOnError = 1;
@@ -405,13 +406,23 @@ void undo_save_stash(int stashid){
 ** Complete the undo process is one is currently in process.
 */
 void undo_finish(void){
-  if( undoActive ){
-    if( undoOnlyOnError ){
-      undo_reset();
-    }else if( undoNeedRollback ){
+  if( undoActive && !undoOnlyOnError ){
+    if( undoNeedRollback ){
       fossil_print(" \"fossil undo\" is available to undo changes"
              " to the working checkout.\n");
     }
+    undoActive = 0;
+    undoNeedRollback = 0;
+  }
+}
+
+/*
+** The changes made after undo_only_on_error() are committed.  Leave the undo
+** stack empty, like after a commit.
+*/
+void undo_discard(void){
+  if( undoActive ){
+    undo_reset();
     undoActive = 0;
     undoNeedRollback = 0;
   }
