@@ -1060,7 +1060,7 @@ proc commit_both {script args} {
     cd $::wd/$dir
     eval $script
     fossil commit --dry-run --no-prompt -m x --user-override bob \
-      --date-override 2027-01-02T03:04:05 {*}$args
+      --date-override 2030-01-02T03:04:05 {*}$args
     lappend out "[normalize_result]\nexit code $::CODE"
     fossil revert
     fossil clean --force
@@ -1190,7 +1190,7 @@ foreach {n script args} {
     cd $wd/$dir
     eval $script
     fossil commit --no-prompt -m $n --user-override bob \
-      --date-override 2027-01-${day}T00:00:00 {*}$args
+      --date-override 2030-01-${day}T00:00:00 {*}$args
     lappend out "[normalize_result]\nexit code $CODE"
   }
   test narrow-commit-real-$n {

@@ -1,5 +1,5 @@
-C Document\sthe\s"cone",\s"cone-parents",\s"cone-not",\s"cone-served"\sand\s"cone-omit"\spragmas\sof\snarrow\sclones\sin\ssync.wiki.\n
-D 2027-01-02T03:11:41.740
+C Use\sa\sdate\sfurther\sin\sthe\sfuture\sin\sthe\stests\sof\snarrow\scommits,\sas\sthe\sold\sone\shas\spassed.\n
+D 2027-01-02T03:25:22.313
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -675,7 +675,7 @@ F test/merge_warn.test dc1e17cdd18ce94fbf182bdd07f78a1dadb2c05b93eb86f6e7b1f1a66
 F test/mv-rm.test c8a9d3d436d5b3234654dc196e36df818627f2fc6b542bf8030165727a86d6c4
 F test/name-probe.test 9c4385b79898836a95649c9938d1de1af716de7985d099a9d30829744e28f75a
 F test/name.test 5b7b0ba96db41b3c1246e253ceafd44c52efc22e7bd6f75d55a0adff3f35ca63
-F test/narrow.test d1c5f39b30d5c9ff5b444f747fe7edb3363fbb09d14e15b75197425a7aa4127a
+F test/narrow.test ef6c5b31cbdc404fabfe52d4487b804fc31d48ef35f0e30950cd03ce1a92826e
 F test/powerloss.test 1c2cc5b30f0003b8c4530d287917e7849f5e119a99175715d5240335bc3b65f8
 F test/purge.test c3bd82e6b264ab11232e4f79356fafaa6352b58179c36ff20667be9c52383233
 F test/rebuild.test 82525166dc4e6226724816fb4dd5dc86979349002957e8c3a22990c6212ca3d3
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 9d7bc65b38c80b7ffd3daa2805fdaf158b38e3b24b560a14634556c09b4a1424
-R b15564f344989c7ed7321dc1c9dde9d2
+P 2e84c91cce90abf0f67d17d255881eb8ec272e8c0fe85e51ea8298d42dddf9a0
+R ac251957201fe4875cffd9832eab8a4c
 U mgagnon
-Z fa5305555410cbad52fa14c0fa5a367c
+Z e5b278d7eaf6fb9b79859fa383b4e1c2
 # Remove this line to create a well-formed Fossil manifest.
