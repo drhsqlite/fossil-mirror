@@ -507,7 +507,8 @@ void status_cmd(void){
     **                   unmodified fossil check-out.
     **
     **     dirty         The pwd is within a fossil check-out that has
-    **                   uncommitted changes
+    **                   uncommitted changes, including a pending merge
+    **                   which does not change any files
     **
     **     none          The pwd is not within a fossil check-out.
     */
@@ -524,7 +525,10 @@ void status_cmd(void){
     chnged = db_int(0,
       "SELECT 1 FROM vfile"
       " WHERE vid=%d"
-      "   AND (chnged>0 OR deleted OR rid==0)",
+      "   AND (chnged>0 OR deleted OR rid==0"
+      "        OR coalesce(origname!=pathname,0))"
+      " UNION ALL "
+      "SELECT 1 FROM vmerge WHERE id<=0",
       vid
     );
     if( chnged ){

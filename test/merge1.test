@@ -334,5 +334,51 @@ merge1_case merge1-7.2 $merge1G7T1 {
 } -expectError
 
 ###############################################################################
+# A merge which does not change any files is still an uncommitted change,
+# so "fossil status --brief" must not report "clean".
+#
+test_setup
+
+commit_file f1 "base" "add f1"
+write_file f1 "changed"
+fossil commit -b br -m "change f1 on a branch"
+fossil update trunk
+commit_file f1 "changed" "same change on trunk"
+
+fossil status -b
+test_eq merge1-brief-before $RESULT clean
+foreach {name option} {
+  merge "" cherrypick --cherrypick integrate --integrate
+} {
+  fossil merge {*}$option br
+  fossil changes --changed
+  test_eq merge1-brief-$name-no-files $RESULT ""
+  fossil status -b
+  test_eq merge1-brief-$name $RESULT dirty
+  fossil revert
+  fossil status -b
+  test_eq merge1-brief-$name-revert $RESULT clean
+}
+fossil merge br
+fossil commit -m "merge br"
+fossil status -b
+test_eq merge1-brief-commit $RESULT clean
+
+# The same goes for a file which is renamed but not edited.
+#
+fossil mv --hard f1 f2
+fossil changes
+test_eq merge1-brief-rename-only $RESULT "RENAMED    f1  ->  f2"
+fossil status -b
+test_eq merge1-brief-rename $RESULT dirty
+fossil revert
+fossil status -b
+test_eq merge1-brief-rename-revert $RESULT clean
+fossil mv --hard f1 f2
+fossil commit -m "rename f1"
+fossil status -b
+test_eq merge1-brief-rename-commit $RESULT clean
+
+###############################################################################
 
 test_cleanup
