@@ -260,12 +260,21 @@ static void stash_add_file_or_dir(int stashid, int vid, const char *zFName){
 **
 ** If files are named on the command-line, then only stash the named
 ** files.
+**
+** Fail if there is an uncommitted merge, cherrypick, or backout.  The
+** stash has no place to record those, and it stores each file as a delta
+** from vfile.mrid, which is the merged-in version, so "stash pop" could
+** not restore the merged-in changes.
 */
 static int stash_create(void){
   const char *zComment;              /* Comment to add to the stash */
   int stashid;                       /* ID of the new stash */
   int vid;                           /* Current check-out */
 
+  if( db_exists("SELECT 1 FROM vmerge WHERE id<=0") ){
+    fossil_fatal("cannot stash changes while there is an uncommitted merge;"
+                 " commit or revert it first");
+  }
   zComment = find_option("comment", "m", 1);
   (void)fossil_text_editor();
   verify_all_options();
@@ -602,7 +611,8 @@ static int stash_get_id(const char *zStashId){
 **      are listed, then only stash and revert the named files.  The
 **      "save" verb can be omitted if and only if there are no other
 **      arguments.  The "snapshot" verb works the same as "save" but
-**      omits the revert, keeping the check-out unchanged.
+**      omits the revert, keeping the check-out unchanged.  Neither
+**      works if there is an uncommitted merge, cherrypick, or backout.
 **
 **      Options:
 **         --editor NAME                  Use the NAME editor to enter comment

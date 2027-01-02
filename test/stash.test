@@ -369,5 +369,62 @@ test stash-4-3-show-4 {[regexp {ADDED f0} $RESULT]}
 # fossil stash rm|drop ?STASHID? ?-a|--all?
 
 ###############################################################################
+# A stash cannot hold a merge, so "stash save" and "stash snapshot" refuse
+# to work while there is one, and do not change anything.
+#
+test_setup
+
+write_file f1 "line1\nline2\nline3\nline4\nline5\n"
+write_file f2 "f2"
+fossil add f1 f2
+fossil commit -m "base"
+write_file f1 "line1\nline2\nline3\nline4\nline5 on br\n"
+write_file f3 "f3"
+fossil add f3
+fossil commit -b br -m "edit f1 and add f3" --tag brtip
+fossil update trunk
+
+foreach {name version} {
+  merge br   cherrypick {--cherrypick br}   integrate {--integrate br}
+  backout {--backout brtip}
+} {
+  if {$name eq "backout"} {fossil update br}
+  fossil merge {*}$version
+  write_file f2 "f2 edited"
+  set before [fossil changes]
+  foreach {cmd args} {
+    bare     {}
+    save     {save -m x}
+    file     {save -m x f2}
+    snapshot {snapshot -m x}
+  } {
+    fossil stash {*}$args -expectError
+    test stash-$name-$cmd {
+      [string first "there is an uncommitted merge" $RESULT]>=0
+    }
+  }
+  test_eq stash-$name-unchanged [fossil changes] $before
+  test_eq stash-$name-content [read_file f2] "f2 edited"
+  fossil stash list
+  test_eq stash-$name-none $RESULT "empty stash"
+  fossil revert
+}
+
+# After a revert of the merge, it works again.
+fossil update trunk
+write_file f2 "f2 edited"
+fossil stash save -m x
+fossil stash pop
+test_eq stash-after-merge [read_file f2] "f2 edited"
+
+# A merge does not get in the way of applying a stash.
+fossil stash save -m x
+fossil merge br
+fossil stash pop
+test_eq stash-pop-in-merge [read_file f2] "f2 edited"
+fossil changes
+test stash-pop-in-merge-kept {[string match "*MERGED_WITH*" $RESULT]}
+
+###############################################################################
 
 test_cleanup
