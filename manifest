@@ -1,5 +1,5 @@
-C Update\sthe\sbuilt-in\sSQLite\sto\sthe\slatest\s3.56.0\salpha\sversion\sfrom\strunk.
-D 2027-01-01T10:44:59.388
+C Fix\s/doc/$CURRENT\ssubstitution\sfor\sversion\snames\sshorter\sthan\s3\scharacters,\sand\sURL-encode\sthe\ssubstituted\sname.\sReported\sin\s[forum:1a566a3afdfd98a7|forum\spost\s1a566a3afdfd98a7].
+D 2027-01-02T02:39:16.037
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -432,7 +432,7 @@ F src/diff.js 804610908c7eafac7bb0bbdde07f7656feb09d89543d131cdb0b3b4cfa00f5e2
 F src/diff.tcl e3a2ec40d2652bb5048fa490d3ddb50d44a2e12bac8c55e93f0112a5b3207184
 F src/diffcmd.c b87a0b419ad1b3e2173545317bb2acdb6c57e11035d1d15a2d8260f70c2f020f
 F src/dispatch.c 7a218db23a627bcf68a4021aa819ae43829de522a2410b75982a79e79f4e7ef0
-F src/doc.c 56e99623c31e41c2a04fe104ae89433d5cf4e41a610b3d8d69b6f5fbf7efcaac
+F src/doc.c 1fd8165f25cf04ed7a2a1d4655fcd10b09f9374ccc37419c574731eb7fe725db
 F src/encode.c e1e83803a21a0d9eb523ce15e7346b3d6c1e978ef74e404fb98dc2d6052697cc
 F src/etag.c f5ae12e6858162847c26183858f6ed58520af6b91fb3a6d786a69770c74de1c4
 F src/event.c 0aed141f6a2a70a9d14759b3e35609b459f87427a7758426e78067c08ccbb28c
@@ -885,7 +885,7 @@ F www/defcsp.md 0e8185ed3e376e9e796f901fc9844f5511b173f501859f26fb6c9dadbae37137
 F www/delta-manifests.md 906357ba85aab092d43875ad4f28230bc2b2601371388d7a177fb13453b332c4
 F www/delta_encoder_algorithm.wiki 3a178f152bf2fe72a6ee610a303e253e0bc467aaa055b6311776ed5578c913d4
 F www/delta_format.wiki 443044fa2e138538f9332ef77e4cdf6c9dd37589ec112244c3a40203a4d0a3dd
-F www/embeddeddoc.wiki 3d62a2388c36d2eea2f7e7c7b42fe8e73589c9344224a6d1968b34297d4e5730
+F www/embeddeddoc.wiki a22ab3de6f6ec91981dc984a7047d1ffb358963c9f982c0cb48da9adddc5419f
 F www/encode1.gif d75ce317b5f940c6f557cf76540de2aa1cde8c0b
 F www/encode2.gif e2b657c112227549b9424508cc0753bf2f82b03e
 F www/encode3.gif 1565ebf8d7579785bc05ce80434b2eae1773a813
@@ -1044,8 +1044,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P 827ff2fd4c2fad8d4199b08b1a3a1b5fb75028a09a15ae9d98f2526ba15098b7
-R 099c43a1d66c214ebfd71c0c21c199a6
-U drh
-Z 81c4df6db6ee613fc7bb0a8d6dda154c
+P 739c273454d2a0d92c6cc2b2bed83815dd7a204b03db286228f6c6378876b524
+R d5aad266657bccd612f193e45f231ae7
+U stephan
+Z 4f08d20d78ebcf78776cf031cd992c3f
 # Remove this line to create a well-formed Fossil manifest.
