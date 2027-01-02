@@ -1164,7 +1164,8 @@ fossil clean --force
 cd $wd
 
 # A series of real commits, each on top of the one before.  If a check-in has
-# the same hash in both repositories, then it is the same.
+# the same hash in both repositories, then it is the same.  From "shun" on, the
+# narrow clone has shunned a file that it omits.
 #
 fossil settings repo-cksum off -R ci.fossil
 set day 10
@@ -1181,6 +1182,12 @@ foreach {n script args} {
            fossil addremove} {}
   partial {write_file src/a "a 3\n"; write_file src/x "x 3\n"} {src/a}
   rest    {} {}
+  shun    {if {$dir eq "ci-narrow"} {
+             fossil sql "INSERT INTO shun(uuid) SELECT uuid
+               FROM files_of_checkin('i2') WHERE filename='doc/a'"
+             fossil rebuild
+           }
+           write_file src/a "a 3b\n"} {}
   delta   {write_file src/a "a 4\n"} {--delta}
   delta-2 {write_file src/a "a 5\n"} {--delta}
   full    {write_file src/a "a 6\n"} {--baseline}
@@ -1206,7 +1213,8 @@ foreach {n script args} {
 }
 cd $wd
 test narrow-commit-real-all {
-  [checkins ci-n.fossil]==20 && [checkins ci.fossil]==20
+  [checkins ci-n.fossil]==21 && [checkins ci.fossil]==21 &&
+  [sql_in ci-n.fossil "SELECT count(*) FROM shun"]==1
 }
 fossil test-integrity -R ci-n.fossil
 test narrow-commit-real-integrity {$CODE==0}

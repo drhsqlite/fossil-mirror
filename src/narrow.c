@@ -411,9 +411,8 @@ void narrow_compute_scope_name(void){
 
 /*
 ** Construct the TEMP table narrow_omitted, with all files of check-in vid
-** that are omitted from a narrow check-out.
-**
-** Files with shunned content are left out, as in load_vfile_from_rid().
+** that are omitted from a narrow check-out.  This includes files with shunned
+** content, as only the name and the hash are needed.
 */
 void narrow_load_omitted(int vid){
   Manifest *p;
@@ -430,8 +429,7 @@ void narrow_load_omitted(int vid){
   db_prepare(&ins, "INSERT INTO narrow_omitted VALUES(:name,:uuid,:exe,:link)");
   manifest_file_rewind(p);
   while( (pFile = manifest_file_next(p,0))!=0 ){
-    if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
-    if( narrow_checkout_has_file(pFile->zName) ) continue;
+    if( pFile->zUuid==0 || narrow_checkout_has_file(pFile->zName) ) continue;
     db_bind_text(&ins, ":name", pFile->zName);
     db_bind_text(&ins, ":uuid", pFile->zUuid);
     db_bind_int(&ins, ":exe", manifest_file_mperm(pFile)==PERM_EXE);
@@ -614,14 +612,17 @@ void narrow_verify_checkin(int vid, Blob *pManifest){
   pOld = manifest_get(vid, CFTYPE_MANIFEST, &err);
   if( pOld==0 ) fossil_fatal("cannot read the parent check-in: %b", &err);
 
-  /* Files of the parent.  Shunned files are not in any check-out. */
+  /* Files of the parent.  The check-out does not have the shunned ones. */
   manifest_file_rewind(pOld);
   while( (pFile = manifest_file_next(pOld,0))!=0 ){
     const char *zName = pFile->zName;
-    if( pFile->zUuid==0 || uuid_is_shunned(pFile->zUuid) ) continue;
+    if( pFile->zUuid==0 ) continue;
     pFileNew = manifest_file_seek(pNew, zName, 0);
     if( narrow_checkout_has_file(zName) ){
-      if( pFileNew==0 && !narrow_file_was_removed(vid, zName) ){
+      if( pFileNew==0
+       && !narrow_file_was_removed(vid, zName)
+       && !uuid_is_shunned(pFile->zUuid)
+      ){
         narrow_checkin_error(&nErr, zName, "missing from the check-out");
       }
     }else if( pFileNew==0
