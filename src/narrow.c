@@ -360,7 +360,7 @@ static void narrow_lock(void){
 static struct {
   int isLoaded;
   NarrowScope scope;
-} checkout;
+} checkoutScope;
 
 /*
 ** Save the scope p in the repository.  The repository is not narrow if that
@@ -378,8 +378,8 @@ void narrow_set_scope(const NarrowScope *p){
     narrow_lock();
   }
   db_end_transaction(0);
-  narrow_free_scope(&checkout.scope);
-  checkout.isLoaded = 0;
+  narrow_free_scope(&checkoutScope.scope);
+  checkoutScope.isLoaded = 0;
 }
 
 /*
@@ -391,11 +391,11 @@ void narrow_set_scope(const NarrowScope *p){
 ** scope of a check-out is the scope of its repository.
 */
 int narrow_checkout_has_file(const char *zName){
-  if( !checkout.isLoaded ){
-    narrow_get_scope(&checkout.scope);
-    checkout.isLoaded = 1;
+  if( !checkoutScope.isLoaded ){
+    narrow_get_scope(&checkoutScope.scope);
+    checkoutScope.isLoaded = 1;
   }
-  return narrow_scope_has_file(&checkout.scope, zName);
+  return narrow_scope_has_file(&checkoutScope.scope, zName);
 }
 
 /*
@@ -643,7 +643,7 @@ void narrow_verify_checkin(int vid, Blob *pManifest){
                            "not in the scope of this narrow clone");
     }else if( (zOmitted = narrow_find_collision(pOld, zName))!=0 ){
       narrow_checkin_error(&nErr, zName,
-                      mprintf("collides with omitted file %s", zOmitted));
+                           mprintf("collides with omitted file %s", zOmitted));
     }
   }
   manifest_destroy(pNew);
@@ -941,12 +941,12 @@ static void narrow_keep_delta_sources(int bNamed){
 }
 
 /*
-** The TEMP table narrow_hint(uuid) has the artifacts that a server says are
-** omitted files, by "pragma cone-omit" cards.  This helps for the members of
-** a new cluster, until the check-ins that name them are known.
+** Construct the TEMP table narrow_hint(uuid), for the artifacts that a server
+** says are omitted files, by "pragma cone-omit" cards.  This helps for the
+** members of a new cluster, until the check-ins that name them are known.
 **
-** Forget these hints at the start of each sync, so that a wrong one does not
-** keep an artifact away forever.
+** This is done at the start of each sync and forgets the old hints, so that a
+** wrong one does not keep an artifact away forever.
 */
 void narrow_hint_reset(void){
   db_multi_exec(
@@ -954,6 +954,10 @@ void narrow_hint_reset(void){
     "CREATE TEMP TABLE narrow_hint(uuid TEXT PRIMARY KEY) WITHOUT ROWID;"
   );
 }
+
+/*
+** Add the artifact zUuid to the TEMP table narrow_hint.
+*/
 void narrow_hint_add(const char *zUuid){
   db_multi_exec("INSERT OR IGNORE INTO narrow_hint VALUES(%Q)", zUuid);
 }
@@ -1056,7 +1060,8 @@ int narrow_prune(void){
 
 /*
 ** Return the arguments of all occurrences of the command-line option zLong
-** or zShort as one comma-separated list, or NULL if there are none.
+** or zShort as one comma-separated list, or NULL if there are none.  The list
+** is in memory from fossil_malloc().
 */
 static char *narrow_find_list(const char *zLong, const char *zShort){
   const char *zArg;

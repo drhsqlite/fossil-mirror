@@ -1,5 +1,5 @@
-C The\s"fossil\snarrow"\scommand\scan\sadd\sfiles\sto\sa\snarrow\sclone,\swith\snew\s--include\sand\s--exclude\slists.\sIt\spulls\sthe\smissing\scontent\sand\supdates\sthe\scheck-out,\sor\schanges\snothing\sif\sthat\sfails.\sOther\scheck-outs\sof\sthe\srepository\sneed\sa\s"fossil\supdate"\sbefore\sthey\scan\scommit.\n
-D 2027-01-02T16:09:07.964
+C Style\sfixes\sin\snarrow.c:\sa\smore\sdistinctive\sname\sfor\sa\sstatic\svariable,\sand\sfunction\scomments.\sNo\schanges\sin\sbehavior.\n
+D 2027-01-02T16:19:50.391
 F .editorconfig 132c5a213aa3ce13dcc9c19f8a7ea306e3640bec4ae693378116cee339c34a1a
 F .fossil-settings/binary-glob 679cf0b793f345a23e6dab55174511758d5fa28dd7724f61bab41d2b75c288c2
 F .fossil-settings/clean-glob 3efaf2f54ed450047dea396ef7197ab4a7596654d844ce25c419cc442e2f493f
@@ -519,7 +519,7 @@ F src/merge.tcl 9479bff3af42d8f90dd649608cbe0014b392815b636c86632271c39eaee8ca09
 F src/merge3.c 741c70c9f0add8c6f87e3c58e505495c0e06fa79719f9205c20240d0927439fc
 F src/moderate.c 3d451e4adecbca6e5f9da7023c1f1d30d841d33c2ecb20b4dd419fa72a374189
 F src/name.c e0d98b40180444c224f3fa8c3dad8682cb4e31710e0d9c61c8b934b40eb590fa
-F src/narrow.c 9b77b4a99de87d02d03a46300671ea5ff8619cb7cc55615b8551f3183ccf4a54
+F src/narrow.c e5df3870019e0147fdc8c0d5257f3fb85b77db300411faf6053a9af3a7385e96
 F src/patch.c eba817e8649318f1447b0dbb82b260ac493e3c208adc2b9f4472f73dbc54fb1b
 F src/path.c c50d4b68876f83c628e0445a4576ede10024091e19eb88b67e5187aef13d31ec
 F src/piechart.c 9f764d8695b0fda40f4f9fbd1a10d9bbdae7973274de7f60d86794178d61eb15
@@ -1045,8 +1045,8 @@ F www/whyusefossil.wiki 5678210f5e82178b9e4104f19e4b43c87ea824663e294b8cbcc5503c
 F www/wikitheory.wiki c8009e65011b6a508e42ce0ef6df07e36626a2c47892e31a5d5f60dae477300f
 F www/wsl_caveats.wiki dc4a8388b29d05641ad4d9769c18cbe49963d000dbdc3a9dd6f616ccbcf12dea
 F www/xkcd-git.gif 1f9bc44ed41cad3f5ac18f21e3463e3390b53b29
-P cdf859df84dfdaed2c0c9b32a2aeff82d191caa3f067af62330f614cd03bbb37
-R 0d655aea621dc84ec4c74891a73b4efd
+P be12b91b17dc1a7c6475837c8a9f35b9e889a4b1c690aae77125e841afe0a3f8
+R 545867fbe6800819da857a68b9a84fcd
 U mgagnon
-Z a703dda325370dda29b9777795b3a8d8
+Z d1a929e708b3dc9299764c84c4f41e1e
 # Remove this line to create a well-formed Fossil manifest.
